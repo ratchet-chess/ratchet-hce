@@ -374,7 +374,7 @@ Used in: `tt.ts` ttHashfull.
 
 ## History_Heuristic
 <!-- used-in -->
-Used in: `history.ts` header, bonusAt; `movepick.ts` header, quietScore; `params.ts` THREAT_HISTORY, HIST_BONUS_MUL; `search.ts` rewardQuiet, updateHistories, search.
+Used in: `history.ts` header, bonusAt; `movepick.ts` header, quietScore; `params.ts` THREAT_HISTORY, HIST_BONUS_MUL, HIST_ALPHA_BONUS; `search.ts` rewardQuiet, updateHistories, raiseHistories, search.
 <!-- /used-in -->
 - 1983, Schaeffer, *The History Heuristic*, ICCA Journal 6(3): a counter per from- and to-square, raised for each move
   that proves best by an amount that grows with depth (secondary; the journal is closed).
@@ -387,6 +387,8 @@ Used in: `history.ts` header, bonusAt; `movepick.ts` header, quietScore; `params
   share of its value, so the table saturates instead of being clamped.
 - 2018-01-28, Ethereal 013ca36 updateHistory: a butterfly entry moves by gravity within ±16384; the message credits
   Stockfish's approach.
+- 2020-01-15, Stockfish 11 search, update_all_stats: the update runs for any best move, so a quiet that raised alpha
+  without a cut takes the bonus, and the other quiets tried take the malus.
 - 2021-01-07, Weiss 7a05d2f HistoryBonus: the butterfly entry moves by gravity, ±depth² scaled by 32 against 512; the
   message credits the formula to Ethereal.
 - 2021-01-10, Weiss 5168a50 AlphaBeta: a quiet TT move that cuts from the table takes the history bonus.

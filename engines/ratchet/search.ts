@@ -103,6 +103,7 @@ import {
   FUT_DEPTH,
   FUT_HISTORY,
   FUT_PER_DEPTH,
+  HIST_ALPHA_BONUS,
   HIST_DEEP_MARGIN,
   HIST_PRIOR_BONUS_DEPTH,
   HIST_PRIOR_MALUS,
@@ -505,6 +506,21 @@ function updateHistories(best: i32, depth: i32, bonusDepth: i32, p: i32, quiets:
   const n = pvLen[p + 1];
   for (let i = p + 1; i < n; i++) pvTable[row + i] = pvTable[child + i];
   pvLen[p] = max(n, p + 1);
+}
+
+/**
+ * The history update at a node that ends below beta with the quiet best move `best`, which raised alpha:
+ * HIST_ALPHA_BONUS of 1024 of the cut's bonus to it and of the malus to every other quiet tried, under
+ * updateHistories' test for a lone quiet (Stockfish 11 update_all_stats). Feature: History_Heuristic.
+ */
+function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
+  if (depth <= 3 && quiets <= 1) return;
+  rewardQuiet(best, (bonusAt(depth) * HIST_ALPHA_BONUS) >> 10, p);
+  const malus = -((malusAt(depth) * HIST_ALPHA_BONUS) >> 10);
+  for (let i = 0; i < quiets; i++) {
+    const q = quietsTried[p * QUIETS_MAX + i];
+    if (q != best) rewardQuiet(q, malus, p);
+  }
 }
 
 // ---------------------------------------------------------------- search
@@ -1099,7 +1115,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     // no move raised alpha: the parent's quiet move caused the fail low, Stockfish 8fd34d77 search.
     // Feature: History_Heuristic#Continuation_History.
     rewardPrior(p, bonusAt(depth));
-  }
+  } else if (HIST_ALPHA_BONUS != 0 && bestMove && !isNoisy(bestMove)) raiseHistories(bestMove, depth, p, quiets);
   const bound = best >= beta ? BOUND_LOWER : bestMove ? BOUND_EXACT : BOUND_UPPER;
   if (isDefined(STATS)) {
     const at = bestMove != 0 && !isNoisy(bestMove) ? statRecord(K_QUIET_BEST, quiets) : -1;

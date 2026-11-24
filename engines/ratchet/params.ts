@@ -962,6 +962,14 @@ export const HIST_PRIOR_MALUS = 1;
  * depth 3). 0 turns it off. Feature: History_Heuristic#Continuation_History.
  */
 export const HIST_PRIOR_BONUS_DEPTH = 3;
+/**
+ * The share, out of 1024, of a cut's bonus and malus that the quiets take at a node that ends below beta with a
+ * quiet best move, one that raised alpha: the best move takes the bonus and every other quiet tried takes the malus
+ * (Stockfish 11 search runs update_all_stats for any best move). 0 turns it off, so only a cut updates, as in
+ * Weiss c735b8f AlphaBeta and Ethereal 12.75 search. Stockfish also sets the killer and moves capture history
+ * there, the parts not taken. Feature: History_Heuristic.
+ */
+export const HIST_ALPHA_BONUS = 0;
 
 // ------------------------ search: quiescence
 
