@@ -76,6 +76,32 @@ interface Search {
 }
 
 /**
+ * The stats build's readers (engines/ratchet/stats.ts over core/stat.ts): the gated hooks' counters by slot, and
+ * their log of 12-word records, whose kinds the mask selects. Every other build lacks them.
+ */
+export interface Stats {
+  statSlots(): number;
+  /** zeroes every slot */
+  statClear(): void;
+  statCount(slot: number): number;
+  statHits(slot: number): number;
+  statSum(slot: number): number;
+  /** the least value, 0 when the slot has none */
+  statLeast(slot: number): number;
+  /** the greatest value, 0 when the slot has none */
+  statMost(slot: number): number;
+  /** the kinds to log: bit k of `hi:lo` asks for kind k */
+  logMask(lo: number, hi: number): void;
+  /** empties the log; the first call sizes its buffer, in words */
+  logReset(words: number): void;
+  logLen(): number;
+  /** the records the log had no room for since its reset */
+  logDropped(): number;
+  /** the log's words since its reset: a view of the build's memory, valid until the next search */
+  log(): Int32Array;
+}
+
+/**
  * A game's search, timed by the engine from the host's limits and clock; build/core.wasm
  * has none. A limit not given is -1.
  */
@@ -127,9 +153,21 @@ export class Engine {
   onIteration: OnIteration = () => 0;
   clock: Clock = () => performance.now();
   private wasm: Exports & Partial<Search> & Partial<Clocked>;
+  private memory?: WebAssembly.Memory;
 
-  private constructor(wasm: Exports & Partial<Search> & Partial<Clocked>) {
+  private constructor(wasm: Exports & Partial<Search> & Partial<Clocked>, memory?: WebAssembly.Memory) {
     this.wasm = wasm;
+    this.memory = memory;
+  }
+
+  /** the stats build's readers; throws for any other build */
+  get stats(): Stats {
+    type Exported = Omit<Stats, "log"> & { logPtr(): number };
+    const w = this.wasm as unknown as Partial<Exported>;
+    if (!w.statCount || !w.logPtr || !this.memory) throw new Error("this build has no stats: load ratchet-stats");
+    const memory = this.memory;
+    const s = w as Exported;
+    return { ...s, log: () => new Int32Array(memory.buffer, s.logPtr() >>> 0, s.logLen()) };
   }
 
   /** the search exports, which build/core.wasm lacks */
@@ -172,7 +210,10 @@ export class Engine {
       },
     });
     state.memory = instance.exports.memory as WebAssembly.Memory | undefined;
-    state.engine = new Engine(instance.exports as unknown as Exports & Partial<Search> & Partial<Clocked>);
+    state.engine = new Engine(
+      instance.exports as unknown as Exports & Partial<Search> & Partial<Clocked>,
+      state.memory,
+    );
     if (state.engine.wasm.init) state.engine.wasm.init();
     else state.engine.wasm.initCore();
     state.engine.setPosition(START_FEN, []);
