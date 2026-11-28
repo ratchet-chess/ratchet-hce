@@ -28,6 +28,7 @@ import {
 } from "./history";
 import { CAPTURE_THREATS, GOOD_CAPTURE_DIV, MVV, PAWN_HISTORY, PROMO_NOISY } from "./params";
 import { seeGe } from "./see";
+import { K_QUIET_GEN, X_GEN } from "./stats-slots";
 
 const STAGE_TT = 0;
 const STAGE_GEN_NOISY = 1;
@@ -118,6 +119,7 @@ export let pickedStage = 0;
 }
 
 export function initPicker(ply: i32, ttMove: i32, killer: i32, cm: i32, fm: i32, f4: i32, f6: i32): void {
+  if (isDefined(STATS)) statSet(X_GEN + ply, -1);
   stage[ply] = ttMove ? STAGE_TT : STAGE_GEN_NOISY;
   ttOf[ply] = ttMove;
   killerOf[ply] = killer != ttMove ? killer : 0;
@@ -296,6 +298,30 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
             if (f4 >= 0) s += <i32>contHist[f4 + pt];
             if (f6 >= 0) s += <i32>contHist[f6 + pt];
             SCORES[i] = s;
+          }
+          // the generated quiets and their scores, for a read's replay of the order (core/stat.ts)
+          if (isDefined(STATS)) {
+            const g = statRecord(K_QUIET_GEN, 2 * (e - from));
+            if (g >= 0) {
+              statWord(g, 1, cm);
+              statWord(g, 2, fm);
+              statWord(g, 3, f4);
+              statWord(g, 4, f6);
+              statWord(g, 5, ph);
+              statWord(g, 6, ply);
+              statWord(g, 7, e - from);
+              for (let i = from; i < e; i++) {
+                const m = MOVES[i];
+                const promo = movePromo(m);
+                const bits = (<i32>((threats >> <u64>moveFrom(m)) & 1) << 1) | <i32>((threats >> <u64>moveTo(m)) & 1);
+                const w = promo
+                  ? (m & 4095) | (1 << 25) | (promo == QUEEN ? 1 << 26 : 0)
+                  : (bits << 13) | sb | (m & 4095) | (pieceTo(m) << 15);
+                statWord(g, 12 + 2 * (i - from), w);
+                statWord(g, 13 + 2 * (i - from), SCORES[i]);
+              }
+            }
+            statSet(X_GEN + ply, g);
           }
         }
         cur[ply] = from;

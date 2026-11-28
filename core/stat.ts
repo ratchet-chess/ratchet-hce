@@ -9,7 +9,8 @@
  *
  * A slot keeps a count, the count of hits, and the sum, least and greatest of its values. A log record is 12 i32
  * words, word 0 its kind, plus an optional payload rounded up to 12 words. Each kind below 64 has a bit in the mask
- * the runner sets, so a read writes only the kinds it reads; the log is off until the runner sizes it.
+ * the runner sets, so a read writes only the kinds it reads; the log is off until the runner sizes it. Scratch words
+ * hold what one hook keeps for a later one, outside the search's own state.
  */
 
 const SLOTS = 1024;
@@ -18,6 +19,9 @@ const hits = new StaticArray<f64>(SLOTS);
 const sum = new StaticArray<f64>(SLOTS);
 const least = new StaticArray<f64>(SLOTS);
 const most = new StaticArray<f64>(SLOTS);
+
+const SCRATCH = 4096;
+const scratch = new StaticArray<i32>(SCRATCH);
 
 let buf: usize = 0;
 let cap: usize = 0;
@@ -65,6 +69,16 @@ let mask: u64 = 0;
   store<i32>(buf + (<usize>(at + w) << 2), v);
 }
 
+/** sets scratch word `i`, which a hook keeps for a later hook, such as a record's offset by ply */
+@global @inline export function statSet(i: i32, v: i32): void {
+  unchecked((scratch[i] = v));
+}
+
+/** scratch word `i` */
+@global @inline export function statGet(i: i32): i32 {
+  return unchecked(scratch[i]);
+}
+
 // ---- the runner's calls, exported by a stats entry ----
 
 /** the count of slots */
@@ -72,8 +86,9 @@ export function statSlots(): i32 {
   return SLOTS;
 }
 
-/** zeroes every slot */
+/** zeroes every slot and scratch word */
 export function statClear(): void {
+  for (let i = 0; i < SCRATCH; i++) unchecked((scratch[i] = 0));
   for (let i = 0; i < SLOTS; i++) {
     unchecked((count[i] = 0));
     unchecked((hits[i] = 0));

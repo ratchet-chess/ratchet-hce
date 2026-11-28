@@ -26,6 +26,7 @@ import {
   gravityFrom,
   killers,
   malusAt,
+  pawnHistIndex,
   rewardPawn,
   threatsAt,
 } from "./history";
@@ -47,6 +48,20 @@ import {
   selectBest,
   victimOf,
 } from "./movepick";
+import {
+  K_QUIET_BEST,
+  K_QUIET_REDUCED,
+  K_QUIET_TRIED,
+  K_REWARD_CONT,
+  K_REWARD_QUIET,
+  X_BEST_ORD,
+  X_BEST_STAGE,
+  X_BUTTERFLY,
+  X_GEN,
+  X_NESTED,
+  X_PAWN,
+  X_STAGE_QUIETS,
+} from "./stats-slots";
 import {
   ASP_DELTA,
   ASP_DEPTH,
@@ -329,6 +344,20 @@ function rewardQuiet(m: i32, bonus: i32, p: i32): void {
   gravity(butterfly, butterflyIndex(m, threatsAt(p)), bonus);
   // pawn history takes what the butterfly table takes, Weiss 20c95ce UpdateQuietHistory. Feature: Pawn_History.
   if (PAWN_HISTORY != 0) rewardPawn(pt, bonus);
+  if (isDefined(STATS)) {
+    const at = statRecord(K_REWARD_QUIET, 0);
+    if (at >= 0) {
+      statWord(at, 1, butterflyIndex(m, threatsAt(p)));
+      statWord(at, 2, pawnHistIndex(pt));
+      statWord(at, 3, pt);
+      statWord(at, 4, ssCont[p + SS - 1]);
+      statWord(at, 5, ssCont[p + SS - 2]);
+      statWord(at, 6, ssCont[p + SS - 4]);
+      statWord(at, 7, CONT6 != 0 ? ssCont[p + SS - 6] : -1);
+      statWord(at, 8, bonus);
+    }
+    statSet(X_NESTED, 1);
+  }
   rewardCont(
     pt,
     ssCont[p + SS - 1],
@@ -337,10 +366,22 @@ function rewardQuiet(m: i32, bonus: i32, p: i32): void {
     CONT6 != 0 ? ssCont[p + SS - 6] : -1,
     bonus,
   );
+  if (isDefined(STATS)) statSet(X_NESTED, 0);
 }
 
 /** the continuation part of rewardQuiet, for a piece and square after the moves 1, 2, 4 and 6 plies back */
 function rewardCont(pt: i32, cm: i32, fm: i32, f4: i32, f6: i32, bonus: i32): void {
+  if (isDefined(STATS)) {
+    const at = statGet(X_NESTED) ? -1 : statRecord(K_REWARD_CONT, 0);
+    if (at >= 0) {
+      statWord(at, 1, pt);
+      statWord(at, 2, cm);
+      statWord(at, 3, fm);
+      statWord(at, 4, f4);
+      statWord(at, 5, f6);
+      statWord(at, 6, bonus);
+    }
+  }
   let base = 0;
   if (cm >= 0) base += <i32>contHist[cm + pt];
   if (fm >= 0) base += <i32>contHist[fm + pt];
@@ -653,6 +694,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   let quiets = 0;
   let captures = 0;
   let skipQuiets = false;
+  if (isDefined(STATS)) {
+    statSet(X_STAGE_QUIETS + p, 0);
+    statSet(X_BEST_STAGE + p, 0);
+    statSet(X_BEST_ORD + p, 0);
+  }
   let m = 0;
   while ((m = nextMove(p, skipQuiets)) != 0) {
     if (m == excl) continue;
@@ -674,6 +720,10 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         // 4-ply table orders moves (movepick.ts).
         // Features: History_Heuristic, Threat_History, History_Heuristic#Continuation_History.
         hist = <i32>butterfly[butterflyIndex(m, threatsAt(p))] + cmh + fmh;
+        if (isDefined(STATS)) {
+          statSet(X_BUTTERFLY + p, butterflyIndex(m, threatsAt(p)));
+          statSet(X_PAWN + p, pawnHistIndex(pt));
+        }
       }
     }
 
@@ -690,6 +740,23 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         if (depth <= LMP_DEPTH && played >= LMP[(improving ? LMP_ROW : 0) + depth]) {
           skipQuiets = true;
           continue;
+        }
+        if (isDefined(STATS)) {
+          const at = statRecord(K_QUIET_TRIED, 0);
+          if (at >= 0) {
+            const imp = improving ? 1 : 0;
+            const fut = !check && lmrDepth <= FUT_DEPTH && pruneEval + FUT_BASE + FUT_PER_DEPTH * lmrDepth <= alpha;
+            statWord(at, 1, statGet(X_BUTTERFLY + p));
+            statWord(at, 2, pt);
+            statWord(at, 3, cm);
+            statWord(at, 4, fm);
+            statWord(at, 5, f4);
+            statWord(at, 6, f6);
+            statWord(at, 7, statGet(X_PAWN + p));
+            statWord(at, 8, depth | (lmrDepth << 8));
+            statWord(at, 9, imp | (fut ? 2 : 0) | (lmrDepth <= HIST_PRUNE_DEPTH[imp] ? 4 : 0) | (played == 0 ? 8 : 0));
+            statWord(at, 10, hist);
+          }
         }
         // futility on the reduced depth, Ethereal 0e47e9b fmpMargin. Feature: Futility_Pruning.
         if (
@@ -753,6 +820,12 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       if (stopped) return 0;
       // the singular search reran this ply: put back its picker and its stack entries
       resumeAfterTT(p, tMove, killer, cm, fm, f4, f6);
+      // the singular search ran this ply's hooks too; the TT move is the node's first, so nothing was counted yet
+      if (isDefined(STATS)) {
+        statSet(X_STAGE_QUIETS + p, 0);
+        statSet(X_BEST_STAGE + p, 0);
+        statSet(X_BEST_ORD + p, 0);
+      }
       ssStatic[p + SS] = staticEval;
       ssRaw[p + SS] = raw;
       // Ratchet's guard: the count is of this move loop's children, not of the singular search's, which
@@ -818,6 +891,21 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           if (picked < STAGE_QUIET) sum -= LMR_EARLY_STAGE;
           // a noisy TT move, Stockfish 11 ttCapture. Feature: Late_Move_Reductions.
           if (tNoisy) sum += LMR_TT_NOISY;
+          if (isDefined(STATS)) {
+            const at = statRecord(K_QUIET_REDUCED, 0);
+            if (at >= 0) {
+              statWord(at, 1, statGet(X_BUTTERFLY + p));
+              statWord(at, 2, pt);
+              statWord(at, 3, cm);
+              statWord(at, 4, fm);
+              statWord(at, 5, f4);
+              statWord(at, 6, f6);
+              statWord(at, 7, statGet(X_PAWN + p));
+              statWord(at, 8, depth);
+              statWord(at, 9, played);
+              statWord(at, 10, hist);
+            }
+          }
           sum -= LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_HISTORY_DIV));
         }
         // a node that is or was on a PV is spared the non-PV term, Berserk f05f9dc Negamax.
@@ -874,11 +962,18 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     if (noisy) {
       if (captures < CAPTURES_MAX && !movePromo(m)) capturesTried[p * CAPTURES_MAX + captures++] = m;
     } else if (quiets < QUIETS_MAX) quietsTried[p * QUIETS_MAX + quiets++] = m;
+    if (isDefined(STATS)) {
+      if (!noisy && picked == STAGE_QUIET) statSet(X_STAGE_QUIETS + p, statGet(X_STAGE_QUIETS + p) + 1);
+    }
 
     if (v > best) {
       best = v;
       if (v > alpha) {
         bestMove = m;
+        if (isDefined(STATS)) {
+          statSet(X_BEST_STAGE + p, picked);
+          statSet(X_BEST_ORD + p, statGet(X_STAGE_QUIETS + p));
+        }
         if (pvNode) {
           updatePv(p, m);
           if (root) rootRaise = v;
@@ -914,6 +1009,25 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     rewardPrior(p, bonusAt(depth));
   }
   const bound = best >= beta ? BOUND_LOWER : bestMove ? BOUND_EXACT : BOUND_UPPER;
+  if (isDefined(STATS)) {
+    const at = bestMove != 0 && !isNoisy(bestMove) ? statRecord(K_QUIET_BEST, quiets) : -1;
+    if (at >= 0) {
+      statWord(at, 1, statGet(X_GEN + p));
+      statWord(at, 2, (bestMove & 4095) | (movePromo(bestMove) ? 1 << 25 : 0));
+      statWord(at, 3, bound == BOUND_LOWER ? 1 : 0);
+      statWord(at, 4, depth);
+      statWord(at, 5, statGet(X_BEST_STAGE + p));
+      statWord(at, 6, statGet(X_BEST_ORD + p));
+      statWord(at, 7, quiets);
+      statWord(at, 8, played);
+      statWord(at, 9, excl != 0 ? 1 : 0);
+      statWord(at, 10, STAGE_QUIET);
+      for (let i = 0; i < quiets; i++) {
+        const q = quietsTried[p * QUIETS_MAX + i];
+        statWord(at, 12 + i, (q & 4095) | (movePromo(q) ? 1 << 25 : 0));
+      }
+    }
+  }
   // correction history, Stash 302136d search: not in check, not an excluded search (Clockwork 641d9f5 Worker::search;
   // Stash f91e750 search updates there too), non-mate score (Ratchet's own guard: Stockfish 17 search and Stash
   // 302136d have none), no noisy best move, and the bound says the eval was wrong in that direction.
