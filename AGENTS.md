@@ -39,7 +39,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 - `vendor/uci-over-wasi/`: a copy of uci-over-wasi's host, which runs a WASI build under Bun or Node and in a browser Worker. Its `README.md` names the commit. Fix the host in uci-over-wasi, never in the copy.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
 - `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
-- `bench/`: the perft benchmark, the search benchmark, which prints the node signature, and the eval benchmark.
+- `bench/`: the perft benchmark, the search benchmark, which prints the node signature, the eval benchmark, and the read runner (`read.ts`), which runs the stats build beside the normal one.
 - `tools/`: the build, the tree's build, the packages, the Texel tuner (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
 
