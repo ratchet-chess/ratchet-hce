@@ -37,3 +37,7 @@ invariants that span files.
   `off` value of the flag map (`tools/texel/maps/ratchet-flags.json`).
 - **Determinism.** `go(depth)` empties the TT, the histories and the correction history first, so its node signature depends
   only on the build and the position. `goClock` keeps them all between the moves of a game.
+- **Stats hooks.** A hook that counts for a read is inside `if (isDefined(STATS))` and computes its arguments
+  there, so a build without `STATS` holds none of it. Only `tools/build.sh`'s stats mode defines `STATS`, and only
+  its entry, `stats.ts`, imports `core/stat.ts`. A hook writes only that store, so the stats build searches as the
+  normal one does (`test/stats-signature.ts`).

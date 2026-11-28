@@ -2,9 +2,19 @@
 # Builds the core and every engine under engines/ into build/<name>.wasm, the wasm the host and the tools load. An
 # engine with a wasi.ts also gets build/wasi/<name>.wasm, its WASI build: a WASI preview-1 command module that speaks UCI
 # (core/uci.ts). WASI=1 switches core/host.ts to the module's own answers, and abortWasi replaces env.abort.
+#
+#   sh tools/build.sh          every build above (bun run build:wasm)
+#   sh tools/build.sh stats    only build/ratchet-stats.wasm, the own engine's stats build (engines/ratchet/stats.ts)
+#
+# The stats build is made only when asked, so a tree, which copies build/, never holds it.
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
 flags="-O3 --converge --noAssert --uncheckedBehavior always --runtime stub --enable simd"
+if [ "${1:-}" = stats ]; then
+  mkdir -p build
+  bunx --bun asc engines/ratchet/stats.ts -o build/ratchet-stats.wasm $flags --use STATS=1
+  exit 0
+fi
 wasi="--use WASI=1 --use abort=core/wasi/abortWasi --exportStart _start"
 bun tools/bench-fens.ts
 bunx --bun asc core/index.ts -o build/core.wasm $flags

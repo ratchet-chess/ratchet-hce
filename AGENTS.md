@@ -33,12 +33,12 @@ The row for **WASI build** quotes uci-over-wasi's.
 
 ## Layout
 
-- `core/`: the board, in AssemblyScript: bitboards, magic sliders, legal move generation, Zobrist hashing and perft. It also holds the WASI build's UCI front end (`uci.ts`, `wasi.ts`) and the calls an engine makes to its host (`host.ts`).
+- `core/`: the board, in AssemblyScript: bitboards, magic sliders, legal move generation, Zobrist hashing and perft. It also holds the WASI build's UCI front end (`uci.ts`, `wasi.ts`), the calls an engine makes to its host (`host.ts`), and the stats build's counters and log (`stat.ts`).
 - `engines/ratchet/`: the own engine. Its `README.md` holds the invariants that span its files. `SOURCES.md` maps its citations to their public sources, and `FEATURES.md` lists its features' dated implementations.
 - `host/`: the TypeScript host: the wasm wrapper, FEN, and the UCI front end for a tuning build (`host/uci/`). `host/wasi/native.c` is the WASI build's native host.
 - `vendor/uci-over-wasi/`: a copy of uci-over-wasi's host, which runs a WASI build under Bun or Node and in a browser Worker. Its `README.md` names the commit. Fix the host in uci-over-wasi, never in the copy.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
-- `test/`: the gates: perft, incremental state, the eval mirror, the window gate and the WASI build's node signature. `test/boards/` holds the boards the perft gate checks the core against.
+- `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
 - `bench/`: the perft benchmark, the search benchmark, which prints the node signature, and the eval benchmark.
 - `tools/`: the build, the tree's build, the packages, the Texel tuner (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
@@ -46,6 +46,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 ```sh
 bun install
 bun run build:wasm            # the core and the own engine into build/, and the WASI build into build/wasi/
+bun run build:stats           # the own engine's stats build, build/ratchet-stats.wasm, which no tree holds
 bun run typecheck
 bun run lint                  # oxlint on host/, tools/, test/, bench/ (not engines/ or core/)
 bun run format:check          # oxfmt on host/, tools/, test/, bench/
@@ -104,5 +105,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Correctness comes before speed.** A speed number counts only after `bun test/perft.ts --full` passes. Run it for any change to move generation or `make`/`unmake`.
 - **A change to the core keeps the own engine's node signature.** Otherwise its commit says why the signature changes.
 - **Write no hand-picked unit tests.** The gates and the matches judge a change.
+- **Gate a read's hook by `isDefined(STATS)`, on the line of the decision it counts.** Only the stats build defines `STATS`.
+- **A commit that adds or moves a hook keeps the normal and WASI builds' bytes.** Compare them with its parent's.
 - **Keep hot paths allocation-free,** with preallocated per-ply buffers.
 - **Use erasable TypeScript only.** No `enum`, `namespace` or parameter properties, because Node runs the source through type stripping.
