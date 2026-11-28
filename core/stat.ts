@@ -35,6 +35,21 @@ let mask: u64 = 0;
   if (hit) unchecked((hits[slot] += 1));
 }
 
+/** a slot's count alone: a test reached, which statFire marks when it fires */
+@global @inline export function statReach(slot: i32): void {
+  unchecked((count[slot] += 1));
+}
+
+/** a slot's hits alone: a test that statReach counted, fired */
+@global @inline export function statFire(slot: i32): void {
+  unchecked((hits[slot] += 1));
+}
+
+/** the slot of `i` in a range of 32 from `base`, such as a test's slot by depth; `i` is clamped to the range */
+@global @inline export function statBin(base: i32, i: i32): i32 {
+  return base + min(max(i, 0), 31);
+}
+
 /** a slot's count, and `v` into its sum, least and greatest */
 @global export function statAdd(slot: i32, v: f64): void {
   const n = unchecked(count[slot]);

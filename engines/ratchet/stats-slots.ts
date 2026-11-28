@@ -40,3 +40,57 @@ export const X_BUTTERFLY = 1024;
 export const X_PAWN = 1280;
 /** 1 while rewardQuiet's own rewardCont runs, so K_REWARD_CONT skips it */
 export const X_NESTED = 1536;
+
+// ---- counters: a test's slots are 32 by depth (core/stat.ts statBin), its count reached and its hits fired ----
+
+/** reverse futility: the test, and its prune */
+export const S_RFP = 0;
+/** razoring: the test, and its qsearch */
+export const S_RAZOR = 32;
+/** razoring's qsearch: run, and its cut */
+export const S_RAZOR_CUT = 64;
+/** null move: the test, and its search */
+export const S_NMP = 96;
+/** null move's search: run, and its cut */
+export const S_NMP_CUT = 128;
+/** ProbCut: the test, and its cut */
+export const S_PROBCUT = 160;
+/** internal iterative reduction: the test, and its reduction */
+export const S_IIR = 192;
+/** late move pruning: a quiet's test, and its prune */
+export const S_LMP = 224;
+/** futility on the reduced depth: a quiet's test, and its prune */
+export const S_FUTILITY = 256;
+/** history pruning: a quiet's test, and its prune */
+export const S_HIST_PRUNE = 288;
+/** SEE pruning of a quiet: the test, and its prune */
+export const S_SEE_QUIET = 320;
+/** SEE pruning of a noisy move: the test, and its prune */
+export const S_SEE_NOISY = 352;
+/** the bad captures' futility: the test, and its cut of the loop */
+export const S_BAD_NOISY_FUT = 384;
+/** LMR of a quiet: each reduction r in plies, from a reduced move, by depth */
+export const S_LMR_QUIET = 416;
+/** LMR of a noisy move: each reduction r in plies, by depth */
+export const S_LMR_NOISY = 448;
+/** a reduced search: run, and its re-search at full depth */
+export const S_LMR_RESEARCH = 480;
+/** a reduced search that beat alpha: and its deeper re-search */
+export const S_LMR_DEEPER = 512;
+/** a reduced search that beat alpha: and its shallower re-search */
+export const S_LMR_SHALLOWER = 544;
+/** LMR's terms, by term (T_ below): a reduction considered, and the term applied */
+export const S_LMR_TERM = 576;
+/** LMR's history term, in 1024ths of a ply, by depth */
+export const S_LMR_HISTORY = 608;
+/** a cut in the move loop, by the cutting move's picker stage: its count of moves played */
+export const S_CUT_STAGE = 640;
+
+/** LMR's terms, as offsets from S_LMR_TERM */
+export const T_EARLY_STAGE = 0;
+export const T_TT_NOISY = 1;
+export const T_NON_PV = 2;
+export const T_NOT_IMPROVING = 3;
+export const T_CUT_NODE = 4;
+export const T_FAIL_HIGH = 5;
+export const T_ALPHA_RAISE = 6;

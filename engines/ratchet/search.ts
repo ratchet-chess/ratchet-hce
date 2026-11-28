@@ -54,6 +54,34 @@ import {
   K_QUIET_TRIED,
   K_REWARD_CONT,
   K_REWARD_QUIET,
+  S_BAD_NOISY_FUT,
+  S_CUT_STAGE,
+  S_FUTILITY,
+  S_HIST_PRUNE,
+  S_IIR,
+  S_LMP,
+  S_LMR_DEEPER,
+  S_LMR_HISTORY,
+  S_LMR_NOISY,
+  S_LMR_QUIET,
+  S_LMR_RESEARCH,
+  S_LMR_SHALLOWER,
+  S_LMR_TERM,
+  S_NMP,
+  S_NMP_CUT,
+  S_PROBCUT,
+  S_RAZOR,
+  S_RAZOR_CUT,
+  S_RFP,
+  S_SEE_NOISY,
+  S_SEE_QUIET,
+  T_ALPHA_RAISE,
+  T_CUT_NODE,
+  T_EARLY_STAGE,
+  T_FAIL_HIGH,
+  T_NON_PV,
+  T_NOT_IMPROVING,
+  T_TT_NOISY,
   X_BEST_ORD,
   X_BEST_STAGE,
   X_BUTTERFLY,
@@ -593,28 +621,39 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     // reverse futility, Stash f91e750 search, skipped inside a singular search as Weiss c735b8f AlphaBeta skips its
     // pruning there; Stash f91e750 runs it there too. The margin per ply grows with depth, Lynx f87f5d5f NegaMax; not
     // taken: Stockfish 7da31a1f search, whose margin per ply stops growing at a cap. Feature: Reverse_Futility_Pruning.
+    if (isDefined(STATS)) statReach(statBin(S_RFP, depth));
     if (
       excl == 0 &&
       depth <= RFP_DEPTH &&
       pruneEval < MATE_IN_MAX &&
       pruneEval - ((RFP_MARGIN + RFP_QUAD * depth) * depth - (improving ? RFP_IMPROVING : 0)) >= beta
     ) {
+      if (isDefined(STATS)) statFire(statBin(S_RFP, depth));
       return pruneEval;
     }
 
     // razoring, Stash 13ac9e7 search: to qsearch at depth 2 or less, a null-window qsearch below alpha at depth 3,
     // and a ply less for the node when that qsearch beats beta by a ply's margin. Feature: Razoring.
+    if (isDefined(STATS)) statReach(statBin(S_RAZOR, depth));
     if (excl == 0 && depth <= RAZOR_DEPTH && staticEval + RAZOR_MARGIN * depth <= alpha) {
+      if (isDefined(STATS)) {
+        statFire(statBin(S_RAZOR, depth));
+        statHit(statBin(S_RAZOR_CUT, depth), depth <= RAZOR_QS_DEPTH);
+      }
       if (depth <= RAZOR_QS_DEPTH) return qsearch(alpha, beta);
       const ra = alpha - RAZOR_MARGIN * depth;
       const v = qsearch(ra, ra + 1);
-      if (v <= ra) return v;
+      if (v <= ra) {
+        if (isDefined(STATS)) statFire(statBin(S_RAZOR_CUT, depth));
+        return v;
+      }
       if (RAZOR_DROP != 0 && v >= beta + RAZOR_MARGIN) depth = max(1, depth - 1);
     }
 
     // null move, Ethereal 12.75 search's R and guards, with the eval >= static eval gate of Stash f91e750 search,
     // at an expected cut node only, as Stash does; it returns the search's score, as Stash does, where Ethereal
     // returns beta. Features: Null_Move_Pruning, Depth_Reduction_R.
+    if (isDefined(STATS)) statReach(statBin(S_NMP, depth));
     if (
       excl == 0 &&
       (NMP_CUT_NODE == 0 || cutNode) &&
@@ -626,6 +665,10 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       ssMove[p + SS - 2] != NULL_MOVE &&
       hasPieces()
     ) {
+      if (isDefined(STATS)) {
+        statFire(statBin(S_NMP, depth));
+        statReach(statBin(S_NMP_CUT, depth));
+      }
       const r = NMP_BASE + depth / NMP_DEPTH_DIV + min(NMP_EVAL_MAX, (pruneEval - beta) / NMP_EVAL_DIV);
       ssMove[p + SS] = NULL_MOVE;
       ssCont[p + SS] = -1;
@@ -634,7 +677,10 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       const v = -search(-beta, -beta + 1, depth - r, !cutNode);
       undoNull();
       if (stopped) return 0;
-      if (v >= beta) return v >= MATE_IN_MAX ? beta : v;
+      if (v >= beta) {
+        if (isDefined(STATS)) statFire(statBin(S_NMP_CUT, depth));
+        return v >= MATE_IN_MAX ? beta : v;
+      }
     }
   }
 
@@ -643,6 +689,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   // The bar's gap is in the eval's unit, and SEE_VALUE is about half that scale, so the bar is stricter than its
   // source's. It stands because easing it showed no gain in games. Feature: ProbCut.
   const probcutBeta = beta + PROBCUT_MARGIN;
+  if (isDefined(STATS)) statReach(statBin(S_PROBCUT, depth));
   if (
     !root &&
     !check &&
@@ -669,6 +716,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       if (stopped) return 0;
       if (v >= probcutBeta) {
         ttStore(key, m, scoreToTT(v, p), raw, depth - PROBCUT_REDUCTION + 1, BOUND_LOWER, pvNode || tPv);
+        if (isDefined(STATS)) statFire(statBin(S_PROBCUT, depth));
         return v;
       }
     }
@@ -677,7 +725,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   // internal iterative reduction, Berserk 03cebd6 Negamax; skipped in an excluded search as Clockwork 641d9f5
   // Worker::search does, where Stockfish 15 search and Weiss 95b0951 AlphaBeta reduce excluded cut nodes too.
   // Feature: Internal_Iterative_Reductions.
-  if ((pvNode || cutNode) && depth >= IIR_DEPTH && !tMove && excl == 0) depth--;
+  if (isDefined(STATS)) statReach(statBin(S_IIR, depth));
+  if ((pvNode || cutNode) && depth >= IIR_DEPTH && !tMove && excl == 0) {
+    if (isDefined(STATS)) statFire(statBin(S_IIR, depth));
+    depth--;
+  }
 
   const cm = ssCont[p + SS - 1];
   const fm = ssCont[p + SS - 2];
@@ -737,7 +789,9 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         // late move pruning, Ethereal 12.75 LateMovePruningCounts: it counts moves played and drops the move that
         // triggers it, as Weiss 2.0 AlphaBeta does, where Ethereal counts quiets seen and searches that move.
         // Feature: Futility_Pruning#Move_Count_Based_Pruning.
+        if (isDefined(STATS)) statReach(statBin(S_LMP, depth));
         if (depth <= LMP_DEPTH && played >= LMP[(improving ? LMP_ROW : 0) + depth]) {
+          if (isDefined(STATS)) statFire(statBin(S_LMP, depth));
           skipQuiets = true;
           continue;
         }
@@ -759,12 +813,14 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           }
         }
         // futility on the reduced depth, Ethereal 0e47e9b fmpMargin. Feature: Futility_Pruning.
+        if (isDefined(STATS)) statReach(statBin(S_FUTILITY, lmrDepth));
         if (
           !check &&
           lmrDepth <= FUT_DEPTH &&
           pruneEval + FUT_BASE + FUT_PER_DEPTH * lmrDepth <= alpha &&
           hist < FUT_HISTORY[improving ? 1 : 0]
         ) {
+          if (isDefined(STATS)) statFire(statBin(S_FUTILITY, lmrDepth));
           skipQuiets = true;
           continue;
         }
@@ -772,25 +828,33 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         // and follow-up history under one limit and depth for both, and with the killer not exempt, where Ethereal
         // exempts it and the counter move. Feature: History_Leaf_Pruning.
         const imp = improving ? 1 : 0;
-        if (lmrDepth <= HIST_PRUNE_DEPTH[imp] && (cmh < HIST_PRUNE_LIMIT[imp] || fmh < HIST_PRUNE_LIMIT[imp])) continue;
+        if (isDefined(STATS)) statReach(statBin(S_HIST_PRUNE, lmrDepth));
+        if (lmrDepth <= HIST_PRUNE_DEPTH[imp] && (cmh < HIST_PRUNE_LIMIT[imp] || fmh < HIST_PRUNE_LIMIT[imp])) {
+          if (isDefined(STATS)) statFire(statBin(S_HIST_PRUNE, lmrDepth));
+          continue;
+        }
       }
       // SEE pruning, Ethereal 12.75 SEEPruningDepth: past the good captures; a quiet's bar moves by its history,
       // Clockwork f236181 Worker::search. Feature: Static_Exchange_Evaluation#Pruning.
+      if (isDefined(STATS)) statReach(statBin(noisy ? S_SEE_NOISY : S_SEE_QUIET, depth));
       if (
         depth <= SEE_DEPTH &&
         picked > STAGE_GOOD_NOISY &&
         !seeGe(m, noisy ? -SEE_NOISY * depth * depth : -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 10))
       ) {
+        if (isDefined(STATS)) statFire(statBin(noisy ? S_SEE_NOISY : S_SEE_QUIET, depth));
         continue;
       }
       // futility for the bad captures, Clockwork 662c568 Worker::search: they are the picker's last stage, so the loop
       // ends, and the score rises to the test's estimate. Feature: Futility_Pruning.
+      if (isDefined(STATS)) statReach(statBin(S_BAD_NOISY_FUT, depth));
       if (
         !check &&
         depth <= BAD_NOISY_FUT_DEPTH &&
         picked == STAGE_BAD_NOISY &&
         staticEval + BAD_NOISY_FUT_MARGIN * depth <= alpha
       ) {
+        if (isDefined(STATS)) statFire(statBin(S_BAD_NOISY_FUT, depth));
         const estimate = staticEval + BAD_NOISY_FUT_MARGIN * depth;
         if (abs(beta) < MATE_IN_MAX && best < estimate) best = estimate;
         break;
@@ -905,6 +969,8 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
               statWord(at, 9, played);
               statWord(at, 10, hist);
             }
+            const term = LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_HISTORY_DIV));
+            statAdd(statBin(S_LMR_HISTORY, depth), <f64>term);
           }
           sum -= LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_HISTORY_DIV));
         }
@@ -920,19 +986,44 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         // instead. Feature: Late_Move_Reductions.
         sum += raises * LMR_ALPHA_RAISE;
         const r = min(depth - 2, max(sum >> 10, 0));
+        if (isDefined(STATS)) {
+          statAdd(statBin(noisy ? S_LMR_NOISY : S_LMR_QUIET, depth), <f64>r);
+          if (!noisy) {
+            statHit(S_LMR_TERM + T_EARLY_STAGE, picked < STAGE_QUIET);
+            statHit(S_LMR_TERM + T_TT_NOISY, tNoisy);
+          }
+          statHit(S_LMR_TERM + T_NON_PV, !pvNode && !(LMR_TT_PV != 0 && tPv));
+          statHit(S_LMR_TERM + T_NOT_IMPROVING, !improving);
+          statHit(S_LMR_TERM + T_CUT_NODE, cutNode);
+          statHit(S_LMR_TERM + T_FAIL_HIGH, ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT);
+          statHit(S_LMR_TERM + T_ALPHA_RAISE, raises > 0);
+        }
         if (r > 0) {
+          if (isDefined(STATS)) statReach(statBin(S_LMR_RESEARCH, depth));
           const reduced = newDepth - r;
           v = -search(-alpha - 1, -alpha, reduced, true);
           full = v > alpha;
           if (full) {
+            if (isDefined(STATS)) {
+              statReach(statBin(S_LMR_DEEPER, depth));
+              statReach(statBin(S_LMR_SHALLOWER, depth));
+            }
             // the re-search's depth follows how far the reduced search beat the best, Stockfish c228f319
             // doDeeperSearch in Clockwork 641d9f5 Worker::search's form: a fixed margin. Weiss 95b0951 AlphaBeta's
             // margin grows with the reduction, and it has no shallower step.
             // Feature: Late_Move_Reductions#Re-searches.
-            if (v > best + LMR_DEEPER) newDepth++;
-            else if (newDepth > 1 && v < best + LMR_SHALLOWER * newDepth) newDepth--;
+            if (v > best + LMR_DEEPER) {
+              if (isDefined(STATS)) statFire(statBin(S_LMR_DEEPER, depth));
+              newDepth++;
+            } else if (newDepth > 1 && v < best + LMR_SHALLOWER * newDepth) {
+              if (isDefined(STATS)) statFire(statBin(S_LMR_SHALLOWER, depth));
+              newDepth--;
+            }
             full = reduced < newDepth;
             reSearch = full;
+            if (isDefined(STATS)) {
+              if (full) statFire(statBin(S_LMR_RESEARCH, depth));
+            }
           }
         }
       }
@@ -979,6 +1070,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           if (root) rootRaise = v;
         }
         if (v >= beta) {
+          if (isDefined(STATS)) statAdd(statBin(S_CUT_STAGE, picked), <f64>played);
           ssFailHigh[p]++;
           break;
         }

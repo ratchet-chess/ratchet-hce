@@ -22,11 +22,11 @@
  * - kept: the positions in order as one game: newGame once, then goClock to the depth, so the tables carry over.
  * - lines: each game from --pgn in order: newGame, then goClock to the depth at each of its plies from --from.
  *
- * It writes to --out, per mode: `counts-<mode>.json`, each slot that counted, by its name in
- * engines/ratchet/stats-slots.ts, and with --log `log-<mode>.bin`: the log's i32 words, little-endian, in 12-word
- * records. Before each search's records the runner writes K_CLEARED when the tables were emptied, then K_SEARCH.
- * `read.json` holds the command, the commit and both builds' nodes. A dropped record stops the read, since one lost
- * update corrupts every later replay.
+ * It writes to --out, per mode: `counts-<mode>.json`, each slot that counted, by its base's name in
+ * engines/ratchet/stats-slots.ts and its offset, `RFP+5` for reverse futility at depth 5; and with --log
+ * `log-<mode>.bin`: the log's i32 words, little-endian, in 12-word records. Before each search's records the runner
+ * writes K_CLEARED when the tables were emptied, then K_SEARCH. `read.json` holds the command, the commit and both
+ * builds' nodes. A dropped record stops the read, since one lost update corrupts every later replay.
  */
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -110,12 +110,17 @@ function play(engine: Engine, list: Search[], each: (s: Search, nodes: number) =
   }
 }
 
-/** the stats build's slot names by number, from engines/ratchet/stats-slots.ts's `S_` constants */
-const slotNames = new Map(
-  Object.entries(slots)
-    .filter(([k, v]) => k.startsWith("S_") && typeof v === "number")
-    .map(([k, v]) => [v as number, k.slice(2)]),
-);
+/** the stats build's slot bases, from engines/ratchet/stats-slots.ts's `S_` constants, greatest first */
+const bases = Object.entries(slots)
+  .filter(([k, v]) => k.startsWith("S_") && typeof v === "number")
+  .map(([k, v]) => ({ name: k.slice(2), at: v as number }))
+  .sort((a, b) => b.at - a.at);
+/** a slot's name: its base's, plus its offset in the base's range, such as a depth (`RFP+5`) */
+const slotName = (i: number): string => {
+  const b = bases.find((x) => x.at <= i);
+  if (!b) return `slot${i}`;
+  return i === b.at ? b.name : `${b.name}+${i - b.at}`;
+};
 
 mkdirSync(out, { recursive: true });
 const commit = spawnSync("git", ["describe", "--always", "--dirty"], { cwd: root, encoding: "utf8" }).stdout.trim();
@@ -168,8 +173,7 @@ for (const mode of modes) {
   for (let i = 0; i < stats.statSlots(); i++) {
     const count = stats.statCount(i);
     if (!count) continue;
-    const name = slotNames.get(i) ?? `slot${i}`;
-    counts[name] = {
+    counts[slotName(i)] = {
       count,
       hits: stats.statHits(i),
       sum: stats.statSum(i),
