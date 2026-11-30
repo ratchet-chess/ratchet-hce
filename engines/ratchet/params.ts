@@ -1,5 +1,5 @@
 /**
- * Every tunable constant of the own engine, the one file the Texel and SPSA maps
+ * Every tunable constant of the Ratchet engine, the one file the Texel and SPSA maps
  * point at. Scores are in the engine's unit, a quarter centipawn (eval.ts
  * UNITS_PER_CP), so the hand-seeded middlegame pawn is 400.
  *

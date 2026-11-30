@@ -1,5 +1,5 @@
 /**
- * Builds the own engine's distribution files from its WASI build (build/wasi/ratchet.wasm), so it plays as a UCI
+ * Builds the Ratchet engine's distribution files from its WASI build (build/wasi/ratchet.wasm), so it plays as a UCI
  * engine everywhere engines run: GUIs, match runners, and pages.
  *
  *   bun tools/package.ts [--out dist] [--native linux-x86-64,...] [--bun ...]

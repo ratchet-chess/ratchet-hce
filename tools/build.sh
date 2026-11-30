@@ -4,7 +4,7 @@
 # (core/uci.ts). WASI=1 switches core/host.ts to the module's own answers, and abortWasi replaces env.abort.
 #
 #   sh tools/build.sh          every build above (bun run build:wasm)
-#   sh tools/build.sh stats    only build/ratchet-stats.wasm, the own engine's stats build (engines/ratchet/stats.ts)
+#   sh tools/build.sh stats    only build/ratchet-stats.wasm, the Ratchet engine's stats build (engines/ratchet/stats.ts)
 #
 # The stats build is made only when asked, so a tree, which copies build/, never holds it.
 set -eu
@@ -26,5 +26,5 @@ for dir in engines/*/; do
     bunx --bun asc "${dir}wasi.ts" -o "build/wasi/$name.wasm" $flags $wasi
   fi
 done
-# a copy of the own engine that keeps the wasm name section, for tools/profile.ts
+# a copy of the Ratchet engine that keeps the wasm name section, for tools/profile.ts
 bunx --bun asc engines/ratchet/index.ts -o build/ratchet.names.wasm $flags --debug

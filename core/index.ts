@@ -2,7 +2,7 @@
  * WASM exports of the core: position setup, legal moves, perft, the state walk,
  * a position read back square by square, and the Texel tuner's neutral resolver
  * (resolve.ts). The host loads a position square by square, applies game moves
- * with playMove(), then runs perft in a single call. The own engine's index
+ * with playMove(), then runs perft in a single call. The Ratchet engine's index
  * re-exports the position setup, legal moves, perft and the state walk beside its search.
  */
 import { generateMoves } from "./movegen";

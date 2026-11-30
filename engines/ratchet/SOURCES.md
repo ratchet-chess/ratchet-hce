@@ -1,4 +1,4 @@
-# Sources of the own engine's citations
+# Sources of the Ratchet engine's citations
 
 A comment in `engines/ratchet/` cites the implementation a function follows, and the one it rejected, as engine,
 revision and symbol: `Ethereal 12.75 LateMovePruningCounts`. `FEATURES.md` cites each feature's dated implementations

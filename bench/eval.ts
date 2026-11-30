@@ -1,5 +1,5 @@
 /**
- * Eval benchmark: the own engine's static eval alone, in nanoseconds per call, on
+ * Eval benchmark: the Ratchet engine's static eval alone, in nanoseconds per call, on
  * whichever runtime executes this file. It reads a speed edit in seconds, where
  * bench/search.ts takes minutes. bench/search.ts's SPEED stays the result that counts,
  * because a faster eval can still cost the search through the cache.

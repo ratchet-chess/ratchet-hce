@@ -1,5 +1,5 @@
 /**
- * Citation check for the own engine. It lists each comment in engines/ratchet/ that names a cited engine without a
+ * Citation check for the Ratchet engine. It lists each comment in engines/ratchet/ that names a cited engine without a
  * revision, or with a revision that engines/ratchet/SOURCES.md does not map to its source. A citation is engine,
  * revision and symbol ("Ethereal v12.75 LateMovePruningCounts"); the symbol is not checked here. A bare mention of an
  * engine is covered when the same comment cites it with a revision.

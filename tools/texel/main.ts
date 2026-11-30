@@ -6,7 +6,7 @@
  *   bun tools/texel/main.ts map <map.json>                  the map's elements, checked
  *   bun tools/texel/main.ts build <map.json>                the tuning build; prints its wasm
  *   bun tools/texel/main.ts write <map.json> --in-place --values <values.json>
- *                                                           the own engine's values, written into its own files
+ *                                                           the Ratchet engine's values, written into its own files
  *   bun tools/texel/main.ts dataset --set <name> [--valid <permille>] [--limit <n>]
  *                                                           tmp/texel/datasets/<set>[-<limit>].bin
  *   bun tools/texel/main.ts dataset --pgn <file> --name <name> [--opt <key>=<value> ...]

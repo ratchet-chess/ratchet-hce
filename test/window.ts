@@ -1,5 +1,5 @@
 /**
- * The own engine's window gate. On the plain configuration with the table off,
+ * The Ratchet engine's window gate. On the plain configuration with the table off,
  * the search is fail-soft alpha-beta over one fixed tree, the form Nipkow verified
  * (Alpha-Beta Pruning, Archive of Formal Proofs, 2024). So a windowed search must
  * be in Fishburn's relation to the full-window value at the same depth: a result

@@ -1,5 +1,5 @@
 /**
- * The own engine's WASI build: the engine with its UCI front end inside, a
+ * The Ratchet engine's WASI build: the engine with its UCI front end inside, a
  * WASI preview-1 command module that speaks UCI on stdin and stdout. index.ts is
  * the wasm the host and the tools load, through its exports; this file uses the
  * same functions, so both search alike and have one node signature.

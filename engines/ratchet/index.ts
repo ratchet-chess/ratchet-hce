@@ -1,5 +1,5 @@
 /**
- * Ratchet, the own engine: the WASM exports the host calls. The position is the
+ * The Ratchet engine: the WASM exports the host calls. The position is the
  * core's own, set by the host through the core's exports; the engine adds its
  * search, its eval and its version.
  *

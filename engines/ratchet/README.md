@@ -1,6 +1,6 @@
-# Ratchet, the own engine
+# The Ratchet engine
 
-Ratchet's own program on the core (`AGENTS.md` § Own engine). Each function's comment names the
+Ratchet's own program on the core (`AGENTS.md` § Ratchet engine). Each function's comment names the
 engine or page its form follows; `params.ts` holds every tunable constant. This file holds only the
 invariants that span files.
 

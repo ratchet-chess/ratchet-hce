@@ -1,4 +1,4 @@
-# Features of the own engine, and their dated implementations
+# Features of the Ratchet engine, and their dated implementations
 
 A feature is a technique, named by its Chess Programming Wiki page, or by a page and section as `Page#Section`. An
 implementation is one engine's version of it. A comment in `engines/ratchet/` names the features its code implements,

@@ -1,5 +1,5 @@
 /**
- * A read: the own engine's stats build over a set of searches, beside its normal build, writing the gated hooks'
+ * A read: the Ratchet engine's stats build over a set of searches, beside its normal build, writing the gated hooks'
  * counters and log. It stops at the first search whose nodes differ between the two builds, because a count from a
  * search the normal build does not make is no read of the engine.
  *

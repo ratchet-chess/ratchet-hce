@@ -1,5 +1,5 @@
 /**
- * The stats build's gate: the own engine's stats build has the node signature of its normal build.
+ * The stats build's gate: the Ratchet engine's stats build has the node signature of its normal build.
  *
  * The stats build (engines/ratchet/stats.ts, `--use STATS=1`) adds the gated hooks' counters and log, and must
  * search exactly as the normal build does, or every count it gives is of another search. The gate makes the stats

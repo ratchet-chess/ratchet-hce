@@ -1,5 +1,5 @@
 /**
- * The own engine's search: iterative deepening with aspiration windows, a
+ * The Ratchet engine's search: iterative deepening with aspiration windows, a
  * principal variation search, and a quiescence search. Scores are for the side
  * to move, in the engine's unit; a mate in n plies is MATE - n.
  *

@@ -1,5 +1,5 @@
 /**
- * The own engine's eval: material and piece-square tables, the king-pawn terms
+ * The Ratchet engine's eval: material and piece-square tables, the king-pawn terms
  * (pawns.ts), the terms that read attack maps (pieces.ts), complexity, tapered
  * between middlegame and endgame by phase (Fruit 2.1 material_comp_info's form;
  * PeSTO's phase weights) after the endgame half is scaled (Stash 37 eval_scale_endgame), the side

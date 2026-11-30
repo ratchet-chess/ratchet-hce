@@ -14,7 +14,7 @@
  * `eval` (not UCI; Stockfish has one) prints `eval cp <n>`: the engine's static
  * eval of the current position for the side to move, as the host reports it.
  *
- * TimeRecord is offered only by a build that keeps a record of its time use, the own engine. When it is on, each
+ * TimeRecord is offered only by a build that keeps a record of its time use, the Ratchet engine. When it is on, each
  * search prints `info string pgncomment tm rule= el= soft= hard= score= node= veto=`: the rule that ended the search,
  * the clock's milliseconds it took, the two limits, the soft limit's score and node factors, and the iterations the
  * veto carried past the soft limit (engines/ratchet/time.ts timeTrace). fastchess's `-pgnout match_line=` copies the
@@ -39,7 +39,7 @@ if (!(nodesTime >= 0)) throw new Error("--nodestime needs nodes per millisecond"
 const stop = new Int32Array(new SharedArrayBuffer(4));
 const worker = new Worker(new URL("./worker.ts", import.meta.url), { workerData: { stop, nodesTime, build } });
 let markReady: () => void;
-/** the `id name` the worker sends before it is ready: the own engine's carries its version */
+/** the `id name` the worker sends before it is ready: the Ratchet engine's carries its version */
 let idName = "RatchetHCE";
 /** whether the worker's build keeps a record of its time use, which it says before it is ready */
 let timeRecord = false;

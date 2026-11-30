@@ -1,6 +1,6 @@
 /**
  * Host wrapper around a WASM build: build/core.wasm (core/, `bun run
- * build:wasm`) or the own engine's build/ratchet.wasm, which re-exports the core
+ * build:wasm`) or the Ratchet engine's build/ratchet.wasm, which re-exports the core
  * beside its search. Loading, position setup and UCI move strings.
  */
 import { parseFen } from "./fen.ts";
@@ -39,7 +39,7 @@ export interface CorePosition {
   halfmove: number;
 }
 
-/** The exports the own engine adds to the core's; build/core.wasm has none of them. */
+/** The exports the Ratchet engine adds to the core's; build/core.wasm has none of them. */
 interface Search {
   go(depth: number): number;
   setHash(mb: number): void;
@@ -52,24 +52,24 @@ interface Search {
   evaluate(): number;
   /** present only in a tuning build */
   tuneSet?(id: number, value: number): void;
-  /** the own engine's version, major << 16 | minor << 8 | patch */
+  /** the Ratchet engine's version, major << 16 | minor << 8 | patch */
   version?(): number;
-  /** the own engine's static eval in its own unit, finer than the centipawn */
+  /** the Ratchet engine's static eval in its own unit, finer than the centipawn */
   evaluateUnits?(): number;
-  /** the own engine's units per centipawn */
+  /** the Ratchet engine's units per centipawn */
   unitsPerCp?(): number;
-  /** one field of the own engine's record of its last timed search */
+  /** one field of the Ratchet engine's record of its last timed search */
   timeTrace?(field: number): number;
-  /** the own engine's table fill by this search, in permille */
+  /** the Ratchet engine's table fill by this search, in permille */
   hashfull?(): number;
-  /** the own engine's incremental-eval mismatches, walking the tree to a depth */
+  /** the Ratchet engine's incremental-eval mismatches, walking the tree to a depth */
   evalWalk?(depth: number): number;
   /**
-   * The own engine's windowed search for the window gate: one search to a depth
+   * The Ratchet engine's windowed search for the window gate: one search to a depth
    * with (alpha, beta), fresh, with or without its table.
    */
   goWindow?(alpha: number, beta: number, depth: number, table: number): number;
-  /** the own engine's eval bench: a set of positions, and passes of its eval over them in wasm */
+  /** the Ratchet engine's eval bench: a set of positions, and passes of its eval over them in wasm */
   evalBenchInit?(n: number): void;
   evalBenchAdd?(): void;
   evalBenchRun?(reps: number, withEval: number): number;
@@ -115,7 +115,7 @@ interface Clocked {
 export type Poll = () => number;
 
 /**
- * The own engine's record of one timed search. `veto` counts iterations that ran
+ * The Ratchet engine's record of one timed search. `veto` counts iterations that ran
  * on past the soft limit because the best move had just changed.
  */
 export interface TimeTrace {
@@ -326,8 +326,9 @@ export class Engine {
   }
 
   /**
-   * The own engine's record of its last timed search, or undefined for a build without one: which rule ended it, the
-   * time it took against its two limits, and the soft limit's factors. engines/ratchet/time.ts timeTrace names them.
+   * The Ratchet engine's record of its last timed search, or undefined for a build without one: which rule ended it,
+   * the time it took against its two limits, and the soft limit's factors. engines/ratchet/time.ts timeTrace names
+   * them.
    */
   timeTrace(): TimeTrace | undefined {
     const s = this.search;
@@ -351,7 +352,7 @@ export class Engine {
     return this.search.evaluate();
   }
 
-  /** the static eval in the engine's own unit; the own engine only */
+  /** the static eval in the engine's own unit; the Ratchet engine only */
   evaluateUnits(): number {
     if (!this.search.evaluateUnits) throw new Error("this build has no eval in its own unit");
     return this.search.evaluateUnits();
@@ -363,14 +364,14 @@ export class Engine {
     return w.evaluateUnits && w.unitsPerCp ? w.evaluateUnits() / w.unitsPerCp() : w.evaluate();
   }
 
-  /** incremental-eval mismatches found walking the current position's tree to `depth`; the own engine only */
+  /** incremental-eval mismatches found walking the current position's tree to `depth`; the Ratchet engine only */
   evalWalk(depth: number): number {
     if (!this.search.evalWalk) throw new Error("this build keeps no incremental eval to walk");
     return this.search.evalWalk(depth);
   }
 
   /**
-   * One fresh search of the own engine to `depth` with the window (alpha, beta),
+   * One fresh search of the Ratchet engine to `depth` with the window (alpha, beta),
    * with or without its table; returns the fail-soft score in its own unit.
    */
   goWindow(alpha: number, beta: number, depth: number, table: boolean): number {
@@ -378,7 +379,7 @@ export class Engine {
     return this.search.goWindow(alpha, beta, depth, table ? 1 : 0);
   }
 
-  /** fills the eval bench's set from `fens`; the own engine only */
+  /** fills the eval bench's set from `fens`; the Ratchet engine only */
   evalBenchSet(fens: string[]): void {
     if (!this.search.evalBenchInit || !this.search.evalBenchAdd) throw new Error("this build has no eval bench");
     this.search.evalBenchInit(fens.length);
@@ -397,7 +398,7 @@ export class Engine {
     return this.search.evalBenchRun(reps, withEval ? 1 : 0);
   }
 
-  /** the own engine's version as "major.minor.patch"; undefined for a build without one */
+  /** the Ratchet engine's version as "major.minor.patch"; undefined for a build without one */
   get version(): string | undefined {
     const v = this.wasm.version?.();
     return v === undefined ? undefined : `${v >> 16}.${(v >> 8) & 255}.${v & 255}`;

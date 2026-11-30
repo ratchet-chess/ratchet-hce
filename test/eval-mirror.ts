@@ -1,5 +1,5 @@
 /**
- * The own engine's eval gate:
+ * The Ratchet engine's eval gate:
  * - mirror: the eval of a position equals the eval of its color mirror (ranks
  *   flipped, colors and the side to move swapped), in the engine's own unit;
  * - incremental: the material and PSQT sum and the correction keys that

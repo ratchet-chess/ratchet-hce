@@ -4,22 +4,22 @@
 another text disagrees with this file, one of them is stale; correct it. A user decision newer than this file
 holds until this file records it.
 
-This repo is the own engine's hand-written eval line. It was copied from ratchet at version 0.3.15, and ratchet
-is the line that gets a net.
+This repo is RatchetHCE, the Ratchet engine's hand-written eval line. It was copied from ratchet at version 0.3.15,
+and ratchet is the line that gets a net.
 
 The user's decisions and the work's state are kept outside this repo. If the session's instructions do not say
 where, ask the user.
 
 ## Terms
 
-The rows for **own engine**, **core** and **node signature** quote ratchet's `AGENTS.md`.
+The rows for **Ratchet engine**, **core** and **node signature** quote ratchet's `AGENTS.md`.
 The rows for **feature** and **implementation** quote ratchet-historical's.
 The rows for **`SPEED`**, **conversion suite**, **player**, **tree** and **tuning build** quote ratchet-bench's.
 The row for **WASI build** quotes uci-over-wasi's.
 
 | term | meaning | not |
 |---|---|---|
-| **own engine** | Ratchet's own program, `engines/ratchet/`: Ratchet's code on the core, with no original | release, variant |
+| **Ratchet engine** | Ratchet's own program, `engines/ratchet/`: Ratchet's code on the core, with no original | own engine, release, variant |
 | **core** | the shared board code in `core/`: board, move generation, hashing, perft | base, engine |
 | **node signature** | a build's total node count over a fixed position set | bench, node count |
 | **WASI build** | a WASI preview-1 command module that speaks UCI on stdin and stdout, as UCI over WASI states; the spec calls it a module | |
@@ -34,7 +34,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 ## Layout
 
 - `core/`: the board, in AssemblyScript: bitboards, magic sliders, legal move generation, Zobrist hashing and perft. It also holds the WASI build's UCI front end (`uci.ts`, `wasi.ts`), the calls an engine makes to its host (`host.ts`), and the stats build's counters and log (`stat.ts`).
-- `engines/ratchet/`: the own engine. Its `README.md` holds the invariants that span its files. `SOURCES.md` maps its citations to their public sources, and `FEATURES.md` lists its features' dated implementations.
+- `engines/ratchet/`: the Ratchet engine. Its `README.md` holds the invariants that span its files. `SOURCES.md` maps its citations to their public sources, and `FEATURES.md` lists its features' dated implementations.
 - `host/`: the TypeScript host: the wasm wrapper, FEN, and the UCI front end for a tuning build (`host/uci/`). `host/wasi/native.c` is the WASI build's native host.
 - `vendor/uci-over-wasi/`: a copy of uci-over-wasi's host, which runs a WASI build under Bun or Node and in a browser Worker. Its `README.md` names the commit. Fix the host in uci-over-wasi, never in the copy.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
@@ -45,8 +45,8 @@ The row for **WASI build** quotes uci-over-wasi's.
 
 ```sh
 bun install
-bun run build:wasm            # the core and the own engine into build/, and the WASI build into build/wasi/
-bun run build:stats           # the own engine's stats build, build/ratchet-stats.wasm, which no tree holds
+bun run build:wasm            # the core and the Ratchet engine into build/, and the WASI build into build/wasi/
+bun run build:stats           # the Ratchet engine's stats build, build/ratchet-stats.wasm, which no tree holds
 bun run typecheck
 bun run lint                  # oxlint on host/, tools/, test/, bench/ (not engines/ or core/)
 bun run format:check          # oxfmt on host/, tools/, test/, bench/
@@ -59,10 +59,10 @@ bun tools/citations.ts        # the citations that `engines/ratchet/SOURCES.md` 
 bun tools/package.ts          # dist/: the .wasm, the browser Worker, native builds, the notices and SHA256SUMS
 ```
 
-## Own engine
+## Ratchet engine
 
 - **The browser is the target, and the CCRL Blitz rating is the ruler.** The target sets the engine's limits: one thread, a wasm build, the hash a page can hold, and a cold start. A change is judged by matches on the testing platform. Browser measurements check that the limits still hold. Do not tune toward the rating itself.
-- **The own engine is written in Ratchet's own code.** Ideas come from anywhere; code is not ported.
+- **The Ratchet engine is written in Ratchet's own code.** Ideas come from anywhere; code is not ported.
 - **Cite the implementation each function follows** in its comment: the engine, paper or page.
 - **Name the features a citing comment's code implements,** as `Feature: Delta_Pruning.` `engines/ratchet/FEATURES.md` lists each feature's dated implementations, and `bun tools/citations.ts --write` writes its "Used in" lines.
 - **Read a feature's Chess Programming Wiki page and two other engines before choosing its implementation.** Its comment names the implementation it rejected.
@@ -103,7 +103,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 ## Engineering rules
 
 - **Correctness comes before speed.** A speed number counts only after `bun test/perft.ts --full` passes. Run it for any change to move generation or `make`/`unmake`.
-- **A change to the core keeps the own engine's node signature.** Otherwise its commit says why the signature changes.
+- **A change to the core keeps the Ratchet engine's node signature.** Otherwise its commit says why the signature changes.
 - **Write no hand-picked unit tests.** The gates and the matches judge a change.
 - **Gate a read's hook by `isDefined(STATS)`, on the line of the decision it counts.** Only the stats build defines `STATS`.
 - **A commit that adds or moves a hook keeps the normal and WASI builds' bytes.** Compare them with its parent's.
