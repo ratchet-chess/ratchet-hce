@@ -787,13 +787,13 @@ export const FUT_PER_DEPTH = 558;
 export const FUT_HISTORY: StaticArray<i32> = [12000, 6000];
 
 /**
- * History pruning, Ethereal 0e47e9b search's continuation pruning: 1- or 2-ply continuation history below a limit, by
- * improving, one ContinuationPruningDepth and ContinuationPruningHistoryLimit pair for both tables. Ethereal 12.75
- * search's limit and depth per table, CounterMoveHistoryLimit and FollowUpMoveHistoryLimit, is the form not taken.
+ * History pruning at Ethereal 0e47e9b search's continuation pruning depths: search's `hist`, the sum of butterfly, 1-
+ * and 2-ply continuation history, below a limit per ply of reduced depth, from one ply, by improving. Ethereal's one
+ * flat limit for each continuation table, ContinuationPruningHistoryLimit, is the form not taken.
  * Features: History_Leaf_Pruning, Improving.
  */
 export const HIST_PRUNE_DEPTH: StaticArray<i32> = [3, 2];
-export const HIST_PRUNE_LIMIT: StaticArray<i32> = [-1063, -2553];
+export const HIST_PRUNE_LIMIT: StaticArray<i32> = [0, -513];
 
 /**
  * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below SEEQuietMargin -64 per ply, noisy below SEENoisyMargin

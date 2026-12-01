@@ -840,12 +840,14 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           skipQuiets = true;
           continue;
         }
-        // history pruning, Ethereal 0e47e9b search's continuation pruning (params.ts HIST_PRUNE_DEPTH): counter-move
-        // and follow-up history under one limit and depth for both, and with the killer not exempt, where Ethereal
-        // exempts it and the counter move. Feature: History_Leaf_Pruning.
+        // history pruning at Ethereal 0e47e9b search's depths (params.ts HIST_PRUNE_DEPTH), with the killer not exempt,
+        // where Ethereal exempts it and the counter move: `hist`, the three tables' sum, under a limit per reduced ply,
+        // as Berserk d7e1f05 and Weiss c735b8f search test their quiet history's sum against a limit per ply.
+        // Ethereal's smaller of the two continuation tables under a flat limit is the form not taken.
+        // Feature: History_Leaf_Pruning.
         const imp = improving ? 1 : 0;
         if (isDefined(STATS)) statReach(statBin(S_HIST_PRUNE, lmrDepth));
-        if (lmrDepth <= HIST_PRUNE_DEPTH[imp] && (cmh < HIST_PRUNE_LIMIT[imp] || fmh < HIST_PRUNE_LIMIT[imp])) {
+        if (lmrDepth <= HIST_PRUNE_DEPTH[imp] && hist < HIST_PRUNE_LIMIT[imp] * max(1, lmrDepth)) {
           if (isDefined(STATS)) statFire(statBin(S_HIST_PRUNE, lmrDepth));
           continue;
         }
