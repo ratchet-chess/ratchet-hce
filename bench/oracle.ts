@@ -42,9 +42,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { Engine, moveToUci } from "../host/wasm.ts";
-import { sigma } from "../tools/texel/optimize.ts";
-import { parseGames, splitGames } from "../tools/pgn.ts";
 import { root } from "./common.ts";
+
+// A tree holds bench/ and host/ but not tools/ (tools/tree.sh), so a runner's read must not load tools/. The suite
+// and the readers of rows run in a checkout and load what they need from it.
+const tools = () =>
+  Promise.all([import("../tools/texel/optimize.ts"), import("../tools/pgn.ts")]).then(([o, p]) => ({ ...o, ...p }));
 
 // ------------------------------------------------------------------ options
 
@@ -261,6 +264,7 @@ async function suite() {
     hash,
   };
   const b = await board();
+  const { parseGames, splitGames } = await tools();
   const texts = splitGames(readFileSync(pgn, "utf8"));
   if (texts.length <= header.skip) fail(`${pgn} has ${texts.length} games, not more than --skip`);
   const rand = rng(header.seed);
@@ -392,11 +396,12 @@ interface Scored {
 }
 
 /** the suite with its fallback cache, and a scorer of one read's rows against it */
-function scoring() {
+async function scoring() {
   const { header, positions } = loadSuite(list("--suite"));
   const cache = new Map(
     (opt("--cache") ? readLines<CacheRow>(list("--cache")) : []).map((c) => [`${c.run}/${c.index}/${c.move}`, c.cp]),
   );
+  const { sigma } = await tools();
   const wp = (cp: number) => sigma(cp, header.k);
   const score = (file: string) => {
     const by = new Map(readLines<ReadRow>([file]).map((r) => [`${r.run}/${r.index}`, r]));
@@ -426,8 +431,8 @@ function scoring() {
   return { header, positions, score, sharp };
 }
 
-function report() {
-  const { header, positions, score, sharp } = scoring();
+async function report() {
+  const { header, positions, score, sharp } = await scoring();
   const base = score(need("--base"));
   const reads = list("--read").map(score);
   const strata: [string, (p: Position) => boolean][] = [
@@ -491,8 +496,8 @@ function report() {
  * nodes, and the counts and hits each slot added in that search. A player's counters must have chosen the read's
  * move at every position, or the join stops: the counters are then of another search.
  */
-function joinCounters() {
-  const { positions, score, sharp } = scoring();
+async function joinCounters() {
+  const { positions, score, sharp } = await scoring();
   const reads = list("--read");
   const searches = list("--searches");
   if (!reads.length || reads.length !== searches.length) fail("join needs one --searches file per --read file");
@@ -530,7 +535,7 @@ function joinCounters() {
 if (command === "suite") await suite();
 else if (command === "read") await read();
 else if (command === "fallback") await fallback();
-else if (command === "report") report();
-else if (command === "join") joinCounters();
+else if (command === "report") await report();
+else if (command === "join") await joinCounters();
 else fail("the command is one of: suite, read, fallback, report, join");
 process.exit(0);
