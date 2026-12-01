@@ -45,11 +45,11 @@ export const X_NESTED = 1536;
 
 /** the base of the last eval's parts */
 export const X_EVAL = 1792;
-/** White's middlegame half, king safety's included */
+/** White's middlegame half, king safety's included, before cannotWin's scale */
 export const E_MG = 0;
 /** White's endgame half after complexity, before endgameScale */
 export const E_EG = 1;
-/** endgameScale's return, out of 256; 256 where the phase is full and the endgame half weighs nothing */
+/** the scale out of 256, cannotWin's or else endgameScale's; 256 where the phase is full */
 export const E_SCALE = 2;
 /** the phase, 0 to 24 */
 export const E_PHASE = 3;
@@ -62,11 +62,11 @@ export const E_MOP = 5;
 export const B_DRAWN = 0;
 /** the full phase: the endgame half weighs nothing */
 export const B_FULL_PHASE = 1;
-/** endgameScale, no strong pawns and at most a minor ahead: a lone minor's 0 */
+/** cannotWin, no strong pawns and at most a minor ahead: a lone minor's 0, on both halves */
 export const B_NO_PAWNS_MINOR = 2;
-/** endgameScale, no strong pawns and at most a minor ahead: the graded scale */
+/** cannotWin, no strong pawns and at most a minor ahead: the graded scale, on both halves */
 export const B_NO_PAWNS_GRADED = 3;
-/** endgameScale, the wrong bishop with rook pawns */
+/** cannotWin, the wrong bishop with rook pawns: 0, on both halves */
 export const B_WRONG_BISHOP = 4;
 /** endgameScale, opposite bishops with other pieces */
 export const B_OCB_PIECES = 5;

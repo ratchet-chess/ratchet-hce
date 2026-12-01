@@ -136,24 +136,25 @@ const QUEENSIDE: u64 = ~KINGSIDE;
 }
 
 /**
- * The endgame half's scale out of 256, for the side it favors: Stash 37 eval_scale_endgame,
- * one-wing rook scaling (Stockfish 16836f39 and 67818ee9), single-queen scaling (Stockfish
- * c7194bd9 and 69d3be42), one-minor-one-pawn scaling (Lynx 1d3047b5), and general one-wing
- * strong-pawn damping (Weiss b65b91e), and the wrong bishop with rook pawns (`wrongBishop`). The other narrow
- * endgame-specific functions of Stash 37 endgame.c are not taken.
- * Features: Draw_Evaluation, Wrong_Color_Bishop_and_Rook_Pawn, Bishops_of_Opposite_Colors.
+ * The scale out of 256 of both halves, where the side the endgame half favors cannot win, or -1: no pawns and at
+ * most a minor ahead (Stash 37 eval_scale_endgame's first case), and the wrong bishop with rook pawns
+ * (`wrongBishop`). Both halves take it because the taper still weighs the middlegame half at a low phase: at a
+ * rook and a knight against a rook it is 5 of 24, which kept a drawn ending's extra piece in the eval. Stash 37 and
+ * Stockfish 11 scale the endgame half alone and make a position of little material pure endgame (Stash 37's
+ * phase floor ENDGAME_COUNT, Stockfish 11's EndgameLimit); that form is not taken here, since it moves every small
+ * ending's taper and not only the ones these tests hold drawn. Ethereal 12.75 evaluateScaleFactor scales the
+ * endgame half alone, with no floor.
+ * Features: Draw_Evaluation, Wrong_Color_Bishop_and_Rook_Pawn, Tapered_Eval.
  */
-function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
+function cannotWin(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   const strong = eg > 0 ? 0 : 1;
   const weak = strong ^ 1;
-  const sPawns = bb[(strong << 3) | PAWN];
-  const bishop = MAT_MG[BISHOP];
   // no pawns, and at most a minor ahead. Stash 37 draws the line at its bishop, which its values make the greater
   // minor; the line here is the greater of the two tuned minors, so a tune that puts the knight above the bishop
   // cannot carry a lone knight past it
   // Feature: Draw_Evaluation.
-  if (!sPawns) {
-    const minor = max(MAT_MG[KNIGHT], bishop);
+  if (!bb[(strong << 3) | PAWN]) {
+    const minor = max(MAT_MG[KNIGHT], MAT_MG[BISHOP]);
     const sMat = material(strong);
     const wMat = material(weak);
     if (sMat - wMat <= minor) {
@@ -166,6 +167,21 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
     if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_WRONG_BISHOP);
     return 0;
   }
+  return -1;
+}
+
+/**
+ * The endgame half's scale out of 256, for the side it favors, where `cannotWin` gives none: Stash 37
+ * eval_scale_endgame's other cases, one-wing rook scaling (Stockfish 16836f39 and 67818ee9), single-queen scaling
+ * (Stockfish c7194bd9 and 69d3be42), one-minor-one-pawn scaling (Lynx 1d3047b5), and general one-wing strong-pawn
+ * damping (Weiss b65b91e). The other narrow endgame-specific functions of Stash 37 endgame.c are not taken.
+ * Features: Draw_Evaluation, Bishops_of_Opposite_Colors.
+ */
+function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
+  const strong = eg > 0 ? 0 : 1;
+  const weak = strong ^ 1;
+  const sPawns = bb[(strong << 3) | PAWN];
+  const bishop = MAT_MG[BISHOP];
   // opposite bishops
   const wb = bb[BISHOP];
   const bbish = bb[8 | BISHOP];
@@ -268,12 +284,15 @@ export function evalWith(psq: i32, cached: bool): i32 {
   if (phase < PHASE_MAX) {
     let eg = egOf(s) + kingSafetyEg;
     eg += complexity(eg, pawns);
-    // the stats build calls endgameScale once more for its return; it reads the board alone, and sets the branch
+    let scale = cannotWin(eg, wKing, bKing, phase);
+    const whole = scale >= 0;
+    if (!whole) scale = endgameScale(eg, wKing, bKing, phase);
     if (isDefined(STATS)) {
       statSet(X_EVAL + E_EG, eg);
-      statSet(X_EVAL + E_SCALE, endgameScale(eg, wKing, bKing, phase));
+      statSet(X_EVAL + E_SCALE, scale);
     }
-    eg = (eg * endgameScale(eg, wKing, bKing, phase)) / 256;
+    eg = (eg * scale) / 256;
+    if (whole) v = (v * scale) / 256;
     v = (v * phase + eg * (PHASE_MAX - phase)) / PHASE_MAX;
   }
 

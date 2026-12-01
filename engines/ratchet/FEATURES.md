@@ -219,7 +219,7 @@ Used in: `params.ts` PAWN_DOUBLED_MG, PAWN_DOUBLED2_MG; `pawns.ts` sideValue.
 
 ## Draw_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, endgameScale, evalWith; `params.ts` (file).
+Used in: `eval.ts` header, cannotWin, endgameScale, evalWith; `params.ts` (file).
 <!-- /used-in -->
 - 1977, Chess 4.6 EVCODE MBTAB; EVMINI MINI1–MINI5: below a material threshold a table scores simple endings by
   material alone, a lone minor as a draw, and bare kings are a draw.
@@ -1093,7 +1093,7 @@ Used in: `search.ts` ttAdjustedEval.
 
 ## Tapered_Eval
 <!-- used-in -->
-Used in: `eval.ts` header, evalWith; `score.ts` header.
+Used in: `eval.ts` header, cannotWin, evalWith; `score.ts` header.
 <!-- /used-in -->
 - 1987, Stanback, *GNU Chess*, comp.sources.games v03i038–041 (posted 1988-01-12): UpdateWeights sets a stage from 0
   to 10 by both sides' piece material, pawns and kings out, and BlendBoard interpolates the king's opening and ending
@@ -1304,7 +1304,7 @@ Used in: `cycle.ts` header, upcomingRepetition; `params.ts` UPCOMING_REP; `searc
 
 ## Wrong_Color_Bishop_and_Rook_Pawn
 <!-- used-in -->
-Used in: `eval.ts` header, wrongBishop, endgameScale, evalWith.
+Used in: `eval.ts` header, wrongBishop, cannotWin, evalWith.
 <!-- /used-in -->
 - 1996-09-10, Crafty 10.18 evaluate.c EvaluateDraws: a bishop and rook pawns against no enemy piece are a draw when
   the bishop misses the queening square's color and the defending king, with the side to move counted, stands inside

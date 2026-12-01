@@ -59,6 +59,8 @@ export function recombine(p: Parts, i: number, scale = p.scale[i]): number {
   const phase = p.phase[i];
   if (phase < PHASE_MAX) {
     const eg = Math.trunc((p.eg[i] * scale) / 256);
+    // evalWith's cannotWin: where the stronger side cannot win, both halves take the scale
+    if (WHOLE.has(p.branch[i])) v = Math.trunc((v * scale) / 256);
     v = Math.trunc((v * phase + eg * (PHASE_MAX - phase)) / PHASE_MAX);
   }
   v += p.mop[i];
@@ -66,6 +68,9 @@ export function recombine(p: Parts, i: number, scale = p.scale[i]): number {
 }
 
 const LETTERS = " PNBRQK";
+
+/** the branches that scale both halves, evalWith's cannotWin */
+const WHOLE = new Set([slots.B_NO_PAWNS_MINOR, slots.B_NO_PAWNS_GRADED, slots.B_WRONG_BISHOP]);
 
 /** the stats build, built when missing */
 function statsBuild(): string {
