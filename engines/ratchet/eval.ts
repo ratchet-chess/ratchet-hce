@@ -37,6 +37,27 @@ import { initPawns, kingPawn, passedOf } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms } from "./pieces";
 import { initPsq, scratchPsq } from "./psq";
 import { S, egOf, mgOf } from "./score";
+import {
+  B_BASE,
+  B_DRAWN,
+  B_FULL_PHASE,
+  B_MINORS_ONE_PAWN,
+  B_NO_PAWNS_GRADED,
+  B_NO_PAWNS_MINOR,
+  B_OCB,
+  B_OCB_PIECES,
+  B_ONE_QUEEN,
+  B_ONE_WING,
+  B_ROOK_ONE_WING,
+  B_WRONG_BISHOP,
+  E_BRANCH,
+  E_EG,
+  E_MG,
+  E_MOP,
+  E_PHASE,
+  E_SCALE,
+  X_EVAL,
+} from "./stats-slots";
 
 /** engine units per centipawn; the host reads centipawns */
 export const UNITS_PER_CP = 4;
@@ -135,27 +156,40 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
     const minor = max(MAT_MG[KNIGHT], bishop);
     const sMat = material(strong);
     const wMat = material(weak);
-    if (sMat - wMat <= minor) return sMat <= minor ? 0 : max(((sMat - wMat) * 8) / minor, 0);
+    if (sMat - wMat <= minor) {
+      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, sMat <= minor ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED);
+      return sMat <= minor ? 0 : max(((sMat - wMat) * 8) / minor, 0);
+    }
   }
   // its material is at most phase 2, which spares most positions the test
-  if (phase <= 2 && wrongBishop(strong, wKing, bKing)) return 0;
+  if (phase <= 2 && wrongBishop(strong, wKing, bKing)) {
+    if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_WRONG_BISHOP);
+    return 0;
+  }
   // opposite bishops
   const wb = bb[BISHOP];
   const bbish = bb[8 | BISHOP];
   if (popcnt(wb) == 1 && popcnt(bbish) == 1 && ((wb & DARK) != 0) != ((bbish & DARK) != 0)) {
+    if (isDefined(STATS)) {
+      statSet(X_EVAL + E_BRANCH, material(strong) + material(weak) > 2 * bishop ? B_OCB_PIECES : B_OCB);
+    }
     return material(strong) + material(weak) > 2 * bishop
       ? SCALE_OCB_PIECES + SCALE_OCB_PIECES_PER * <i32>popcnt(bb[strong << 3])
       : SCALE_OCB + SCALE_OCB_PASSED * <i32>popcnt(passedOf[strong]);
   }
   const sPawnCount = <i32>popcnt(sPawns);
   // one minor vs one minor with a single strong pawn, Lynx 1d3047b5. Feature: Draw_Evaluation.
-  if (phase == 2 && sPawnCount == 1 && (bb[KNIGHT] | wb) != 0 && (bb[8 | KNIGHT] | bbish) != 0) return 128;
+  if (phase == 2 && sPawnCount == 1 && (bb[KNIGHT] | wb) != 0 && (bb[8 | KNIGHT] | bbish) != 0) {
+    if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_MINORS_ONE_PAWN);
+    return 128;
+  }
   const oneWing = sPawns != 0 && (!(sPawns & KINGSIDE) || !(sPawns & QUEENSIDE));
   // one-wing rook endgame with small pawn lead and defending king near its pawns,
   // Stockfish 16836f39 and 67818ee9, Stash 37 eval_scale_endgame. Feature: Draw_Evaluation.
   if (phase == 4 && oneWing && popcnt(bb[ROOK]) == 1 && popcnt(bb[8 | ROOK]) == 1) {
     const wPawns = bb[(weak << 3) | PAWN];
     if (sPawnCount <= <i32>popcnt(wPawns) + 1 && (KING_ATT[weak == 0 ? wKing : bKing] & wPawns) != 0) {
+      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ROOK_ONE_WING);
       return 130;
     }
   }
@@ -163,10 +197,12 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   // single-queen endgame scaled by enemy minor count, Stockfish c7194bd9 and 69d3be42. Feature: Draw_Evaluation.
   if (popcnt(bb[QUEEN] | bb[8 | QUEEN]) == 1) {
     const oppMinors = bb[QUEEN] ? <i32>popcnt(bb[8 | KNIGHT] | bbish) : <i32>popcnt(bb[KNIGHT] | wb);
+    if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ONE_QUEEN);
     return min(scale, 148 + 12 * oppMinors);
   }
   // strong pawns on one wing only, Weiss b65b91e ScaleFactor. Feature: Draw_Evaluation.
   if (oneWing) scale = max(scale - 24, 32);
+  if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, oneWing ? B_ONE_WING : B_BASE);
   return scale;
 }
 
@@ -202,6 +238,7 @@ export function evalWith(psq: i32, cached: bool): i32 {
   const queens = bb[QUEEN] | bb[8 | QUEEN];
   const wMinors = <i32>popcnt(bb[KNIGHT] | bb[BISHOP]);
   const bMinors = <i32>popcnt(bb[8 | KNIGHT] | bb[8 | BISHOP]);
+  if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_DRAWN);
   if (!(pawns | rooks | queens)) {
     if (wMinors <= 1 && bMinors <= 1) return 0;
     // two knights against a bare king or one minor, CPW "Draw Evaluation"'s simple heuristics. Its other heuristics,
@@ -219,10 +256,23 @@ export function evalWith(psq: i32, cached: bool): i32 {
   const s =
     psq + kp + pieceTerms(wKing, bKing, pawns, phase) + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = mgOf(s) + kingSafetyMg;
+  if (isDefined(STATS)) {
+    statSet(X_EVAL + E_MG, v);
+    statSet(X_EVAL + E_EG, 0);
+    statSet(X_EVAL + E_SCALE, 256);
+    statSet(X_EVAL + E_PHASE, phase);
+    statSet(X_EVAL + E_BRANCH, B_FULL_PHASE);
+    statSet(X_EVAL + E_MOP, 0);
+  }
   // at the full phase the endgame half weighs nothing
   if (phase < PHASE_MAX) {
     let eg = egOf(s) + kingSafetyEg;
     eg += complexity(eg, pawns);
+    // the stats build calls endgameScale once more for its return; it reads the board alone, and sets the branch
+    if (isDefined(STATS)) {
+      statSet(X_EVAL + E_EG, eg);
+      statSet(X_EVAL + E_SCALE, endgameScale(eg, wKing, bKing, phase));
+    }
     eg = (eg * endgameScale(eg, wKing, bKing, phase)) / 256;
     v = (v * phase + eg * (PHASE_MAX - phase)) / PHASE_MAX;
   }
@@ -242,6 +292,7 @@ export function evalWith(psq: i32, cached: bool): i32 {
         mop += MOPUP_CORNER * (7 - cornerDistance(weak, (bishops & DARK) != 0));
       }
       v += wAlone ? -mop : mop;
+      if (isDefined(STATS)) statSet(X_EVAL + E_MOP, wAlone ? -mop : mop);
     }
   }
   // Ratchet's own guard: king safety's square is unbounded, and the TT and mate scores need the eval well inside i16

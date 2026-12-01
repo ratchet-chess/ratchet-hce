@@ -41,6 +41,48 @@ export const X_PAWN = 1280;
 /** 1 while rewardQuiet's own rewardCont runs, so K_REWARD_CONT skips it */
 export const X_NESTED = 1536;
 
+// ---- the last eval's parts, from evalWith: words at X_EVAL plus an E_ offset; the runner reads them after it ----
+
+/** the base of the last eval's parts */
+export const X_EVAL = 1792;
+/** White's middlegame half, king safety's included */
+export const E_MG = 0;
+/** White's endgame half after complexity, before endgameScale */
+export const E_EG = 1;
+/** endgameScale's return, out of 256; 256 where the phase is full and the endgame half weighs nothing */
+export const E_SCALE = 2;
+/** the phase, 0 to 24 */
+export const E_PHASE = 3;
+/** which way the eval went: B_ below */
+export const E_BRANCH = 4;
+/** KXK mop-up, from White's view */
+export const E_MOP = 5;
+
+/** evalWith's draw by material: the eval is 0 and no other word is set */
+export const B_DRAWN = 0;
+/** the full phase: the endgame half weighs nothing */
+export const B_FULL_PHASE = 1;
+/** endgameScale, no strong pawns and at most a minor ahead: a lone minor's 0 */
+export const B_NO_PAWNS_MINOR = 2;
+/** endgameScale, no strong pawns and at most a minor ahead: the graded scale */
+export const B_NO_PAWNS_GRADED = 3;
+/** endgameScale, the wrong bishop with rook pawns */
+export const B_WRONG_BISHOP = 4;
+/** endgameScale, opposite bishops with other pieces */
+export const B_OCB_PIECES = 5;
+/** endgameScale, opposite bishops alone */
+export const B_OCB = 6;
+/** endgameScale, a minor against a minor with one strong pawn */
+export const B_MINORS_ONE_PAWN = 7;
+/** endgameScale, a rook each, strong pawns on one wing, a small lead, the defending king at its pawns */
+export const B_ROOK_ONE_WING = 8;
+/** endgameScale, one queen on the board */
+export const B_ONE_QUEEN = 9;
+/** endgameScale, strong pawns on one wing */
+export const B_ONE_WING = 10;
+/** endgameScale, the base scale by strong pawns */
+export const B_BASE = 11;
+
 // ---- counters: a test's slots are 32 by depth (core/stat.ts statBin), its count reached and its hits fired ----
 
 /** reverse futility: the test, and its prune */

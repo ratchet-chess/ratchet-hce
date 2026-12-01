@@ -138,6 +138,11 @@ export function statMost(slot: i32): f64 {
   return most[slot];
 }
 
+/** scratch word `i`, for the runner: a value a hook left, such as the last eval's parts */
+export function statScratch(i: i32): i32 {
+  return scratch[i];
+}
+
 /** the kinds to log: bit k of `hi:lo` asks for kind k */
 export function logMask(lo: u32, hi: u32): void {
   mask = (<u64>hi << 32) | <u64>lo;

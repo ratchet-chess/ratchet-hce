@@ -14,6 +14,7 @@ export {
   statSum,
   statLeast,
   statMost,
+  statScratch,
   logMask,
   logReset,
   logPtr,

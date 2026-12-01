@@ -90,6 +90,8 @@ export interface Stats {
   statLeast(slot: number): number;
   /** the greatest value, 0 when the slot has none */
   statMost(slot: number): number;
+  /** scratch word `i`: a value a hook left for the runner, such as the last eval's parts */
+  statScratch(i: number): number;
   /** the kinds to log: bit k of `hi:lo` asks for kind k */
   logMask(lo: number, hi: number): void;
   /** empties the log; the first call sizes its buffer, in words */

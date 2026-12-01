@@ -40,4 +40,5 @@ invariants that span files.
 - **Stats hooks.** A hook that counts for a read is inside `if (isDefined(STATS))` and computes its arguments
   there, so a build without `STATS` holds none of it. Only `tools/build.sh`'s stats mode defines `STATS`, and only
   its entry, `stats.ts`, imports `core/stat.ts`. A hook writes only that store, so the stats build searches as the
-  normal one does (`test/stats-signature.ts`).
+  normal one does (`test/stats-signature.ts`). A hook may call again a function that reads the board alone, as
+  `evalWith`'s hook calls `endgameScale` for its return.
