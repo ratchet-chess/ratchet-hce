@@ -41,7 +41,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
 - `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
 - `bench/`: the perft benchmark, the search benchmark, which prints the node signature, the eval benchmark, the read runner (`read.ts`), which runs the stats build beside the normal one, and the oracle probe (`oracle.ts`), which scores players' moves against a deeper search of game positions, over UCI.
-- `tools/`: the build, the tree's build, the packages, the Texel tuner (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
+- `tools/`: the build, the tree's build, the packages, the Texel tuner and its reads of the eval by bucket (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
 
 ```sh
