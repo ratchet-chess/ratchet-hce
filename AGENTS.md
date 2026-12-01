@@ -14,7 +14,7 @@ where, ask the user.
 
 The rows for **Ratchet engine**, **core** and **node signature** quote ratchet's `AGENTS.md`.
 The rows for **feature** and **implementation** quote ratchet-historical's.
-The rows for **`SPEED`**, **conversion suite**, **player**, **tree** and **tuning build** quote ratchet-bench's.
+The rows for **`SPEED`**, **speed read**, **conversion suite**, **player**, **tree** and **tuning build** quote ratchet-bench's.
 The row for **WASI build** quotes uci-over-wasi's.
 
 | term | meaning | not |
@@ -26,6 +26,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 | **feature** | a technique, named by its Chess Programming Wiki page, or by a page and section as `Page#Section` where one page covers several | mechanism |
 | **implementation** | one engine's version of a feature: what it scores or decides, and under which conditions | shape |
 | **`SPEED`** | a candidate's search speed over a base's, which scales its node budget in a match | speed ratio |
+| **speed read** | `tools/speed-read.ts`: a candidate's `SPEED` over its base on one host, which the read holds alone | `SPEED` read |
 | **conversion suite** | `tools/mate-suite.ts`: KQK and KRK starts to mate | mate test |
 | **player** | one name that a tree's `PLAYER` lists, as a match plays it: by ref, `[<ref>:][<name>][@<level>]`, or by tree, `tree:<tree>[:<name>][@<level>]` | external player |
 | **tree** | one built commit in the code export, which the runners mount | snapshot |
@@ -69,7 +70,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Take ideas only from an engine that has no license.** Take no constant and no table from it.
 - **Its version is a constant that `id name` reports.** Bumping the minor or patch version is the developer's call. A rated version gets the tag `v<version>`, at the commit that was rated.
 - **Pass this repo's gates (`bun run test`) and the conversion suite.** A search change passes the window gate (`test/window.ts`).
-- **A change that keeps the node signature is a speed change.** Read it on Bun and Node on one quiet host, with the testing platform's speed read.
+- **A change that keeps the node signature is a speed change.** A speed read alone admits it, when Bun and Node both read above 1. A split between the runtimes goes to the user.
 - **A change that alters the node signature has no one `SPEED`.** Its ratio depends on the tables' state and on the positions. The admission chain reads a start value through the launcher at `SPEED_DEPTH`. The match then sets each host's `SPEED` from its games' own, in steps.
 - **Any other change is admitted by SPRT against its parent.** Start with cheap tests, and go longer or deeper only when a result needs it.
 - **A read without games gives a search form's size and cost, not its sign.** Do not predict a gain from error counts, fixed-depth nodes, or depth at equal nodes.
@@ -95,6 +96,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Start a match tool from this repo's worktree.** The platform then builds a player by ref, such as `HEAD:ratchet-hce` or `worktree:ratchet-hce`.
 - **`BENCH` in the gitignored `tools/local.env` names the testing platform's checkout.** The admission chain is `SPEED_DEPTH=16 bun <BENCH>/tools/admit.ts <parent-ref> [candidate-ref]`.
 - **`SPEED_DEPTH` is the depth at which a search has about the nodes of a game's move.** 16 is the long rung's, 24+0.24. Read it again when the rung or the search's depth changes.
+- **A speed read is `bun <BENCH>/tools/speed-read.ts <parent-ref>:ratchet-hce <candidate-ref>:ratchet-hce`.** It reads Bun and Node.
 - **A rung's hash keeps the table pressure of the UCI default at the browser target,** 128 MB at the target's nodes a move. So 6+0.06 plays HASH 16, 24+0.24 HASH 32, and 60+0.6 and the rating runs HASH 128. A new rung scales by its nodes a move.
 - **`bench` and a fresh `go(depth)` keep a 16 MB table,** so the node signature and the speed reads stay comparable.
 - **A match tool writes its rows to this worktree's `results/`,** and keeps its run state in `tmp/`. Each row names its protocol, so a protocol change shows which rows are old. Docs hold decisions and invariants.
