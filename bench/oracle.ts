@@ -8,6 +8,7 @@
  *   bun bench/oracle.ts read     --suite <files> --engine <tree> --out <file> (--nodes <n> | --movetime <ms>) [options]
  *   bun bench/oracle.ts fallback --suite <files> --reads <files> --engine <tree> --out <file> [options]
  *   bun bench/oracle.ts report   --suite <files> [--cache <files>] --base <file> --read <file>[,<file>...]
+ *   bun bench/oracle.ts join     --suite <files> [--cache <files>] --read <files> --searches <files> --out <file>
  *
  * Options:
  *   --bench <dir>        ratchet-bench's tree or checkout, for tools/uci.ts (default: BENCH in tools/local.env)
@@ -34,6 +35,9 @@
  * the mean regret (WPL, in win-probability points), the share at the best move (Top1, within 5 cp), blunders (WPL of
  * 5 and 10 points), depth and nodes, overall and by phase and sharpness. A delta's interval treats each run as one
  * cluster, since a run's positions share a game.
+ *
+ * join is the probe's Layer 2: it puts each read's rows beside the stats build's counters of the same searches,
+ * written by bench/read.ts --suite at the read's node limit, so a pass can slice regret by what the search did.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
@@ -387,7 +391,8 @@ interface Scored {
   missing: number;
 }
 
-function report() {
+/** the suite with its fallback cache, and a scorer of one read's rows against it */
+function scoring() {
   const { header, positions } = loadSuite(list("--suite"));
   const cache = new Map(
     (opt("--cache") ? readLines<CacheRow>(list("--cache")) : []).map((c) => [`${c.run}/${c.index}/${c.move}`, c.cp]),
@@ -416,9 +421,15 @@ function report() {
     }
     return { name: readLines<ReadRow>([file])[0]?.name ?? file, rows: out };
   };
+  /** whether the best move's win probability is at least 5 points above the second's */
+  const sharp = (p: Position) => wp(p.top![0].cp) - wp(p.top![1]?.cp ?? -MATE_CP) >= 0.05;
+  return { header, positions, score, sharp };
+}
+
+function report() {
+  const { header, positions, score, sharp } = scoring();
   const base = score(need("--base"));
   const reads = list("--read").map(score);
-  const sharp = (p: Position) => wp(p.top![0].cp) - wp(p.top![1]?.cp ?? -MATE_CP) >= 0.05;
   const strata: [string, (p: Position) => boolean][] = [
     ["all", () => true],
     ["phase>=16", (p) => p.phase >= 16],
@@ -437,7 +448,8 @@ function report() {
     if (!ps.length) continue;
     console.log(`\n${label}: ${ps.length} positions`);
     console.log(
-      "player              WPL    Top1   bl5   bl10   depth   knodes   ms     changed   ΔWPL (95%)        ΔTop1 (95%)   missing",
+      "player              WPL    Top1   bl5   bl10   depth   knodes   ms     changed   " +
+        "ΔWPL (95%)        ΔTop1 (95%)   missing",
     );
     for (const r of [base, ...reads]) {
       const pairs = ps.map(
@@ -457,16 +469,60 @@ function report() {
       const changed = both.filter(([b, s]) => b.move !== s.move).length / n;
       console.log(
         `${r.name.padEnd(18)} ${f(mean((s) => s.wpl)).padStart(5)}  ${f(100 * mean((s) => s.top1), 1).padStart(5)}  ` +
-          `${f(100 * mean((s) => +(s.wpl >= 5)), 1).padStart(4)}  ${f(100 * mean((s) => +(s.wpl >= 10)), 1).padStart(4)}  ` +
+          `${f(100 * mean((s) => +(s.wpl >= 5)), 1).padStart(4)}  ` +
+          `${f(100 * mean((s) => +(s.wpl >= 10)), 1).padStart(4)}  ` +
           `${f(mean((s) => s.depth)).padStart(6)}  ${f(mean((s) => s.nodes) / 1000, 0).padStart(7)}  ` +
           `${f(
             mean((s) => s.ms),
             0,
           ).padStart(5)}  ${f(100 * changed, 1).padStart(7)}   ` +
-          `${delta((s) => s.wpl).padEnd(16)}  ${delta((s) => 100 * s.top1).padEnd(13)} ${both.reduce((a, [, s]) => a + s.missing, 0)}`,
+          `${delta((s) => s.wpl).padEnd(16)}  ${delta((s) => 100 * s.top1).padEnd(13)} ` +
+          `${both.reduce((a, [, s]) => a + s.missing, 0)}`,
       );
     }
   }
+}
+
+// ------------------------------------------------------------------ join
+
+/**
+ * The oracle read's rows beside the stats build's counters of the same searches (bench/read.ts --suite), one JSON
+ * line per scored position: its run, index, phase and sharpness, and per player its move, regret, Top1, depth and
+ * nodes, and the counts and hits each slot added in that search. A player's counters must have chosen the read's
+ * move at every position, or the join stops: the counters are then of another search.
+ */
+function joinCounters() {
+  const { positions, score, sharp } = scoring();
+  const reads = list("--read");
+  const searches = list("--searches");
+  if (!reads.length || reads.length !== searches.length) fail("join needs one --searches file per --read file");
+  const players = reads.map((file, i) => {
+    const scored = score(file);
+    const counts = new Map(
+      readLines<{ run: number; index: number; move: string; counts: Record<string, [number, number]> }>([
+        searches[i],
+      ]).map((c) => [`${c.run}/${c.index}`, c]),
+    );
+    for (const [key, r] of scored.rows) {
+      const c = counts.get(key);
+      if (!c) fail(`${searches[i]} has no search at ${key}`);
+      if (c.move !== r.move) fail(`${scored.name} at ${key}: the read moved ${r.move}, the counters' search ${c.move}`);
+    }
+    return { ...scored, counts };
+  });
+  const out: string[] = [];
+  for (const p of positions) {
+    const key = `${p.run}/${p.index}`;
+    if (!p.scored || players.some((x) => !x.rows.has(key))) continue;
+    const row: Record<string, unknown> = { run: p.run, index: p.index, phase: p.phase, sharp: sharp(p) };
+    for (const x of players) {
+      const { wpl, top1, move, depth, nodes } = x.rows.get(key)!;
+      row[x.name] = { move, wpl, top1, depth, nodes, counts: x.counts.get(key)!.counts };
+    }
+    out.push(JSON.stringify(row));
+  }
+  writeFileSync(need("--out"), out.join("\n") + "\n");
+  console.error(`oracle: joined ${out.length} positions of ${players.length} players`);
 }
 
 // ------------------------------------------------------------------ main
@@ -475,5 +531,6 @@ if (command === "suite") await suite();
 else if (command === "read") await read();
 else if (command === "fallback") await fallback();
 else if (command === "report") report();
-else fail("the command is one of: suite, read, fallback, report");
+else if (command === "join") joinCounters();
+else fail("the command is one of: suite, read, fallback, report, join");
 process.exit(0);
