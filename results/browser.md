@@ -6,8 +6,10 @@ browser` writes the rows. Bun and Node run the same passes beside the browsers. 
 browser's node signature differs from Bun's, so the speeds in one set of rows are of the same
 searches.
 
-- **passes:** `fresh` is a fresh `go(depth)` per position, as in `results/runtimes.md`. `kept` plays
-  the set as one game with its tables kept, so the transposition table fills as it does in play.
+- **passes:** `bench` is the engine's own `bench` command, each pass on a new instance; its node
+  signature is the one the command prints. `fresh` is a fresh `go(depth)` per position, as in
+  `results/runtimes.md`. `kept` plays the set as one game with its tables kept, so the transposition
+  table fills as it does in play.
 - **knodes/s** is the median over rounds of each round's median timed pass; **range** is the
   rounds' lowest and highest.
 - **cold knodes/s** is a new instance's first pass, when its code has not been optimized.
