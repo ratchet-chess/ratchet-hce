@@ -1,19 +1,14 @@
 /**
- * The conversion suite: won basic endings the engine must mate from, and the
- * score of a suite run. test/window.ts reads its positions for the mate band;
- * ratchet-bench's tools/mate-suite.ts runs its own copy.
+ * The conversion suite's positions: won basic endings the engine must mate from.
+ * test/window.ts reads them for the mate band. ratchet-bench's tools/mate-suite.ts
+ * runs the suite from its own copy and scores it.
  *
  *   bun tools/mate-suite.ts positions <per-ending>   EPD on stdout
- *   bun tools/mate-suite.ts score <pgn> <engine>     mate rate per ending
  *
  * Every position has White to move with the extra piece, so with fastchess
  * -noswap the engine listed first is always the side that must mate. A fixed
  * seed keeps the set identical between runs, so rates are comparable.
  */
-import { readFileSync } from "node:fs";
-
-/** share of positions that must end in mate for one run to pass */
-const PASS_RATE = 1;
 const SEED = 0x5eed;
 
 const ENDINGS = [
@@ -97,39 +92,6 @@ function positions(perEnding: number): string[] {
   return out;
 }
 
-function score(pgnPath: string, engine: string): void {
-  const pgn = readFileSync(pgnPath, "utf8");
-  const tally = new Map<string, { games: number; mates: number; other: Map<string, number> }>();
-  for (const game of pgn.split(/\n(?=\[Event )/)) {
-    const tag = (t: string) => game.match(new RegExp(`\\[${t} "([^"]*)"\\]`))?.[1];
-    const start = tag("FEN");
-    if (!start || tag("White") !== engine) continue;
-    const ending = ENDINGS.find((e) => start.split(" ")[0].includes(e.piece))!.name;
-    const t = tally.get(ending) ?? { games: 0, mates: 0, other: new Map() };
-    t.games++;
-    // fastchess appends how the game ended to the last move's comment: "{+M1/126 0.011s, White mates}"
-    const end = [...game.matchAll(/\{([^{}]*)\}/g)].at(-1)?.[1].split(", ").at(-1)?.trim() ?? "unknown";
-    if (end === "White mates") t.mates++;
-    else t.other.set(end, (t.other.get(end) ?? 0) + 1);
-    tally.set(ending, t);
-  }
-  let games = 0;
-  let mates = 0;
-  for (const [name, t] of tally) {
-    games += t.games;
-    mates += t.mates;
-    const other = [...t.other].map(([k, v]) => `${v} ${k}`).join(", ");
-    console.log(
-      `${name}: ${t.mates}/${t.games} mated (${((100 * t.mates) / t.games).toFixed(1)}%)${other ? `; ${other}` : ""}`,
-    );
-  }
-  if (!games) throw new Error(`no games with ${engine} as White in ${pgnPath}`);
-  const rate = mates / games;
-  const verdict = rate >= PASS_RATE ? "PASS" : "FAIL";
-  console.log(`${engine}: ${mates}/${games} mated (${(100 * rate).toFixed(1)}%), ${verdict} at ${100 * PASS_RATE}%`);
-}
-
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === "positions") console.log(positions(Number(args[0])).join("\n"));
-else if (cmd === "score") score(args[0], args[1]);
-else throw new Error("usage: bun tools/mate-suite.ts positions <per-ending> | score <pgn> <engine>");
+else throw new Error("usage: bun tools/mate-suite.ts positions <per-ending>");
