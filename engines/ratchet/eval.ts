@@ -19,6 +19,7 @@ import {
   COMPLEXITY_FLANKS,
   COMPLEXITY_OFFSET,
   COMPLEXITY_PAWNS,
+  MAT_EG,
   MAT_MG,
   MOPUP_CLOSE,
   MOPUP_CORNER,
@@ -139,13 +140,24 @@ const QUEENSIDE: u64 = ~KINGSIDE;
   );
 }
 
+/** a color's non-pawn material at the endgame values. Feature: Material. */
+@inline function materialEg(c: i32): i32 {
+  const o = c << 3;
+  return (
+    MAT_EG[KNIGHT] * <i32>popcnt(bb[o | KNIGHT]) +
+    MAT_EG[BISHOP] * <i32>popcnt(bb[o | BISHOP]) +
+    MAT_EG[ROOK] * <i32>popcnt(bb[o | ROOK]) +
+    MAT_EG[QUEEN] * <i32>popcnt(bb[o | QUEEN])
+  );
+}
+
 /**
  * The scale out of 256 of both halves, where the side the endgame half favors cannot win, or -1: no pawns and at
- * most a minor ahead (Stash 37 eval_scale_endgame's first case), and the wrong bishop with rook pawns
- * (`wrongBishop`). Both halves take it because the taper still weighs the middlegame half at a low phase: at a
- * rook and a knight against a rook it is 5 of 24, which kept a drawn ending's extra piece in the eval. Stash 37 and
- * Stockfish 11 scale the endgame half alone and make a position of little material pure endgame (Stash 37's
- * phase floor ENDGAME_COUNT, Stockfish 11's EndgameLimit); that form is not taken here, since it moves every small
+ * most a minor ahead at the endgame values (Stash 37 eval_scale_endgame's first case), and the wrong bishop with
+ * rook pawns (`wrongBishop`). Both halves take it because the taper still weighs the middlegame half at a low
+ * phase: at a rook and a knight against a rook it is 5 of 24, which kept a drawn ending's extra piece in the eval.
+ * Stash 37 and Stockfish 11 scale the endgame half alone and make a position of little material pure endgame (Stash
+ * 37's phase floor ENDGAME_COUNT, Stockfish 11's EndgameLimit); that form is not taken here, since it moves every small
  * ending's taper and not only the ones these tests hold drawn. Ethereal 12.75 evaluateScaleFactor scales the
  * endgame half alone, with no floor.
  * Features: Draw_Evaluation, Wrong_Color_Bishop_and_Rook_Pawn, Tapered_Eval.
@@ -153,14 +165,16 @@ const QUEENSIDE: u64 = ~KINGSIDE;
 function cannotWin(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   const strong = eg > 0 ? 0 : 1;
   const weak = strong ^ 1;
-  // no pawns, and at most a minor ahead. Stash 37 draws the line at its bishop, which its values make the greater
-  // minor; the line here is the greater of the two tuned minors, so a tune that puts the knight above the bishop
-  // cannot carry a lone knight past it
+  // no pawns, and at most a minor ahead. Stash 37 draws the line at its bishop's middlegame value, which its values
+  // make the greater minor; the line here is the greater of the two tuned minors, so a tune that puts the knight
+  // above the bishop cannot carry a lone knight past it. It is drawn at the endgame values: the tuned middlegame
+  // values put a queen, or two rooks, within a minor of two minors, endings the Syzygy tables call won, and at the
+  // endgame values those leave the line while a knight pair against a bishop, which the tables call drawn, enters it
   // Feature: Draw_Evaluation.
   if (!bb[(strong << 3) | PAWN]) {
-    const minor = max(MAT_MG[KNIGHT], MAT_MG[BISHOP]);
-    const sMat = material(strong);
-    const wMat = material(weak);
+    const minor = max(MAT_EG[KNIGHT], MAT_EG[BISHOP]);
+    const sMat = materialEg(strong);
+    const wMat = materialEg(weak);
     if (sMat - wMat <= minor) {
       if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, sMat <= minor ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED);
       return sMat <= minor ? 0 : max(((sMat - wMat) * 8) / minor, 0);

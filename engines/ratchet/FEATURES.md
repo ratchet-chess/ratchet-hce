@@ -695,7 +695,7 @@ Used in: `search.ts` search.
 
 ## Material
 <!-- used-in -->
-Used in: `eval.ts` material; `params.ts` (file).
+Used in: `eval.ts` material, materialEg; `params.ts` (file).
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: piece values 9, 5, 3, 3 and 1 as the eval's main term.
 - 1977, Chess 4.6 EVCODE MBEVAL1; CREATE MBCAPT: each side's material, kept up to date as moves are made, with a
