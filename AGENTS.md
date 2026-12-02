@@ -57,6 +57,7 @@ bun test/perft.ts --full      # every perft depth in the suite
 bun test/window.ts --depth 6  # the window gate deeper than `bun run test` runs it
 bun run bench:search          # the node signature and the search speed under Bun (`bench:search:all` adds Node and Deno)
 bun tools/citations.ts        # the citations that `engines/ratchet/SOURCES.md` does not resolve
+bun tools/same-bytes.ts <ref>  # the builds' bytes against a parent ref's, for a commit that adds or moves a hook
 bun tools/package.ts          # dist/: the .wasm, the browser Worker, native builds, the notices and SHA256SUMS
 ```
 
@@ -108,6 +109,6 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **A change to the core keeps the Ratchet engine's node signature.** Otherwise its commit says why the signature changes.
 - **Write no hand-picked unit tests.** The gates and the matches judge a change.
 - **Gate a read's hook by `isDefined(STATS)`, on the line of the decision it counts.** Only the stats build defines `STATS`.
-- **A commit that adds or moves a hook keeps the normal and WASI builds' bytes.** Compare them with its parent's.
+- **A commit that adds or moves a hook keeps the normal and WASI builds' bytes.** `bun tools/same-bytes.ts <parent-ref>` compares them with its parent's.
 - **Keep hot paths allocation-free,** with preallocated per-ply buffers.
 - **Use erasable TypeScript only.** No `enum`, `namespace` or parameter properties, because Node runs the source through type stripping.
