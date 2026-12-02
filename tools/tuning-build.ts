@@ -5,7 +5,7 @@
  *
  *   bun tools/tuning-build.ts <map.json>
  */
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadMap } from "./texel/map.ts";
 import { buildTuning } from "./texel/write.ts";
@@ -26,6 +26,7 @@ writeFileSync(
       const e = flags.get(t.name)!;
       return {
         ...t,
+        ...(e.c === undefined ? {} : { c: e.c }),
         ...(e.off === undefined ? {} : { off: e.off }),
         ...(e.block === undefined ? {} : { block: e.block }),
       };
@@ -34,3 +35,9 @@ writeFileSync(
     1,
   )}\n`,
 );
+const basisOut = join(root, "basis.json");
+if (map.map.groups?.length) {
+  writeFileSync(basisOut, `${JSON.stringify({ groups: map.map.groups }, null, 1)}\n`);
+} else {
+  rmSync(basisOut, { force: true });
+}

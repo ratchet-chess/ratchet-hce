@@ -43,6 +43,18 @@ export interface SourceRef {
   transform?: Transform;
 }
 
+export interface BasisModeSpec {
+  name: string;
+  vec: number[];
+  c: number;
+}
+
+export interface BasisGroupSpec {
+  name: string;
+  vars: string[];
+  modes: BasisModeSpec[];
+}
+
 export interface Block {
   name: string;
   size?: number;
@@ -52,6 +64,8 @@ export interface Block {
   min?: number;
   max?: number;
   step?: number;
+  /** optional explicit SPSA c_end in raw parameter units; overrides range/20 */
+  c?: number;
   /** element indices held at their defaults, or true for the whole block */
   fixed?: number[] | true;
   ties?: "files" | number[][];
@@ -90,6 +104,8 @@ export interface ParameterMap {
   defaults?: { type?: string; step?: number };
   /** UCI command, options and eval configuration for the UCI adapter */
   uci?: UciSection;
+  /** optional invertible linear reparameterization blocks for SPSA (emitted as basis.json) */
+  groups?: BasisGroupSpec[];
   blocks: Block[];
 }
 
@@ -114,6 +130,8 @@ export interface Element {
   min: number;
   max: number;
   step: number;
+  /** optional explicit SPSA c_end in raw parameter units */
+  c?: number;
   type: string;
   fixed: boolean;
   slots: Slot[];
@@ -203,6 +221,9 @@ export function loadMap(path: string): LoadedMap {
     if (block.off !== undefined && (block.off < (block.min ?? range[0]) || block.off > (block.max ?? range[1]))) {
       throw new Error(`${path}: ${block.name}'s off value ${block.off} is outside its bounds`);
     }
+    if (block.c !== undefined && (!Number.isFinite(block.c) || block.c <= 0)) {
+      throw new Error(`${path}: ${block.name}'s c value ${block.c} must be a positive number`);
+    }
     for (const g of groups) {
       const slots: Slot[] = [];
       let value: number | undefined;
@@ -236,11 +257,48 @@ export function loadMap(path: string): LoadedMap {
         min: block.min ?? range[0],
         max: block.max ?? range[1],
         step: block.step ?? map.defaults?.step ?? 1,
+        ...(block.c === undefined ? {} : { c: block.c }),
         type,
         fixed,
         slots,
         off: block.off,
       });
+    }
+  }
+
+  if (map.groups !== undefined) {
+    if (!Array.isArray(map.groups)) throw new Error(`${path}: groups must be an array`);
+    const freeByName = new Map(elements.filter((e) => !e.fixed).map((e) => [e.name, e]));
+    const claimed = new Set<string>();
+    const modeNames = new Set<string>();
+    for (const g of map.groups) {
+      if (!g.name || !Array.isArray(g.vars) || !Array.isArray(g.modes) || g.vars.length === 0) {
+        throw new Error(`${path}: group "${g.name ?? ""}" needs non-empty vars and modes`);
+      }
+      if (g.modes.length !== g.vars.length) {
+        throw new Error(`${path}: group ${g.name} has ${g.modes.length} modes for ${g.vars.length} vars`);
+      }
+      for (const v of g.vars) {
+        if (!freeByName.has(v)) throw new Error(`${path}: group ${g.name} names unknown or fixed element "${v}"`);
+        if (claimed.has(v)) throw new Error(`${path}: element "${v}" appears in more than one group`);
+        claimed.add(v);
+      }
+      for (const m of g.modes) {
+        if (!m.name || modeNames.has(m.name)) {
+          throw new Error(`${path}: group ${g.name} has invalid or duplicate mode "${m.name}"`);
+        }
+        modeNames.add(m.name);
+        if (!Array.isArray(m.vec) || m.vec.length !== g.vars.length || !m.vec.every(Number.isFinite)) {
+          throw new Error(`${path}: mode ${m.name} vec needs ${g.vars.length} finite numbers`);
+        }
+        if (!m.vec.some((x) => x !== 0)) throw new Error(`${path}: mode ${m.name} vec is zero`);
+        if (!Number.isFinite(m.c) || m.c <= 0) throw new Error(`${path}: mode ${m.name} c must be positive`);
+      }
+    }
+    for (const name of freeByName.keys()) {
+      if (!claimed.has(name) && modeNames.has(name)) {
+        throw new Error(`${path}: group mode "${name}" collides with ungrouped element`);
+      }
     }
   }
 

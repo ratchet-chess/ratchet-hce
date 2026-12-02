@@ -29,6 +29,7 @@ cp "$here/bin/engine" "$out/bin/engine"
 echo "bun node" > "$out/RUNTIMES"
 if [ -n "$map" ]; then
   cp tunables.json "$out/"
+  [ ! -f basis.json ] || cp basis.json "$out/"
   version="$version-tune"
 fi
 echo "ratchet-hce $version" > "$out/PLAYER"
