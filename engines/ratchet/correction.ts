@@ -3,8 +3,9 @@
  * dcc25ed correction_hist_update (non-pawn pieces), ba73642 board_minor_key (minor
  * pieces) and ea9fd72 board_major_key (major pieces): five tables, by
  * the pawn key, each color's non-pawn key, the minor key and the major key, each
- * per side to move. An entry is a depth-weighted moving average of how far the
- * search's score fell from the static eval, kept in 1/256 of the engine's unit.
+ * per side to move. Each entry tracks how far the search's score fell from the
+ * static eval in 1/256 of the engine's unit, updated by decoupled Ridge-LMS with
+ * separate slow and fast timescales and slow-table residual clipping.
  * The search adds the weighted entries of all six tables to the raw eval; the TT keeps the raw one, so
  * a probe corrects it again with the tables as they stand.
  *
@@ -17,9 +18,14 @@
  */
 import {
   CORR_CONT,
+  CORR_GAMMA_CONT,
+  CORR_GAMMA_PAWN,
+  CORR_GAMMA_PIECE,
+  CORR_HUBER,
   CORR_MAX,
-  CORR_RATE,
-  CORR_WEIGHT_MAX,
+  CORR_STEP_CONT,
+  CORR_STEP_PAWN,
+  CORR_STEP_PIECE,
   CORR_W_CONT,
   CORR_W_MAJOR,
   CORR_W_MINOR,
@@ -32,6 +38,8 @@ import { majorKey, minorKey, nonPawnKey, pawnKey } from "./state";
 const SIZE = 16384;
 const GRAIN = 256;
 const WEIGHT_SCALE = 256;
+/** concave depth step base: min(28, round(9 * sqrt(depth))) for depth 0..10 */
+const SQRT_W: StaticArray<i32> = [0, 9, 13, 16, 18, 20, 22, 24, 25, 27, 28];
 
 /**
  * (table * 2 + side to move) * SIZE + the key's low bits; table 0 by pawns, 1
@@ -76,28 +84,35 @@ export function clearCorrection(): void {
 }
 
 /**
- * Moves one entry toward `diff`, weighted by depth, within CORR_MAX
- * (Stash dcc25ed correction_hist_update).
+ * Decoupled Ridge-LMS update on one entry within CORR_MAX (Ratchet's own form; coupled EMA of Stash dcc25ed
+ * correction_hist_update not taken): decays by gamma / 256 and adds diff * step (since GRAIN == WEIGHT_SCALE).
  * Feature: Static_Evaluation_Correction_History.
  */
-@inline function update(table: StaticArray<i32>, i: i32, w: i32, diff: i32): void {
-  const v = (table[i] * (WEIGHT_SCALE - w) + diff * GRAIN * w) / WEIGHT_SCALE;
-  table[i] = max(-CORR_MAX * GRAIN, min(CORR_MAX * GRAIN, v));
+@inline function update(table: StaticArray<i32>, i: i32, gamma: i32, step: i32, diff: i32): void {
+  const old = table[i];
+  const lim = CORR_MAX * GRAIN;
+  const v = old - (old * gamma) / WEIGHT_SCALE + diff * step;
+  table[i] = max(-lim, min(lim, v));
 }
 
 /**
- * moves the side to move's entry in every table toward `diff`, the score less the static eval; `cont` is contSlot's.
- * The weight is CORR_RATE sixteenths of Stash 302136d add_correction_history's 1 + depth, as Lynx ae1c2768
- * UpdateCorrectionHistory doubles it. Not taken: the square of 1 + depth (CPW Static_Evaluation_Correction_History),
- * which changes the weight's shape by depth.
+ * Updates the side to move's entries by decoupled Ridge-LMS with concave sqrt(depth) step weights and separate
+ * slow/fast timescales (Ratchet's own form; coupled EMA of Stash 302136d add_correction_history and Lynx ae1c2768
+ * UpdateCorrectionHistory not taken). Slow tables clip diff to ±CORR_HUBER; cont takes raw diff.
  * Feature: Static_Evaluation_Correction_History.
  */
 export function updateCorrection(stm: i32, depth: i32, diff: i32, cont: i32): void {
-  const w = (min(CORR_WEIGHT_MAX, 1 + depth) * CORR_RATE) >> 4;
-  update(corr, slot(0, stm, pawnKey), w, diff);
-  update(corr, slot(1, stm, nonPawnKey[0]), w, diff);
-  update(corr, slot(2, stm, nonPawnKey[1]), w, diff);
-  update(corr, slot(3, stm, minorKey), w, diff);
-  update(corr, slot(4, stm, majorKey), w, diff);
-  if (cont >= 0) update(contCorr, cont, w, diff);
+  const bw = SQRT_W[min(10, depth)];
+  const slowDiff = max(-CORR_HUBER, min(CORR_HUBER, diff));
+  const wPawn = max(1, (bw * CORR_STEP_PAWN + 8) >> 4);
+  const wPiece = max(1, (bw * CORR_STEP_PIECE + 8) >> 4);
+  update(corr, slot(0, stm, pawnKey), CORR_GAMMA_PAWN, wPawn, slowDiff);
+  update(corr, slot(1, stm, nonPawnKey[0]), CORR_GAMMA_PIECE, wPiece, slowDiff);
+  update(corr, slot(2, stm, nonPawnKey[1]), CORR_GAMMA_PIECE, wPiece, slowDiff);
+  update(corr, slot(3, stm, minorKey), CORR_GAMMA_PIECE, wPiece, slowDiff);
+  update(corr, slot(4, stm, majorKey), CORR_GAMMA_PIECE, wPiece, slowDiff);
+  if (cont >= 0) {
+    const wCont = max(1, (bw * CORR_STEP_CONT + 8) >> 4);
+    update(contCorr, cont, CORR_GAMMA_CONT, wCont, diff);
+  }
 }

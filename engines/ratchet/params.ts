@@ -1013,7 +1013,6 @@ export const CORR_MAX = 188;
  * sum not taken). Feature: Static_Evaluation_Correction_History.
  */
 export const CORR_CONT = 1;
-export const CORR_WEIGHT_MAX = 15;
 export const CORR_W_PAWN = 329;
 export const CORR_W_NONPAWN_US = 235;
 export const CORR_W_NONPAWN_THEM = 273;
@@ -1021,10 +1020,19 @@ export const CORR_W_MINOR = 354;
 export const CORR_W_MAJOR = 337;
 export const CORR_W_CONT = 321;
 /**
- * the update's weight in sixteenths of Stash 302136d add_correction_history's 1 + depth: 16 is Stash's weight, and 32
- * is Lynx ae1c2768 UpdateCorrectionHistory's, twice 1 + depth. Feature: Static_Evaluation_Correction_History.
+ * Decoupled Ridge-LMS correction update, Ratchet's own form: each table decays by CORR_GAMMA_* / 256 and steps by
+ * ((SQRT_W[min(10, depth)] * CORR_STEP_* + 8) >> 4) / 256 of the residual, with slow tables (pawns and pieces)
+ * clipped to ±CORR_HUBER while continuation correction takes the unclipped residual. Not taken: coupled EMA
+ * (Stash 302136d add_correction_history, Lynx ae1c2768 UpdateCorrectionHistory), which couples decay to step size
+ * across every table equally. Feature: Static_Evaluation_Correction_History.
  */
-export const CORR_RATE = 45;
+export const CORR_GAMMA_PAWN = 2;
+export const CORR_GAMMA_PIECE = 5;
+export const CORR_GAMMA_CONT = 16;
+export const CORR_STEP_PAWN = 10;
+export const CORR_STEP_PIECE = 14;
+export const CORR_STEP_CONT = 22;
+export const CORR_HUBER = 450;
 
 // ---------------------------------------------------------------- time
 

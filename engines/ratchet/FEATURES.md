@@ -1025,7 +1025,7 @@ Used in: `params.ts` SPACE_MG; `pieces.ts` space.
 
 ## Static_Evaluation_Correction_History
 <!-- used-in -->
-Used in: `correction.ts` header, correction, update, updateCorrection; `params.ts` CORR_MAX, CORR_CONT, CORR_RATE; `search.ts` search; `state.ts` pawnKey, nonPawnKey, minorKey, majorKey.
+Used in: `correction.ts` header, correction, update, updateCorrection; `params.ts` CORR_MAX, CORR_CONT, CORR_GAMMA_PAWN; `search.ts` search; `state.ts` pawnKey, nonPawnKey, minorKey, majorKey.
 <!-- /used-in -->
 - 2023-10, Caissa, as the *Chess Programming Wiki*'s Static_Evaluation_Correction_History page dates it (secondary):
   the difference between search score and static eval, kept per pawn structure, corrects later static evals.
