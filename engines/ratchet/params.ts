@@ -844,7 +844,8 @@ export const PRUNE_DIV = 1628;
  * Worker::search), where Ethereal 12.75 search adds whole plies. The sum counts plies past the move's own, so 0 is no
  * reduction, where Ethereal's R = 1 is. Base + ln(depth) ln(moves) / div is Ethereal 12.75 initSearch's 0.75 +
  * ln d ln m / 2.25 less that one ply, with the logs scaled by 1024. A non-PV node, a node not improving and a move
- * from before the quiet stage are its terms, and history moves the sum by whole steps, capped.
+ * from before the quiet stage are its terms, and history moves the sum by LMR_HISTORY_STEP for each LMR_HISTORY_DIV of
+ * history, a fraction of a ply, capped at LMR_HISTORY_MAX steps.
  * Features: Late_Move_Reductions, Improving.
  */
 export const LMR_MIN_DEPTH = 3;
@@ -861,7 +862,7 @@ export const LMR_TT_PV = 1;
 export const LMR_NOT_IMPROVING = 997;
 export const LMR_EARLY_STAGE = 1037;
 export const LMR_HISTORY_STEP = 985;
-export const LMR_HISTORY_DIV = 6101;
+export const LMR_HISTORY_DIV = 10838;
 export const LMR_HISTORY_MAX = 2;
 /**
  * Terms that reduce more, in 1/1024 ply, at Clockwork 641d9f5 Worker::search's tuned values: a cut node (Weiss 95b0951

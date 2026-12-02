@@ -23,6 +23,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Chess | 4.6 | Chess 4.6 source listing, Computer History Museum: http://archive.computerhistory.org/projects/chess/related_materials/software/3-3.Chess_4.6_Sourcecode.102645430/chess_4-6.sourcecode.102645430.pdf | sha256:918dca91419fa0d9702544414af239d7d0bf87da0e0bd1070997decdbf4d641d | - |
 | Clockwork | 04f2f0e | https://github.com/official-clockwork/Clockwork | 04f2f0ec556d8bee2929b194ab1d6f35e34a98c2 | - |
 | Clockwork | 26eccaa | https://github.com/official-clockwork/Clockwork | 26eccaa7580ddf60d522a9282d4b039360faff16 | - |
+| Clockwork | 2bc672f | https://github.com/official-clockwork/Clockwork | 2bc672fbba7e67495df1b073494539fb12a4468c | - |
 | Clockwork | 3dd022c | https://github.com/official-clockwork/Clockwork | 3dd022c95847be70352dcb1697d4e7582773de03 | - |
 | Clockwork | 641d9f5 | https://github.com/official-clockwork/Clockwork | 641d9f54d681b33b5858c1a29fec96af907c8278 | - |
 | Clockwork | 662c568 | https://github.com/official-clockwork/Clockwork | 662c568a99ed4bb8d31c77515ba6470bd8fa034b | - |
@@ -122,6 +123,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | 8fd34d77 | https://github.com/official-stockfish/Stockfish | 8fd34d7763072fc3ec7216729c1f7b7354bfa470 | - |
 | Stockfish | 91a76331 | https://github.com/official-stockfish/Stockfish | 91a76331ca27b40d63f0031fbd7b9e41ead354d4 | - |
 | Stockfish | 946fa476 | https://github.com/official-stockfish/Stockfish | 946fa4762539307dcdcb30d08f13d627864e9bcf | - |
+| Stockfish | 96b1f64e | https://github.com/official-stockfish/Stockfish | 96b1f64ec4b4bf725e6e5443fe99d14bac003f81 | - |
 | Stockfish | 97d2cc9a | https://github.com/official-stockfish/Stockfish | 97d2cc9a9c1c4b6ff1b470676fa18c7fc6509886 | - |
 | Stockfish | 9dbb3ae8 | https://github.com/official-stockfish/Stockfish | 9dbb3ae8b2c5ef4ad2b399a42707ad1fd851c68b | - |
 | Stockfish | 9eb7b607 | https://github.com/official-stockfish/Stockfish | 9eb7b607cf69f6b613c89ae767b7f934f26e59e1 | - |

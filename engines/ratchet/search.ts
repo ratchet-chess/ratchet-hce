@@ -995,6 +995,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           if (picked < STAGE_QUIET) sum -= LMR_EARLY_STAGE;
           // a noisy TT move, Stockfish 11 ttCapture. Feature: Late_Move_Reductions.
           if (tNoisy) sum += LMR_TT_NOISY;
+          // history as a fraction of a ply, as Stockfish 96b1f64e search's statScore and Clockwork 2bc672f
+          // Worker::search read it, capped at LMR_HISTORY_MAX steps; Weiss c735b8f AlphaBeta's whole steps are the
+          // form not taken. Feature: Late_Move_Reductions.
+          const histCap = LMR_HISTORY_STEP * LMR_HISTORY_MAX;
+          const histTerm = max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) / LMR_HISTORY_DIV));
           if (isDefined(STATS)) {
             const at = statRecord(K_QUIET_REDUCED, 0);
             if (at >= 0) {
@@ -1009,10 +1014,9 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
               statWord(at, 9, played);
               statWord(at, 10, hist);
             }
-            const term = LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_HISTORY_DIV));
-            statAdd(statBin(S_LMR_HISTORY, depth), <f64>term);
+            statAdd(statBin(S_LMR_HISTORY, depth), <f64>histTerm);
           }
-          sum -= LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_HISTORY_DIV));
+          sum -= histTerm;
         }
         // a node that is or was on a PV is spared the non-PV term, Berserk f05f9dc Negamax.
         // Feature: Late_Move_Reductions.
@@ -1041,7 +1045,6 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           statSet(X_LMR + p, at);
           statSet(X_LMR_BITS + p, 0);
           if (at >= 0) {
-            const div = noisy ? LMR_NOISY_HISTORY_DIV : LMR_HISTORY_DIV;
             let flags = noisy ? L_NOISY : 0;
             if (pvNode) flags |= L_PV;
             if (tPv) flags |= L_TT_PV;
@@ -1056,7 +1059,10 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             statWord(at, 3, flags);
             statWord(at, 4, raises | (ssFailHigh[p + 1] << 16));
             statWord(at, 5, sum);
-            statWord(at, 6, LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / div)));
+            const cap = LMR_HISTORY_STEP * LMR_HISTORY_MAX;
+            const steps = max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_NOISY_HISTORY_DIV));
+            const stepped = LMR_HISTORY_STEP * steps;
+            statWord(at, 6, noisy ? stepped : max(-cap, min(cap, (LMR_HISTORY_STEP * hist) / LMR_HISTORY_DIV)));
             statWord(at, 7, hist);
             statWord(at, 8, r);
             statWord(at, 10, alpha - best);
