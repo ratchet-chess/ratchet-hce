@@ -244,6 +244,11 @@ export const SCALE_OCB = 33;
 export const SCALE_OCB_PASSED = 21;
 /** a minor and one pawn against a minor, where no draw rule holds: Lynx 1d3047b5's half. Feature: Draw_Evaluation. */
 export const SCALE_MINOR_PAWN = 128;
+/**
+ * a rook and a pawn against a rook, the defending king in the pawn's span and no Stash 37 defense found: Stash halves
+ * it; fitted to the Syzygy tables over the Texel set's and random positions, 32. Feature: Draw_Evaluation.
+ */
+export const SCALE_ROOK_SPAN = 32;
 /** any other ending: 177 + 13 per pawn of the strong side, at most 256 */
 export const SCALE_BASE = 177;
 export const SCALE_PER_PAWN = 13;

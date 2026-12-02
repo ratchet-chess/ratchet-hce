@@ -84,6 +84,8 @@ export const B_ONE_WING = 10;
 export const B_BASE = 11;
 /** endgameScale, a minor and one pawn against a pawnless minor that minorPawnDraw holds */
 export const B_MINOR_PAWN_DRAW = 12;
+/** endgameScale, a rook and a pawn against a rook that rookPawnDraw holds */
+export const B_ROOK_PAWN_DRAW = 13;
 
 // ---- counters: a test's slots are 32 by depth (core/stat.ts statBin), its count reached and its hits fired ----
 

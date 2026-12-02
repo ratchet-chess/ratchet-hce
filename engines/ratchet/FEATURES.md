@@ -219,7 +219,7 @@ Used in: `params.ts` PAWN_DOUBLED_MG, PAWN_DOUBLED2_MG; `pawns.ts` sideValue.
 
 ## Draw_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, evalWith; `params.ts` (file), SCALE_MINOR_PAWN.
+Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, evalWith; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVCODE MBTAB; EVMINI MINI1–MINI5: below a material threshold a table scores simple endings by
   material alone, a lone minor as a draw, and bare kings are a draw.

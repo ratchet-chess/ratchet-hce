@@ -30,6 +30,7 @@ import {
   SCALE_OCB_PIECES,
   SCALE_OCB_PIECES_PER,
   SCALE_PER_PAWN,
+  SCALE_ROOK_SPAN,
   TEMPO_EG,
   TEMPO_MG,
 } from "./params";
@@ -51,6 +52,7 @@ import {
   B_ONE_QUEEN,
   B_ONE_WING,
   B_ROOK_ONE_WING,
+  B_ROOK_PAWN_DRAW,
   B_WRONG_BISHOP,
   E_BRANCH,
   E_EG,
@@ -207,6 +209,14 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
     if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_MINORS_ONE_PAWN);
     return SCALE_MINOR_PAWN;
   }
+  // a rook and a pawn against a rook, Stash 37 eval_krpkr (`rookPawnDraw`). Feature: Draw_Evaluation.
+  if (phase == 4 && sPawnCount == 1 && !bb[(weak << 3) | PAWN] && popcnt(bb[ROOK]) == 1 && popcnt(bb[8 | ROOK]) == 1) {
+    const held = rookPawnDraw(strong, wKing, bKing);
+    if (held >= 0) {
+      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ROOK_PAWN_DRAW);
+      return held;
+    }
+  }
   const oneWing = sPawns != 0 && (!(sPawns & KINGSIDE) || !(sPawns & QUEENSIDE));
   // one-wing rook endgame with small pawn lead and defending king near its pawns,
   // Stockfish 16836f39 and 67818ee9, Stash 37 eval_scale_endgame. Feature: Draw_Evaluation.
@@ -253,6 +263,32 @@ function minorPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
   const theirs = bb[(o ^ 8) | BISHOP];
   if (theirs && bishopAttacks(<i32>ctz(theirs), bb[0] | bb[8]) & path) return 4 * distance(king, pawn);
   return -1;
+}
+
+/**
+ * The scale out of 256 of `strong`'s rook and pawn against a rook, where the defending king stands in the pawn's
+ * passed span, or -1: Stash 37 eval_krpkr. The Philidor defense, with the defending rook on the strong side's fifth or
+ * sixth rank, and the back-rank defense of a pawn on the fifth or sixth, give 4; the defending king and rook on the
+ * eighth, against a knight or rook pawn or a strong king short of the sixth rank, give 16; any other position in the
+ * span gives SCALE_ROOK_SPAN, where Stash halves the score. Stockfish 11 Endgame<KRPKR>'s fuller rules, which also
+ * score the wins of a pawn supported from behind, are the form not taken. Checked against the Syzygy tables over the
+ * Texel set's positions: the tables call nearly every position in the span drawn.
+ * Feature: Draw_Evaluation.
+ */
+function rookPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
+  const o = strong << 3;
+  const pawn = <i32>ctz(bb[o | PAWN]);
+  const king = strong == 0 ? bKing : wKing;
+  const pf = pawn & 7;
+  const pr = relRank(pawn, strong);
+  const kr = relRank(king, strong);
+  if (abs((king & 7) - pf) > 1 || kr <= pr) return -1;
+  const skr = relRank(strong == 0 ? wKing : bKing, strong);
+  const rr = relRank(<i32>ctz(bb[(o ^ 8) | ROOK]), strong);
+  if ((kr == 5 || kr == 6) && ((rr == 4 && skr < 4 && pr < 4) || (rr == 0 && pr == 4))) return 4;
+  if (kr >= 6 && ((rr == 5 && skr < 5 && pr < 5) || (rr <= 1 && pr == 5))) return 4;
+  if (kr == 7 && rr == 7 && (pf <= 1 || pf >= 6 || skr + (side == strong ? 1 : 0) < 5)) return 16;
+  return SCALE_ROOK_SPAN;
 }
 
 /** the eval's bound, below the search's mate range by more than the correction history can add */
