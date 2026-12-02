@@ -33,8 +33,9 @@
  * It writes to --out, per mode: `counts-<mode>.json`, each slot that counted, by its base's name in
  * engines/ratchet/stats-slots.ts and its offset, `RFP+5` for reverse futility at depth 5; and with --log
  * `log-<mode>.bin`: the log's i32 words, little-endian, in 12-word records. Before each search's records the runner
- * writes K_CLEARED when the tables were emptied, then K_SEARCH. `read.json` holds the command, the commit and both
- * builds' nodes. A dropped record stops the read, since one lost update corrupts every later replay.
+ * writes K_CLEARED when the tables were emptied, then K_SEARCH; bench/log.ts walks the records. `read.json` holds
+ * the command, the commit and both builds' nodes. A dropped record stops the read, since one lost update corrupts
+ * every later replay.
  */
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";

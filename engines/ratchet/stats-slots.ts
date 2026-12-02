@@ -1,7 +1,8 @@
 /**
  * The stats build's numbers: each hook's counter slot (`S_`, below core/stat.ts's 1024) and log record kind (`K_`,
  * below 64). The hooks and bench/read.ts both import this file, so it holds only plain number constants, valid
- * AssemblyScript and TypeScript alike; the runner names a slot in its counts by its constant.
+ * AssemblyScript and TypeScript alike; the runner names a slot in its counts by its constant. A kind with a payload
+ * has its length's rule in bench/log.ts's payloadWords, since the log does not store it.
  */
 
 /** the runner's record where the tables are emptied */
