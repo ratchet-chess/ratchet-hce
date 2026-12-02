@@ -23,10 +23,12 @@
  *                                                           validation share, repeats merged as in dataset
  *   bun tools/texel/main.ts info <dataset.bin>              a dataset's header and label counts
  * eval, trace and tune take this host's cores, so each runs under an allocation
- * of the CPU manager's queue (ratchet-bench's tools/queue.ts alloc): it starts once
- * no wall-clock match plays here, and none starts beside it. An allocation waits
- * behind the jobs queued before it; QUEUE_PRIORITY above 0 puts it ahead, which
- * needs the user's word or the CPU owner's.
+ * of the CPU manager's queue, and refuses to start outside one:
+ *
+ *   bun <BENCH>/tools/queue.ts alloc --name texel-<step> -- bun tools/texel/main.ts <step> ...
+ *
+ * The allocation starts once no wall-clock match plays here, and none starts beside it. It waits behind the
+ * jobs queued before it; alloc's --priority above 0 puts it ahead, which needs the user's word.
  *
  * eval, trace and tune take --adapter wasm (default; --workers <n>) or uci
  * (--processes <n>, default 8; the map's uci section, uci.ts).
@@ -64,6 +66,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { localEnv, optionalEnv } from "../../bench/local-env.ts";
 import { Engine } from "../../host/wasm.ts";
 import {
   type Position,
@@ -93,31 +96,13 @@ const REPO = new URL("../../", import.meta.url).pathname;
 const DATASETS = join(REPO, "tmp", "texel", "datasets");
 const DOWNLOADS = "/ws/downloads";
 
-/** the testing platform's checkout, which holds the queue: BENCH in the gitignored tools/local.env */
-function bench(): string {
-  const m = /^BENCH=(.+)$/m.exec(readFileSync(join(REPO, "tools", "local.env"), "utf8"));
-  if (!m) throw new Error("tools/local.env has no BENCH, the path of the testing platform's checkout");
-  return m[1].trim();
-}
-
 const [step, ...rest] = process.argv.slice(2);
 if (["eval", "trace", "tune"].includes(step) && !process.env.QUEUE_ALLOC) {
-  const held = spawnSync(
-    "bun",
-    [
-      join(bench(), "tools", "queue.ts"),
-      "alloc",
-      "--name",
-      `texel-${step}`,
-      "--priority",
-      process.env.QUEUE_PRIORITY ?? "0",
-      "--",
-      process.execPath,
-      ...process.argv.slice(1),
-    ],
-    { stdio: "inherit" },
-  );
-  process.exit(held.status ?? 1);
+  const bench = optionalEnv("BENCH") ?? "<BENCH>";
+  const args = process.argv.slice(2).join(" ");
+  console.error(`${step} takes this host's cores, so it runs under an allocation of the queue:`);
+  console.error(`  bun ${bench}/tools/queue.ts alloc --name texel-${step} -- bun tools/texel/main.ts ${args}`);
+  process.exit(2);
 }
 const opt = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 const positional = rest[0] && !rest[0].startsWith("--") ? rest[0] : undefined;
@@ -588,7 +573,7 @@ async function cmdTraceOrTune(kind: "trace" | "tune"): Promise<void> {
     // the testing platform's results tool writes the row into the worktree it is started in
     const r = spawnSync(
       "bun",
-      [join(bench(), "tools", "results.ts"), "tuning", m.map.subject, commit, result.protocol],
+      [join(localEnv("BENCH"), "tools", "results.ts"), "tuning", m.map.subject, commit, result.protocol],
       { cwd: REPO, input: JSON.stringify(result), encoding: "utf8" },
     );
     if (r.status !== 0) console.error(`results.ts tuning failed: ${r.stderr}`);

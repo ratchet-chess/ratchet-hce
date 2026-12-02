@@ -39,10 +39,11 @@
  * join is the probe's Layer 2: it puts each read's rows beside the stats build's counters of the same searches,
  * written by bench/read.ts --suite at the read's node limit, so a pass can slice regret by what the search did.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { Engine, moveToUci } from "../host/wasm.ts";
 import { root } from "./common.ts";
+import { optionalEnv } from "./local-env.ts";
 
 // A tree holds bench/ and host/ but not tools/ (tools/tree.sh), so a runner's read must not load tools/. The suite
 // and the readers of rows run in a checkout and load what they need from it.
@@ -154,11 +155,7 @@ type Uci = {
 /** ratchet-bench's UCI client, from --bench or BENCH in tools/local.env */
 type StartEngine = (cmd: string, args: string[], o: Record<string, string>, h: string) => Promise<Uci | null>;
 async function uciModule(): Promise<{ startEngine: StartEngine }> {
-  let bench = opt("--bench");
-  if (!bench) {
-    const env = join(root, "tools/local.env");
-    bench = existsSync(env) ? /^BENCH=(.+)$/m.exec(readFileSync(env, "utf8"))?.[1] : undefined;
-  }
+  const bench = opt("--bench") ?? optionalEnv("BENCH");
   if (!bench) fail("no --bench and no BENCH in tools/local.env");
   return (await import(join(bench, "tools/uci.ts"))) as { startEngine: StartEngine };
 }
