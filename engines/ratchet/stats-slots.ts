@@ -24,6 +24,36 @@ export const K_QUIET_TRIED = 7;
 /** at a reduced quiet before LMR's history step: its indices, rows, depth, moves played and main's sum */
 export const K_QUIET_REDUCED = 8;
 
+// ---- the LMR record, for the LMR pass's replay (<artifacts>/scripts/lmr-pass/) ----
+
+/**
+ * at each reduction considered, quiet or noisy: word 1 depth | moves played << 8 | the picker's stage << 16; 2 the
+ * extension; 3 the flags (L_ below); 4 alpha's raises | the children's fail-high count << 16; 5 the sum in 1024ths
+ * of a ply; 6 its history term; 7 the history read; 8 r; 9 the reduced search's score less alpha, where it ran;
+ * 10 alpha less the best score; 11 the outcome bits (O_ below)
+ */
+export const K_LMR = 9;
+/** K_LMR's flags */
+export const L_NOISY = 1;
+export const L_PV = 2;
+export const L_TT_PV = 4;
+export const L_IMPROVING = 8;
+export const L_CUT = 16;
+export const L_FAIL_HIGH = 32;
+export const L_TT_NOISY = 64;
+export const L_GIVES_CHECK = 128;
+export const L_ROOT = 256;
+/** K_LMR's outcome bits */
+export const O_REDUCED = 1;
+export const O_BEAT = 2;
+export const O_DEEPER = 4;
+export const O_SHALLOWER = 8;
+export const O_RESEARCH = 16;
+export const O_RESEARCH_BEAT = 32;
+export const O_PV_SEARCH = 64;
+export const O_ABOVE_ALPHA = 128;
+export const O_AT_BETA = 256;
+
 // ---- scratch words: a base, plus the ply where a word is by ply ----
 
 /** by ply: the word offset of the node's quiet-generation record, or -1 */
@@ -40,6 +70,10 @@ export const X_BUTTERFLY = 1024;
 export const X_PAWN = 1280;
 /** 1 while rewardQuiet's own rewardCont runs, so K_REWARD_CONT skips it */
 export const X_NESTED = 1536;
+/** by ply: the word offset of the move's K_LMR record, or -1 */
+export const X_LMR = 2048;
+/** by ply: the move's K_LMR outcome bits so far */
+export const X_LMR_BITS = 2304;
 
 // ---- the last eval's parts, from evalWith: words at X_EVAL plus an E_ offset; the runner reads them after it ----
 

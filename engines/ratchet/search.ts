@@ -49,11 +49,30 @@ import {
   victimOf,
 } from "./movepick";
 import {
+  K_LMR,
   K_QUIET_BEST,
   K_QUIET_REDUCED,
   K_QUIET_TRIED,
   K_REWARD_CONT,
   K_REWARD_QUIET,
+  L_CUT,
+  L_FAIL_HIGH,
+  L_GIVES_CHECK,
+  L_IMPROVING,
+  L_NOISY,
+  L_PV,
+  L_ROOT,
+  L_TT_NOISY,
+  L_TT_PV,
+  O_ABOVE_ALPHA,
+  O_AT_BETA,
+  O_BEAT,
+  O_DEEPER,
+  O_PV_SEARCH,
+  O_REDUCED,
+  O_RESEARCH,
+  O_RESEARCH_BEAT,
+  O_SHALLOWER,
   S_BAD_NOISY_FUT,
   S_CUT_STAGE,
   S_FUTILITY,
@@ -86,6 +105,8 @@ import {
   X_BEST_STAGE,
   X_BUTTERFLY,
   X_GEN,
+  X_LMR,
+  X_LMR_BITS,
   X_NESTED,
   X_PAWN,
   X_STAGE_QUIETS,
@@ -955,6 +976,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     } else {
       let full = true;
       let reSearch = false;
+      if (isDefined(STATS)) statSet(X_LMR + p, -1);
       // late move reductions, Ethereal 12.75 search's Step 15A, with r counted past the move's own ply, so 0 is no
       // reduction where Ethereal's R = 1 is. Its extension and king-evasion terms are left out, so an extension stays
       // in the reduced search, as in Weiss 2.0 AlphaBeta. A move that gives check gets no term of its own, where
@@ -1015,12 +1037,41 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           statHit(S_LMR_TERM + T_CUT_NODE, cutNode);
           statHit(S_LMR_TERM + T_FAIL_HIGH, ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT);
           statHit(S_LMR_TERM + T_ALPHA_RAISE, raises > 0);
+          const at = statRecord(K_LMR, 0);
+          statSet(X_LMR + p, at);
+          statSet(X_LMR_BITS + p, 0);
+          if (at >= 0) {
+            const div = noisy ? LMR_NOISY_HISTORY_DIV : LMR_HISTORY_DIV;
+            let flags = noisy ? L_NOISY : 0;
+            if (pvNode) flags |= L_PV;
+            if (tPv) flags |= L_TT_PV;
+            if (improving) flags |= L_IMPROVING;
+            if (cutNode) flags |= L_CUT;
+            if (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT) flags |= L_FAIL_HIGH;
+            if (tNoisy) flags |= L_TT_NOISY;
+            if (inCheck()) flags |= L_GIVES_CHECK;
+            if (root) flags |= L_ROOT;
+            statWord(at, 1, depth | (played << 8) | (picked << 16));
+            statWord(at, 2, ext);
+            statWord(at, 3, flags);
+            statWord(at, 4, raises | (ssFailHigh[p + 1] << 16));
+            statWord(at, 5, sum);
+            statWord(at, 6, LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / div)));
+            statWord(at, 7, hist);
+            statWord(at, 8, r);
+            statWord(at, 10, alpha - best);
+          }
         }
         if (r > 0) {
           if (isDefined(STATS)) statReach(statBin(S_LMR_RESEARCH, depth));
           const reduced = newDepth - r;
           v = -search(-alpha - 1, -alpha, reduced, true);
           full = v > alpha;
+          if (isDefined(STATS)) {
+            const at = statGet(X_LMR + p);
+            if (at >= 0) statWord(at, 9, v - alpha);
+            statSet(X_LMR_BITS + p, O_REDUCED | (full ? O_BEAT : 0));
+          }
           if (full) {
             if (isDefined(STATS)) {
               statReach(statBin(S_LMR_DEEPER, depth));
@@ -1031,10 +1082,16 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             // margin grows with the reduction, and it has no shallower step.
             // Feature: Late_Move_Reductions#Re-searches.
             if (v > best + LMR_DEEPER) {
-              if (isDefined(STATS)) statFire(statBin(S_LMR_DEEPER, depth));
+              if (isDefined(STATS)) {
+                statFire(statBin(S_LMR_DEEPER, depth));
+                statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | O_DEEPER);
+              }
               newDepth++;
             } else if (newDepth > 1 && v < best + LMR_SHALLOWER * newDepth) {
-              if (isDefined(STATS)) statFire(statBin(S_LMR_SHALLOWER, depth));
+              if (isDefined(STATS)) {
+                statFire(statBin(S_LMR_SHALLOWER, depth));
+                statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | O_SHALLOWER);
+              }
               newDepth--;
             }
             full = reduced < newDepth;
@@ -1047,6 +1104,10 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       }
       if (full) {
         v = -search(-alpha - 1, -alpha, newDepth, !cutNode);
+        if (isDefined(STATS)) {
+          const bits = O_RESEARCH | (v > alpha ? O_RESEARCH_BEAT : 0);
+          if (reSearch) statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | bits);
+        }
         // a quiet's continuation history takes a re-search that failed low or high, Clockwork 641d9f5 Worker::search.
         // Feature: History_Heuristic#Continuation_History.
         if (reSearch && !noisy && LMR_CONT_UPDATE != 0 && !stopped) {
@@ -1054,7 +1115,15 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           else if (v >= beta) rewardCont(pt, cm, fm, f4, f6, bonusAt(newDepth));
         }
       }
-      if (pvNode && v > alpha && v < beta) v = -search(-beta, -alpha, newDepth, false);
+      if (pvNode && v > alpha && v < beta) {
+        v = -search(-beta, -alpha, newDepth, false);
+        if (isDefined(STATS)) statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | O_PV_SEARCH);
+      }
+      if (isDefined(STATS)) {
+        const at = statGet(X_LMR + p);
+        if (at >= 0)
+          statWord(at, 11, statGet(X_LMR_BITS + p) | (v > alpha ? O_ABOVE_ALPHA : 0) | (v >= beta ? O_AT_BETA : 0));
+      }
     }
     undoMove(m);
     if (ext >= 2) ssDouble[p + SS] = parentDouble;
