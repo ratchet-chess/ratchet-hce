@@ -72,7 +72,7 @@ export const B_WRONG_BISHOP = 4;
 export const B_OCB_PIECES = 5;
 /** endgameScale, opposite bishops alone */
 export const B_OCB = 6;
-/** endgameScale, a minor against a minor with one strong pawn */
+/** endgameScale, a minor against a minor with one strong pawn, where no draw rule holds */
 export const B_MINORS_ONE_PAWN = 7;
 /** endgameScale, a rook each, strong pawns on one wing, a small lead, the defending king at its pawns */
 export const B_ROOK_ONE_WING = 8;
@@ -82,6 +82,8 @@ export const B_ONE_QUEEN = 9;
 export const B_ONE_WING = 10;
 /** endgameScale, the base scale by strong pawns */
 export const B_BASE = 11;
+/** endgameScale, a minor and one pawn against a pawnless minor that minorPawnDraw holds */
+export const B_MINOR_PAWN_DRAW = 12;
 
 // ---- counters: a test's slots are 32 by depth (core/stat.ts statBin), its count reached and its hits fired ----
 

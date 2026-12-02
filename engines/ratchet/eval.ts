@@ -13,7 +13,7 @@
  */
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
 import { bb, hash, side } from "../../core/position";
-import { KING_ATT } from "../../core/tables";
+import { KING_ATT, bishopAttacks } from "../../core/tables";
 import {
   COMPLEXITY_ENDGAME,
   COMPLEXITY_FLANKS,
@@ -24,6 +24,7 @@ import {
   MOPUP_CORNER,
   MOPUP_EDGE,
   SCALE_BASE,
+  SCALE_MINOR_PAWN,
   SCALE_OCB,
   SCALE_OCB_PASSED,
   SCALE_OCB_PIECES,
@@ -32,8 +33,8 @@ import {
   TEMPO_EG,
   TEMPO_MG,
 } from "./params";
-import { DARK, FILE_H, distance } from "./geometry";
-import { initPawns, kingPawn, passedOf } from "./pawns";
+import { DARK, FILE_H, distance, relRank } from "./geometry";
+import { FORWARD, initPawns, kingPawn, passedOf } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms } from "./pieces";
 import { initPsq, scratchPsq } from "./psq";
 import { S, egOf, mgOf } from "./score";
@@ -42,6 +43,7 @@ import {
   B_DRAWN,
   B_FULL_PHASE,
   B_MINORS_ONE_PAWN,
+  B_MINOR_PAWN_DRAW,
   B_NO_PAWNS_GRADED,
   B_NO_PAWNS_MINOR,
   B_OCB,
@@ -194,10 +196,16 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
       : SCALE_OCB + SCALE_OCB_PASSED * <i32>popcnt(passedOf[strong]);
   }
   const sPawnCount = <i32>popcnt(sPawns);
-  // one minor vs one minor with a single strong pawn, Lynx 1d3047b5. Feature: Draw_Evaluation.
+  // one minor vs one minor with a single strong pawn, Lynx 1d3047b5, after Stockfish 11's draws against a pawnless
+  // minor (`minorPawnDraw`). Feature: Draw_Evaluation.
   if (phase == 2 && sPawnCount == 1 && (bb[KNIGHT] | wb) != 0 && (bb[8 | KNIGHT] | bbish) != 0) {
+    const held = bb[(weak << 3) | PAWN] ? -1 : minorPawnDraw(strong, wKing, bKing);
+    if (held >= 0) {
+      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_MINOR_PAWN_DRAW);
+      return held;
+    }
     if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_MINORS_ONE_PAWN);
-    return 128;
+    return SCALE_MINOR_PAWN;
   }
   const oneWing = sPawns != 0 && (!(sPawns & KINGSIDE) || !(sPawns & QUEENSIDE));
   // one-wing rook endgame with small pawn lead and defending king near its pawns,
@@ -220,6 +228,31 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   if (oneWing) scale = max(scale - 24, 32);
   if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, oneWing ? B_ONE_WING : B_BASE);
   return scale;
+}
+
+/**
+ * The scale out of 256 where `strong`'s minor and one pawn cannot beat a pawnless minor, or -1. Stockfish 11
+ * Endgame<KBPKB> and Endgame<KBPKN>: with a bishop, a draw when the defending king stands on the pawn's path, on the
+ * color the bishop does not cover or no further than the strong side's sixth rank. Stockfish 11 Endgame<KNPKB>: with
+ * a knight against a bishop that attacks the pawn's path, the defending king's distance from the pawn, out of 64 there
+ * and so times 4 here. Checked against the Syzygy tables over the Texel set's positions of these endings: the tables
+ * call nearly every position either rule holds drawn. Lynx 1d3047b5's flat half, which the branch keeps for every
+ * other position, is the form not taken for these.
+ * Feature: Draw_Evaluation.
+ */
+function minorPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
+  const o = strong << 3;
+  const pawn = <i32>ctz(bb[o | PAWN]);
+  const king = strong == 0 ? bKing : wKing;
+  const path = FORWARD[(strong << 6) + pawn];
+  const bishop = bb[o | BISHOP];
+  if (bishop) {
+    const offColor = ((DARK >> <u64>king) & 1) != 0 != ((bishop & DARK) != 0);
+    return ((path >> <u64>king) & 1) != 0 && (offColor || relRank(king, strong) <= 5) ? 0 : -1;
+  }
+  const theirs = bb[(o ^ 8) | BISHOP];
+  if (theirs && bishopAttacks(<i32>ctz(theirs), bb[0] | bb[8]) & path) return 4 * distance(king, pawn);
+  return -1;
 }
 
 /** the eval's bound, below the search's mate range by more than the correction history can add */

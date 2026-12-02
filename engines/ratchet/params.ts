@@ -242,6 +242,8 @@ export const SCALE_OCB_PIECES_PER = 9;
 /** opposite bishops alone: 33 + 21 per passed pawn of the strong side */
 export const SCALE_OCB = 33;
 export const SCALE_OCB_PASSED = 21;
+/** a minor and one pawn against a minor, where no draw rule holds: Lynx 1d3047b5's half. Feature: Draw_Evaluation. */
+export const SCALE_MINOR_PAWN = 128;
 /** any other ending: 177 + 13 per pawn of the strong side, at most 256 */
 export const SCALE_BASE = 177;
 export const SCALE_PER_PAWN = 13;
