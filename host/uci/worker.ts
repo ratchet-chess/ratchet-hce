@@ -80,9 +80,13 @@ function go(limits: GoLimits): void {
   if (nodesTime) limits = ownClock(limits);
   const given = (ms: number | undefined) => (ms === undefined ? undefined : Math.max(0, ms));
   const t0 = performance.now();
-  engine.clock = nodesTime ? (nodes) => nodes / nodesTime : () => performance.now();
-  engine.poll = () => Atomics.load(stop, 0);
-  engine.onIteration = (depth, score, nodes) => {
+  let lastDepth = 0;
+  let lastScore = 0;
+  let lastNodes = 0;
+  const emitInfo = (depth: number, score: number, nodes: number): void => {
+    lastDepth = depth;
+    lastScore = score;
+    lastNodes = nodes;
     const ms = performance.now() - t0;
     const nps = Math.round((nodes * 1000) / Math.max(ms, 1));
     const pv = engine.pv().map(moveToUci).join(" ");
@@ -92,6 +96,11 @@ function go(limits: GoLimits): void {
       `info depth ${depth} score ${scoreText(score)} nodes ${nodes} nps ${nps}${hashfull}` +
         ` time ${Math.round(ms)} pv ${pv}`,
     );
+  };
+  engine.clock = nodesTime ? (nodes) => nodes / nodesTime : () => performance.now();
+  engine.poll = () => Atomics.load(stop, 0);
+  engine.onIteration = (depth, score, nodes) => {
+    emitInfo(depth, score, nodes);
     return 0;
   };
   const white = sideToMove === 0;
@@ -102,10 +111,14 @@ function go(limits: GoLimits): void {
     moveTimeMs: limits.infinite ? undefined : given(limits.movetime),
     depth: limits.depth,
   });
+  const totalNodes = engine.nodes();
+  // a cut iteration that discarded its partial root line still searched nodes; report exact total nodes on a
+  // score-bearing info line so match runners (fastchess lastInfoLine) record true search work
+  if (lastDepth > 0 && totalNodes > lastNodes) emitInfo(lastDepth, lastScore, totalNodes);
   if (limits.infinite) Atomics.wait(stop, 0, 0);
   if (nodesTime && ownMs !== undefined) {
     const inc = (sideToMove === 0 ? limits.winc : limits.binc) ?? 0;
-    ownMs = Math.max(1, ownMs - engine.nodes() / nodesTime + inc);
+    ownMs = Math.max(1, ownMs - totalNodes / nodesTime + inc);
   }
   const t = timeRecord ? engine.timeTrace() : undefined;
   if (t) {

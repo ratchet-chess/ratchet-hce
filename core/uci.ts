@@ -88,6 +88,10 @@ let inputEnded = false;
 let goStart: f64 = 0;
 /** set during `bench`, whose searches neither report nor read input */
 let quiet = false;
+/** the last iteration reported in the current go, so a cut iteration still reports exact total nodes */
+let lastDepth: i32 = 0;
+let lastScore: i32 = 0;
+let lastNodes: f64 = 0;
 
 /** the search's clock: wall time, or under --nodestime its nodes as time */
 @global export function uciClock(nodes: f64): f64 {
@@ -112,6 +116,9 @@ let quiet = false;
 /** the info line of an iteration's line, finished or cut and kept (host/uci/worker.ts onIteration) */
 @global export function uciIteration(depth: i32, score: i32, nodes: f64): i32 {
   if (quiet) return 0;
+  lastDepth = depth;
+  lastScore = score;
+  lastNodes = nodes;
   const ms = nowMs() - goStart;
   put("info depth ");
   putInt(depth);
@@ -502,6 +509,9 @@ function go(): void {
   }
   const time = white ? wtime : btime;
   const inc = white ? winc : binc;
+  lastDepth = 0;
+  lastScore = 0;
+  lastNodes = 0;
   goStart = nowMs();
   const best = engine.goClock(
     infinite || isNaN(time) ? -1 : Math.max(0, time),
@@ -510,8 +520,12 @@ function go(): void {
     infinite || isNaN(movetime) ? -1 : Math.max(0, movetime),
     isNaN(depth) ? -1 : <i32>depth,
   );
+  const totalNodes = engine.nodes();
+  // a cut iteration that discarded its partial root line still searched nodes; report exact total nodes on a
+  // score-bearing info line so match runners (fastchess lastInfoLine) record true search work
+  if (lastDepth > 0 && totalNodes > lastNodes) uciIteration(lastDepth, lastScore, totalNodes);
   if (infinite) waitForStop();
-  if (nodesTime > 0 && !isNaN(ownMs)) ownMs = Math.max(1, ownMs - engine.nodes() / nodesTime + (isNaN(inc) ? 0 : inc));
+  if (nodesTime > 0 && !isNaN(ownMs)) ownMs = Math.max(1, ownMs - totalNodes / nodesTime + (isNaN(inc) ? 0 : inc));
   if (timeRecord) timeTrace();
   put("bestmove ");
   if (best) putMove(best);
