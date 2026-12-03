@@ -205,6 +205,9 @@ Used in: `params.ts` NMP_DEPTH; `search.ts` search.
 - 2009-11-13, Stockfish 314faa90 search: R one ply larger when the eval is far enough above β.
 - 2014-01-24, Stockfish 074c7a3c search: R by depth and by the eval's margin over β together.
 - 2020-10-09, Ethereal 12.75 search: R = 4 + depth / 6 + min(3, (eval − β) / 200).
+- 2022-04-18, Stockfish 15 search: R = 4 + depth / 3 + min(5, (eval − β) / 147) − (complexity > 753).
+- 2025-03-30, Weiss 95b0951 AlphaBeta: R = 4 + depth / 4 + min(3, (eval − β) / 227).
+- 2026-10-25, Clockwork 641d9f5 Worker::search: granular fixed-point R with a per-ply multiplier and an improving term.
 
 ## Doubled_Pawn
 <!-- used-in -->

@@ -220,7 +220,7 @@ import {
   NMP_BASE,
   NMP_CUT_NODE,
   NMP_DEPTH,
-  NMP_DEPTH_DIV,
+  NMP_DEPTH_MUL,
   NMP_EVAL_DIV,
   NMP_EVAL_MARGIN,
   NMP_EVAL_MAX,
@@ -937,9 +937,11 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       }
     }
 
-    // null move, Ethereal 12.75 search's R and guards, with the eval >= static eval gate of Stash f91e750 search,
-    // at an expected cut node only, as Stash does; it returns the search's score, as Stash does, where Ethereal
-    // returns beta. Features: Null_Move_Pruning, Depth_Reduction_R.
+    // null move, Ethereal 12.75 search's base and eval term, granular depth slope seeded at depth / 4
+    // (Clockwork 641d9f5 Worker::search, Weiss 95b0951 AlphaBeta; Stockfish 15 search's depth / 3 not taken),
+    // with the eval >= static eval gate of Stash f91e750 search, at an expected cut node only, as Stash does;
+    // it returns the search's score, as Stash does, where Ethereal returns beta.
+    // Features: Null_Move_Pruning, Depth_Reduction_R.
     if (isDefined(STATS)) statReach(statBin(S_NMP, depth));
     if (
       excl == 0 &&
@@ -958,7 +960,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         statReach(statBin(S_NMP_CUT, depth));
         nb = nodeCount;
       }
-      const r = NMP_BASE + depth / NMP_DEPTH_DIV + min(NMP_EVAL_MAX, (pruneEval - beta) / NMP_EVAL_DIV);
+      const r = NMP_BASE + ((depth * NMP_DEPTH_MUL) >> 8) + min(NMP_EVAL_MAX, (pruneEval - beta) / NMP_EVAL_DIV);
       ssMove[p + SS] = NULL_MOVE;
       ssCont[p + SS] = -1;
       ssQuietNumber[p + SS] = 0;

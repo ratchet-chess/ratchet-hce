@@ -678,12 +678,15 @@ export const RAZOR_MARGIN = 792;
 export const RAZOR_DROP = 1;
 
 /**
- * Null move, Ethereal 12.75 search: R = 4 + depth / 6 + min(3, (eval - beta) /
- * 200), at its PawnValue 82. Feature: Depth_Reduction_R.
+ * Null move, Ethereal 12.75 search's base and eval cap with a granular depth
+ * slope `(depth * NMP_DEPTH_MUL) >> 8` (Clockwork 641d9f5 Worker::search)
+ * seeded at 64 (depth / 4, Weiss 95b0951 AlphaBeta). Not taken: Stockfish 15
+ * search's steeper depth / 3 and Clockwork 641d9f5's improving term in R.
+ * Feature: Depth_Reduction_R.
  */
 export const NMP_DEPTH = 2;
 export const NMP_BASE = 4;
-export const NMP_DEPTH_DIV = 6;
+export const NMP_DEPTH_MUL = 64;
 export const NMP_EVAL_DIV = 1239;
 export const NMP_EVAL_MAX = 3;
 /**
