@@ -55,6 +55,77 @@ export const O_PV_SEARCH = 64;
 export const O_ABOVE_ALPHA = 128;
 export const O_AT_BETA = 256;
 
+// ---- node-entry and move-loop pruning records (all 10 sites, subtree Δnodes, pre-cascade eligibility) ----
+
+/**
+ * at a non-check node entry after staticEval and improving: word 1 flags (side, pv, cut, hit, tBound << 4, excl,
+ * improving, halfmove << 8, depth << 15, ply << 21, hasTMove << 27, root << 28, parentNull << 29, parentCheck << 30,
+ * hasPieces << 31); 2 pawn | nonPawn0 << 14 | tPv << 28 | gpCheck << 29 | gpNull << 30; 3 nonPawn1 | minor << 14;
+ * 4 major | raw << 16; 5 corrCont; 6 alpha; 7 beta; 8 staticEval | pruneEval << 16; 9 tScore | parentStatic << 16;
+ * 10 phase | tDepth << 5 | stmPieces << 12 | corr << 16; 11 pre-loop outcome (C_ | PF_) | score << 16
+ */
+export const K_NODE_ENTRY = 10;
+/**
+ * at every non-check node exit (normal loop exit or early pre-loop cut): word 1 entryAt; 2 best (or cut return score);
+ * 3 flags (bound, noisy << 2, mate << 3, upd << 4, excl << 5, exitDepth << 8, played << 16, cut << 24, raises << 28);
+ * 4 staticEval; 5 final alpha; 6 beta; 7 parentRaw; 8 totalSubtreeNodes; 9 preLoopNodes; 10 nmpFailScore; 11 hashLo32
+ */
+export const K_NODE_EXIT = 11;
+/**
+ * at a move-loop pruning candidate (!root && best > -MATE_IN_MAX): word 1 entryAt; 2 depth | lmrDepth << 6 |
+ * played << 12 | picked << 20 | pruneReason << 24; 3 pre-cascade eligibility & flags (ME_); 4 move; 5 hist;
+ * 6 pruneEval - alpha; 7 staticEval - alpha; 8 best - alpha; 9 v - alpha (if searched); 10 outcome bits (MO_) |
+ * remainingTail << 16; 11 moveSubtreeNodes (if searched)
+ */
+export const K_MOVE_PRUNE = 12;
+
+/** pre-loop or early exit cut type (low 4 bits of K_NODE_ENTRY word 11, bits 24..27 of K_NODE_EXIT word 3) */
+export const C_NONE = 0;
+export const C_RFP = 1;
+export const C_RAZOR = 2;
+export const C_NMP = 3;
+export const C_PROBCUT = 4;
+export const C_MULTICUT = 5;
+export const C_NO_MOVES = 6;
+
+/** pre-loop action flags (bits 4..15 of K_NODE_ENTRY word 11) */
+export const PF_RAZOR_DROP = 16;
+export const PF_RAZOR_FAIL = 32;
+export const PF_PROBCUT_TRIED = 64;
+export const PF_IIR = 128;
+export const PF_NMP_FAIL = 256;
+
+/** move-loop prune reasons (bits 24..27 of K_MOVE_PRUNE word 2) */
+export const MP_SEARCHED = 0;
+export const MP_LMP = 1;
+export const MP_FUTILITY = 2;
+export const MP_HIST_PRUNE = 3;
+export const MP_SEE_QUIET = 4;
+export const MP_SEE_NOISY = 5;
+export const MP_BAD_NOISY_FUT = 6;
+
+/** K_MOVE_PRUNE word 3: move context and pre-cascade eligibility bits */
+export const ME_NOISY = 1;
+export const ME_CHECK = 2;
+export const ME_PV = 4;
+export const ME_IMPROVING = 8;
+export const ME_CUT = 16;
+export const ME_TT_ADJ = 32;
+export const ME_GIVES_CHECK = 64;
+export const ME_LMP = 256;
+export const ME_FUT = 512;
+export const ME_HIST = 1024;
+export const ME_SEE = 2048;
+export const ME_BAD_NOISY_FUT = 4096;
+
+/** K_MOVE_PRUNE word 10 low 8 bits: search outcome bits when searched */
+export const MO_BEAT_BEST = 1;
+export const MO_BEAT_ALPHA = 2;
+export const MO_BEAT_BETA = 4;
+export const MO_REDUCED = 8;
+export const MO_RESEARCH = 16;
+export const MO_EXTENDED = 32;
+
 // ---- scratch words: a base, plus the ply where a word is by ply ----
 
 /** by ply: the word offset of the node's quiet-generation record, or -1 */
@@ -75,6 +146,14 @@ export const X_NESTED = 1536;
 export const X_LMR = 2048;
 /** by ply: the move's K_LMR outcome bits so far */
 export const X_LMR_BITS = 2304;
+/** by ply (+ 128 when excluded): the word offset of the node's K_NODE_ENTRY record, or -1 */
+export const X_NODE = 2560;
+/** by ply: the word offset of the current move's K_MOVE_PRUNE record, or -1 */
+export const X_MOVE_PRUNE = 2816;
+/** by ply (+ 128 when excluded): nodes spent in pre-loop razoring/NMP/ProbCut searches */
+export const X_NODE_PRE_NODES = 3072;
+/** by ply (+ 128 when excluded): failed NMP score, or 0 */
+export const X_NODE_NMP_SCORE = 3328;
 
 // ---- the last eval's parts, from evalWith: words at X_EVAL plus an E_ offset; the runner reads them after it ----
 

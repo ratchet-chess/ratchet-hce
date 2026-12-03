@@ -61,6 +61,16 @@ const f6Of = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
 /** the stage that gave the last move picked, by any ply: a caller reads it before it searches the move */
 export let pickedStage = 0;
 
+/** remaining unpicked quiets at `ply` during STAGE_QUIET, or -1 outside STAGE_QUIET; read only by STATS/SHADOW */
+@inline export function quietRemaining(ply: i32): i32 {
+  return stage[ply] == STAGE_QUIET ? end[ply] - cur[ply] : -1;
+}
+
+/** remaining unpicked bad captures at `ply` during STAGE_BAD_NOISY, or 0 outside it; read only by STATS/SHADOW */
+@inline export function badNoisyRemaining(ply: i32): i32 {
+  return stage[ply] == STAGE_BAD_NOISY ? badEnd[ply] - cur[ply] : 0;
+}
+
 /** the piece type a capture takes */
 @inline export function victimOf(m: i32): i32 {
   return m & FLAG_EP ? PAWN : <i32>board[moveTo(m)] & 7;
