@@ -96,6 +96,9 @@ let mask: u64 = 0;
 
 /** word `w` of the record at `at` */
 @global @inline export function statWord(at: i32, w: i32, v: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
   store<i32>(buf + (<usize>(at + w) << 2), v);
 }
 
