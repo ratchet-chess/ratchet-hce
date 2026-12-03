@@ -5,14 +5,20 @@
 #
 #   sh tools/build.sh          every build above (bun run build:wasm)
 #   sh tools/build.sh stats    only build/ratchet-stats.wasm, the Ratchet engine's stats build (engines/ratchet/stats.ts)
+#   sh tools/build.sh shadow   only build/ratchet-shadow.wasm, the shadow-probe build (engines/ratchet/shadow.ts)
 #
-# The stats build is made only when asked, so a tree, which copies build/, never holds it.
+# The stats and shadow builds are made only when asked, so a tree, which copies build/, never holds them.
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
 flags="-O3 --converge --noAssert --uncheckedBehavior always --runtime stub --enable simd"
 if [ "${1:-}" = stats ]; then
   mkdir -p build
   bunx --bun asc engines/ratchet/stats.ts -o build/ratchet-stats.wasm $flags --use STATS=1
+  exit 0
+fi
+if [ "${1:-}" = shadow ]; then
+  mkdir -p build
+  bunx --bun asc engines/ratchet/shadow.ts -o build/ratchet-shadow.wasm $flags --use STATS=1 --use SHADOW=1
   exit 0
 fi
 wasi="--use WASI=1 --use abort=core/wasi/abortWasi --exportStart _start"

@@ -12,6 +12,7 @@
     "check:lines": "bun tools/check-line-length.ts",
     "build:wasm": "sh tools/build.sh",
     "build:stats": "sh tools/build.sh stats",
+    "build:shadow": "sh tools/build.sh shadow",
     "test": "bun test/perft.ts && bun test/state.ts && bun test/eval-mirror.ts && bun test/window.ts && bun test/wasi-signature.ts && bun test/stats-signature.ts",
     "bench": "bun bench/perft.ts",
     "bench:node": "node bench/perft.ts",

@@ -126,6 +126,43 @@ export const MO_REDUCED = 8;
 export const MO_RESEARCH = 16;
 export const MO_EXTENDED = 32;
 
+// ---- shadow probe records (engines/ratchet/shadow.ts, compiled with --use STATS=1 --use SHADOW=1) ----
+
+/**
+ * Regime 1 (in-tree read-only shadow on shallow prunes): word 1 entryAt (-1 in check); 2 site | depth << 4 |
+ * flags (SF_) << 12 | tailCount << 20; 3 move (0 for node-entry sites); 4 alpha; 5 beta; 6 shadowScore;
+ * 7 shadowNodes; 8 bestBefore (or actual cut score for node-entry sites); 9 shadowBestMove; 10 pruneEval;
+ * 11 movePruneAt (-1 for node-entry sites)
+ */
+export const K_SHADOW = 13;
+/**
+ * Regime 2 (out-of-tree deep verifier dump: RFP d >= 5, NMP cut, ProbCut cut): word 1 entryAt; 2 site | depth << 4 |
+ * cutNode << 10 | side << 11 | castling << 12 | ep << 16 | halfmove << 23 | improving << 30 | pvNode << 31; 3 alpha;
+ * 4 beta; 5 cutScore; 6 staticEval | pruneEval << 16; 7 probcutMove; 8 hashLo32; 9 hashHi32; 10 tMove; 11 tScore |
+ * tBound << 16 | tDepth << 20; payload words 12..19 hold nibble-packed board[0..63], 20 parentMove, 21 gpStatic,
+ * 22 ply | rootDepth << 8, 23 preLoopNodes
+ */
+export const K_SHADOW_DEEP = 14;
+
+/** shadow probe pruning site IDs (low 4 bits of K_SHADOW / K_SHADOW_DEEP word 2) */
+export const SH_RFP = 0;
+export const SH_RAZOR = 1;
+export const SH_NMP = 2;
+export const SH_PROBCUT = 3;
+export const SH_LMP = 4;
+export const SH_FUTILITY = 5;
+export const SH_HIST_PRUNE = 6;
+export const SH_SEE_QUIET = 7;
+export const SH_SEE_NOISY = 8;
+export const SH_BAD_NOISY_FUT = 9;
+
+/** K_SHADOW outcome flags (bits 12..19 of word 2) */
+export const SF_CAPPED = 1;
+export const SF_BEAT_ALPHA = 2;
+export const SF_BEAT_BETA = 4;
+export const SF_TAIL = 8;
+export const SF_BEAT_BEST = 16;
+
 // ---- scratch words: a base, plus the ply where a word is by ply ----
 
 /** by ply: the word offset of the node's quiet-generation record, or -1 */

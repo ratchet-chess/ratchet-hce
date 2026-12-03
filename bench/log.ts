@@ -13,7 +13,7 @@
  */
 import { closeSync, fstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { K_CLEARED, K_QUIET_BEST, K_QUIET_GEN, K_SEARCH } from "../engines/ratchet/stats-slots.ts";
+import { K_CLEARED, K_QUIET_BEST, K_QUIET_GEN, K_SEARCH, K_SHADOW_DEEP } from "../engines/ratchet/stats-slots.ts";
 
 export const RECORD_WORDS = 12;
 
@@ -40,6 +40,7 @@ export function payloadWords(w: Int32Array, i: number): number {
   const kind = w[i];
   if (kind === K_QUIET_GEN) return 2 * w[i + 7];
   if (kind === K_QUIET_BEST) return w[i + 7];
+  if (kind === K_SHADOW_DEEP) return 12;
   return 0;
 }
 

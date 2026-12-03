@@ -104,6 +104,32 @@ export interface Stats {
 }
 
 /**
+ * The shadow-probe build's controls (engines/ratchet/shadow.ts): read-only counterfactual sampling and the
+ * out-of-tree Regime-2 verifier (verifyNode). Every other build lacks them.
+ */
+export interface Shadow {
+  /** configures shadow sampling: rateMask (-1 off, 0 every, 2^k-1 = 1/2^k), maxNodes, siteMask, deepRateMask */
+  shadowConfig(rateMask: number, maxNodes: number, siteMask: number, deepRateMask: number): void;
+  /** cumulative shadow nodes spent since the last shadowConfig call */
+  shadowTotalNodes(): number;
+  /** low 32 bits of the current board's Zobrist hash */
+  boardHashLo(): number;
+  /** high 32 bits of the current board's Zobrist hash */
+  boardHashHi(): number;
+  /** whether the last verifyNode call hit its maxNodes cap */
+  verifyCapped(): boolean;
+  /** Regime-2 out-of-tree verifier skipping root pre-loop pruning */
+  verifyNode(
+    alpha: number,
+    beta: number,
+    depth: number,
+    cutNode: boolean,
+    warmupDepth: number,
+    maxNodes: number,
+  ): number;
+}
+
+/**
  * A game's search, timed by the engine from the host's limits and clock; build/core.wasm
  * has none. A limit not given is -1.
  */
@@ -170,6 +196,44 @@ export class Engine {
     const memory = this.memory;
     const s = w as Exported;
     return { ...s, log: () => new Int32Array(memory.buffer, s.logPtr() >>> 0, s.logLen()) };
+  }
+
+  /** whether this build exports the shadow-probe controls */
+  get hasShadow(): boolean {
+    const w = this.wasm as unknown as { shadowConfig?: unknown; verifyNode?: unknown };
+    return typeof w.shadowConfig === "function" && typeof w.verifyNode === "function";
+  }
+
+  /** the shadow-probe build's controls; throws for any other build */
+  get shadow(): Shadow {
+    type RawShadow = {
+      shadowConfig(rateMask: number, maxNodes: number, siteMask: number, deepRateMask: number): void;
+      shadowTotalNodes(): number;
+      boardHashLo(): number;
+      boardHashHi(): number;
+      verifyCapped(): number;
+      verifyNode(
+        alpha: number,
+        beta: number,
+        depth: number,
+        cutNode: number,
+        warmupDepth: number,
+        maxNodes: number,
+      ): number;
+    };
+    const w = this.wasm as unknown as Partial<RawShadow>;
+    if (!w.shadowConfig || !w.verifyNode) throw new Error("this build has no shadow probe: load ratchet-shadow");
+    const sh = w as RawShadow;
+    return {
+      shadowConfig: (rateMask, maxNodes, siteMask, deepRateMask) =>
+        sh.shadowConfig(rateMask, maxNodes, siteMask, deepRateMask),
+      shadowTotalNodes: () => sh.shadowTotalNodes(),
+      boardHashLo: () => sh.boardHashLo(),
+      boardHashHi: () => sh.boardHashHi(),
+      verifyCapped: () => sh.verifyCapped() !== 0,
+      verifyNode: (alpha, beta, depth, cutNode, warmupDepth, maxNodes) =>
+        sh.verifyNode(alpha, beta, depth, cutNode ? 1 : 0, warmupDepth, maxNodes),
+    };
   }
 
   /** the search exports, which build/core.wasm lacks */

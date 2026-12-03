@@ -71,6 +71,16 @@ export let pickedStage = 0;
   return stage[ply] == STAGE_BAD_NOISY ? badEnd[ply] - cur[ply] : 0;
 }
 
+/** start index of remaining unpicked bad captures in MOVES at `ply`; read only by SHADOW */
+@inline export function badNoisyCur(ply: i32): i32 {
+  return cur[ply];
+}
+
+/** end index (exclusive) of bad captures in MOVES at `ply`; read only by SHADOW */
+@inline export function badNoisyEnd(ply: i32): i32 {
+  return badEnd[ply];
+}
+
 /** the piece type a capture takes */
 @inline export function victimOf(m: i32): i32 {
   return m & FLAG_EP ? PAWN : <i32>board[moveTo(m)] & 7;

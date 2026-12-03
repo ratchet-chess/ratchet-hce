@@ -22,8 +22,12 @@
  *                        of --positions: each run of the suite is one game, so kept empties the tables once per run
  *   --nodes <n>          each search's node limit, as UCI's `go nodes`, in place of --depth: the tables are emptied
  *                        by newGame where a search starts cold, and the search is goClock's, as the UCI front end's
- *   --wasm <file>        the stats build (default: build/ratchet-stats.wasm, made first from the files as they are)
+ *   --wasm <file>        the stats build (default: build/ratchet-stats.wasm, or ratchet-shadow.wasm with shadow opts)
  *   --normal <file>      the normal build (default build/ratchet.wasm)
+ *   --shadow-rate <mask> Regime-1 shadow sampling mask (-1 off, 0 every, 2^k-1 = 1/2^k; default -1)
+ *   --shadow-deep-rate <mask>  Regime-2 deep-dump sampling mask (default: --shadow-rate)
+ *   --shadow-cap <n>     Regime-1 per-shadow node cap (default 2048)
+ *   --shadow-sites <mask>  bitmask of SH_* sites to sample (default 0x3ff, all 10 sites)
  *
  * Modes:
  * - cold: each position by go(depth), which empties every table, as the node signature does.
@@ -97,6 +101,7 @@ interface UnitResult {
   from: number;
   searches: number;
   nodes: number;
+  shadowNodes: number;
   logWords: number;
   elapsedSec: number;
   slots: [number, number, number, number, number, number][];
@@ -116,6 +121,11 @@ interface WorkerConfig {
   logging: boolean;
   perGame: boolean;
   suiteMode: boolean;
+  shadowActive: boolean;
+  shadowRate: number;
+  shadowDeepRate: number;
+  shadowCap: number;
+  shadowSites: number;
 }
 
 // ------------------------------------------------------------------ execution
@@ -167,6 +177,7 @@ function executeUnit(
   const t0 = performance.now();
   const st = statsEngine.stats;
   st.statClear();
+  const shBefore = cfg.shadowActive ? statsEngine.shadow.shadowTotalNodes() : 0;
   const slotCount = st.statSlots();
   const seen = cfg.suiteMode ? new Float64Array(slotCount * 2) : null;
   const searchRows: string[] = [];
@@ -226,6 +237,7 @@ function executeUnit(
     from: unit.from,
     searches: unit.searches.length,
     nodes,
+    shadowNodes: cfg.shadowActive ? statsEngine.shadow.shadowTotalNodes() - shBefore : 0,
     logWords,
     elapsedSec: (performance.now() - t0) / 1000,
     slots: slotOut,
@@ -243,6 +255,9 @@ async function loadPair(cfg: WorkerConfig): Promise<{ normal: Engine; statsEngin
   st.statClear();
   st.logMask(cfg.maskLo >>> 0, cfg.maskHi >>> 0);
   if (cfg.logging) st.logReset(cfg.logWords);
+  if (cfg.shadowActive) {
+    statsEngine.shadow.shadowConfig(cfg.shadowRate, cfg.shadowCap, cfg.shadowSites, cfg.shadowDeepRate);
+  }
   return { normal, statsEngine };
 }
 
@@ -388,11 +403,17 @@ if (!isMainThread) {
   for (const k of kinds)
     if (!(k >= 0 && k < slots.K_CLEARED)) throw new Error(`a hook's kind is below ${slots.K_CLEARED}, not ${k}`);
   const logWords = Number(opt("--log-words") ?? 2 ** 25);
-  const statsWasm = opt("--wasm") ?? join(root, "build/ratchet-stats.wasm");
-  // the default stats build is made now, so its hooks are the files' own and never a stale build's
+  const shadowRate = Number(opt("--shadow-rate") ?? -1);
+  const shadowDeepRate = Number(opt("--shadow-deep-rate") ?? shadowRate);
+  const shadowCap = Number(opt("--shadow-cap") ?? 2048);
+  const shadowSites = Number(opt("--shadow-sites") ?? 0x3ff);
+  const shadowActive = shadowRate >= 0 || shadowDeepRate >= 0;
+  const defaultBuild = shadowActive ? "shadow" : "stats";
+  const statsWasm = opt("--wasm") ?? join(root, `build/ratchet-${defaultBuild}.wasm`);
+  // the default build is made now, so its hooks are the files' own and never a stale build's
   if (!opt("--wasm")) {
-    const built = spawnSync("sh", ["tools/build.sh", "stats"], { cwd: root, encoding: "utf8" });
-    if (built.status !== 0) throw new Error(`the stats build failed:\n${built.stdout}${built.stderr}`);
+    const built = spawnSync("sh", ["tools/build.sh", defaultBuild], { cwd: root, encoding: "utf8" });
+    if (built.status !== 0) throw new Error(`the ${defaultBuild} build failed:\n${built.stdout}${built.stderr}`);
   }
   const normalWasm = opt("--normal") ?? join(root, "build/ratchet.wasm");
   const nodeLimit = opt("--nodes") ? Number(opt("--nodes")) : 0;
@@ -491,6 +512,7 @@ if (!isMainThread) {
     ...(nodeLimit ? { nodes: nodeLimit } : { depth }),
     hash,
     ...(workers > 1 ? { workers } : {}),
+    ...(shadowActive ? { shadowRate, shadowDeepRate, shadowCap, shadowSites } : {}),
     ...(pgn ? { pgn, skip, stride, games, plies: allPlies ? "all" : plies, perGame } : {}),
   };
 
@@ -527,6 +549,11 @@ if (!isMainThread) {
       logging,
       perGame: modePerGame,
       suiteMode: suite.length > 0,
+      shadowActive,
+      shadowRate,
+      shadowDeepRate,
+      shadowCap,
+      shadowSites,
     };
 
     const showProgress = mode === "lines" && (usePool || modePerGame);
@@ -604,11 +631,13 @@ if (!isMainThread) {
     }
     const searches = results.reduce((a, r) => a + r.searches, 0);
     const nodes = results.reduce((a, r) => a + r.nodes, 0);
+    const shadowNodes = results.reduce((a, r) => a + r.shadowNodes, 0);
     const words = results.reduce((a, r) => a + r.logWords, 0);
     const elapsedSec = Number(((performance.now() - tMode) / 1000).toFixed(2));
     record[mode] = {
       searches,
       nodes,
+      ...(shadowActive ? { shadowNodes } : {}),
       logWords: words,
       elapsedSec,
       ...(mode === "lines"
@@ -625,7 +654,8 @@ if (!isMainThread) {
           }
         : {}),
     };
-    console.log(`${mode}: ${searches} searches, ${nodes} nodes in both builds, ${words} log words`);
+    const shMsg = shadowActive ? `, ${shadowNodes} shadow nodes` : "";
+    console.log(`${mode}: ${searches} searches, ${nodes} nodes in both builds${shMsg}, ${words} log words`);
   }
   writeFileSync(join(out, "read.json"), `${JSON.stringify(record, null, 1)}\n`);
 }

@@ -115,6 +115,16 @@ import {
   PF_PROBCUT_TRIED,
   PF_RAZOR_DROP,
   PF_RAZOR_FAIL,
+  SH_BAD_NOISY_FUT,
+  SH_FUTILITY,
+  SH_HIST_PRUNE,
+  SH_LMP,
+  SH_NMP,
+  SH_PROBCUT,
+  SH_RAZOR,
+  SH_RFP,
+  SH_SEE_NOISY,
+  SH_SEE_QUIET,
   S_BAD_NOISY_FUT,
   S_CUT_STAGE,
   S_FUTILITY,
@@ -274,7 +284,7 @@ import { hostIteration } from "../../core/host";
 export const MATE = 32000;
 /** scores beyond this are mates */
 export const MATE_IN_MAX = MATE - 256;
-const INF = 32001;
+export const INF = 32001;
 /** no static eval: the node is in check; it fits the TT's i16 */
 const EVAL_NONE = -32767;
 /** the deepest iteration; the core's ply stack holds MAX_PLY */
@@ -285,28 +295,28 @@ const PLY_GUARD = MAX_PLY - 8;
 // ---------------------------------------------------------------- search stack
 
 /** the stack is indexed by ply + SS, so a node reads the six plies above the root */
-const SS = 6;
+export const SS = 6;
 /** the move made at a ply, NULL_MOVE for a null move, 0 above the root */
-const ssMove = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
+export const ssMove = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
 /** the continuation-history row of the move made at a ply, -1 for none */
-const ssCont = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
+export const ssCont = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
 /** the corrected static eval, EVAL_NONE in check */
-const ssStatic = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
+export const ssStatic = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
 /** the raw static eval, the one the TT stores */
-const ssRaw = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
+export const ssRaw = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
 /** double extensions on the line to a ply, Stash f91e750 double_extensions. Feature: Singular_Extensions. */
-const ssDouble = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
+export const ssDouble = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
 /**
  * Per ply, the number of the move made there when it is quiet, 1 for the node's
  * first move, else 0: what the child reads of its parent's move.
  */
-const ssQuietNumber = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
+export const ssQuietNumber = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + SS + 1)));
 /**
  * How many of a ply's nodes have failed high since their parent's move loop
  * began; a node reads its children's count (Clockwork 641d9f5 fail_high_count).
  * Feature: Late_Move_Reductions.
  */
-const ssFailHigh = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 2)));
+export const ssFailHigh = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 2)));
 /** the move a ply's singular search leaves out, 0 for none */
 const excludedAt = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 1)));
 /** the iteration's depth, which bounds extensions (Stash f91e750 root_depth). Feature: Extensions. */
@@ -325,9 +335,9 @@ const pvTable = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY
 const pvLen = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 1)));
 
 /** the moves each ply has searched, for the history malus */
-const QUIETS_MAX = 64;
+export const QUIETS_MAX = 64;
 const CAPTURES_MAX = 32;
-const quietsTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * QUIETS_MAX));
+export const quietsTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * QUIETS_MAX));
 const capturesTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * CAPTURES_MAX));
 
 /** ln(i) * 1024, rounded: late move reductions and the pruning's reduced depth read it */
@@ -425,7 +435,26 @@ export function hostScore(s: i32): i32 {
   return (bb[c] & ~(bb[c | PAWN] | bb[c | KING])) != 0;
 }
 
+export function getRootDepth(): i32 {
+  return rootDepth;
+}
+
+export function setRootDepth(d: i32): void {
+  rootDepth = d;
+}
+
+export function setKnownCheck(chk: bool, key: u64): void {
+  knownCheck = chk;
+  knownCheckKey = key;
+}
+
 @inline function checkStop(): void {
+  if (isDefined(SHADOW)) {
+    if (shadowVerifyCapHit(nodeCount)) {
+      stopped = true;
+      return;
+    }
+  }
   if ((nodeCount & 1023) == 0 && completed >= 1 && mustStop(<f64>nodeCount)) stopped = true;
 }
 
@@ -467,6 +496,9 @@ function rewardQuiet(m: i32, bonus: i32, p: i32): void {
 
 /** the continuation part of rewardQuiet, for a piece and square after the moves 1, 2, 4 and 6 plies back */
 function rewardCont(pt: i32, cm: i32, fm: i32, f4: i32, f6: i32, bonus: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowActive()) return;
+  }
   if (isDefined(STATS)) {
     const at = statGet(X_NESTED) ? -1 : statRecord(K_REWARD_CONT, 0);
     if (at >= 0) {
@@ -567,6 +599,9 @@ function updateHistories(best: i32, depth: i32, bonusDepth: i32, p: i32, quiets:
 
 /** copies `m` and the child PV at `p + 1` into the PV row at `p` */
 @inline function updatePv(p: i32, m: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowActive()) return;
+  }
   const row = p * MAX_PLY;
   const child = (p + 1) * MAX_PLY;
   pvTable[row + p] = m;
@@ -633,9 +668,11 @@ function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
 
 // ---------------------------------------------------------------- search
 
-function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
+export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   const p = ply;
-  pvLen[p] = p;
+  if (isDefined(SHADOW)) {
+    if (!shadowActive()) pvLen[p] = p;
+  } else pvLen[p] = p;
   if (depth <= 0) {
     // UPCOMING_REP 2: the horizon node takes the raise too, before its quiescence search (Stockfish e4f8a4fa search).
     // Feature: Upcoming_Repetition_Detection.
@@ -652,9 +689,19 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   const root = p == 0;
   let nodeStart: u64 = 0;
   if (isDefined(STATS)) nodeStart = nodeCount;
-  nodeCount++;
-  checkStop();
-  if (stopped) return 0;
+  if (isDefined(SHADOW)) {
+    if (shadowActive()) {
+      if (shadowNodeTick()) return 0;
+    } else {
+      nodeCount++;
+      checkStop();
+      if (stopped) return 0;
+    }
+  } else {
+    nodeCount++;
+    checkStop();
+    if (stopped) return 0;
+  }
 
   if (!root) {
     // Ratchet's guard: a fifty-move draw is returned before a mate on the hundredth ply is found
@@ -702,6 +749,9 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     ) {
       // Weiss 5168a50 AlphaBeta: a quiet TT move that cuts earns its bonus; the killer is Ratchet's addition, after
       // Stockfish 11 update_quiet_stats. Features: History_Heuristic, Killer_Heuristic.
+      if (isDefined(SHADOW)) {
+        if (shadowActive()) return tScore;
+      }
       if (tScore >= beta) {
         const cutMove = ttMoveOf(ttMove);
         if (cutMove && !isNoisy(cutMove)) {
@@ -788,9 +838,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   ssRaw[p + SS] = raw;
   const parentDouble = ssDouble[p + SS - 1];
   ssDouble[p + SS] = parentDouble;
-  killers[p + 1] = 0;
+  if (isDefined(SHADOW)) {
+    if (!shadowActive()) killers[p + 1] = 0;
+  } else killers[p + 1] = 0;
 
-  if (!pvNode && !check) {
+  if (isDefined(SHADOW) ? !pvNode && !check && !shadowSkipPre(p) : !pvNode && !check) {
     // reverse futility, Stash f91e750 search, skipped inside a singular search as Weiss c735b8f AlphaBeta skips its
     // pruning there; Stash f91e750 runs it there too. The margin per ply grows with depth, Lynx f87f5d5f NegaMax; not
     // taken: Stockfish 7da31a1f search, whose margin per ply stops growing at a cap. Feature: Reverse_Futility_Pruning.
@@ -808,6 +860,17 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         logNodeExit(
           p, 0, pruneEval, 0, false, false, false, depth, 0, C_RFP, 0, staticEval, alpha, beta, nodeStart, 0, 0,
         );
+      }
+      if (isDefined(SHADOW)) {
+        if (!stopped) {
+          if (depth <= 4) runEntryShadow(SH_RFP, p, 0, depth, alpha, beta, cutNode, pruneEval, pruneEval);
+          else {
+            logShadowDeep(
+              SH_RFP, p, 0, depth, cutNode, pvNode, improving, alpha, beta, pruneEval, staticEval, pruneEval, 0, hit,
+              tMove, tScore, tBound, tDepth, 0,
+            );
+          }
+        }
       }
       return pruneEval;
     }
@@ -830,6 +893,9 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           logNodeExit(
             p, 0, rv, 0, false, false, false, depth, 0, C_RAZOR, 0, staticEval, alpha, beta, nodeStart, rn, 0,
           );
+          if (isDefined(SHADOW)) {
+            if (!stopped) runEntryShadow(SH_RAZOR, p, 0, depth, alpha, beta, cutNode, rv, pruneEval);
+          }
           return rv;
         }
         return qsearch(alpha, beta);
@@ -850,6 +916,9 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           logNodeExit(
             p, 0, v, 0, false, false, false, depth, 0, C_RAZOR, 0, staticEval, alpha, beta, nodeStart, pn, 0,
           );
+        }
+        if (isDefined(SHADOW)) {
+          if (!stopped) runEntryShadow(SH_RAZOR, p, 0, depth, alpha, beta, cutNode, v, pruneEval);
         }
         return v;
       }
@@ -896,7 +965,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       doNull();
       const v = -search(-beta, -beta + 1, depth - r, !cutNode);
       undoNull();
-      if (stopped) return 0;
+      if (isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped) return 0;
       if (isDefined(STATS)) {
         statSet(X_NODE_PRE_NODES + p, statGet(X_NODE_PRE_NODES + p) + <i32>min<u64>(0x7fffffff, nodeCount - nb));
       }
@@ -910,6 +979,12 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           logNodeExit(
             p, 0, ret, 0, false, false, false, depth, 0, C_NMP, 0, staticEval, alpha, beta, nodeStart, pn, 0,
           );
+          if (isDefined(SHADOW)) {
+            logShadowDeep(
+              SH_NMP, p, 0, depth, cutNode, pvNode, improving, alpha, beta, ret, staticEval, pruneEval, 0, hit,
+              tMove, tScore, tBound, tDepth, pn,
+            );
+          }
         }
         return v >= MATE_IN_MAX ? beta : v;
       }
@@ -929,8 +1004,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   const probcutBeta = beta + PROBCUT_MARGIN;
   if (isDefined(STATS)) statReach(statBin(S_PROBCUT, depth));
   if (
-    !root &&
-    !check &&
+    (isDefined(SHADOW) ? !root && !check && !shadowSkipProbcut(p) : !root && !check) &&
     depth >= PROBCUT_DEPTH &&
     abs(beta) < MATE_IN_MAX &&
     !(hit && tDepth >= depth - PROBCUT_REDUCTION && tScore < probcutBeta)
@@ -954,9 +1028,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       ssQuietNumber[p + SS] = 0;
       doMove(m);
       let v = -qsearch(-probcutBeta, -probcutBeta + 1);
-      if (v >= probcutBeta) v = -search(-probcutBeta, -probcutBeta + 1, depth - PROBCUT_REDUCTION, !cutNode);
+      if (isDefined(SHADOW) ? v >= probcutBeta && !shadowStoppedNow() : v >= probcutBeta) {
+        v = -search(-probcutBeta, -probcutBeta + 1, depth - PROBCUT_REDUCTION, !cutNode);
+      }
       undoMove(m);
-      if (stopped) return 0;
+      if (isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped) return 0;
       if (isDefined(STATS)) {
         const nSlot = p + (excl != 0 ? 128 : 0);
         const dt = <i32>min<u64>(0x7fffffff, nodeCount - pb);
@@ -974,6 +1050,12 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           logNodeExit(
             p, excl, v, 0, false, false, false, depth, 0, C_PROBCUT, 0, staticEval, alpha, beta, nodeStart, pn, ns,
           );
+          if (isDefined(SHADOW)) {
+            logShadowDeep(
+              SH_PROBCUT, p, excl, depth, cutNode, pvNode, improving, alpha, beta, v, staticEval, pruneEval, m, hit,
+              tMove, tScore, tBound, tDepth, pn,
+            );
+          }
         }
         return v;
       }
@@ -984,12 +1066,17 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       if (at >= 0) statWord(at, 11, preFlags | (statGet(X_NODE_NMP_SCORE + nSlot) << 16));
     }
   }
+  if (isDefined(SHADOW)) shadowClearSkip(p);
 
   // internal iterative reduction, Berserk 03cebd6 Negamax; skipped in an excluded search as Clockwork 641d9f5
   // Worker::search does, where Stockfish 15 search and Weiss 95b0951 AlphaBeta reduce excluded cut nodes too.
   // Feature: Internal_Iterative_Reductions.
   if (isDefined(STATS)) statReach(statBin(S_IIR, depth));
-  if ((pvNode || cutNode) && depth >= IIR_DEPTH && !tMove && excl == 0) {
+  if (
+    isDefined(SHADOW)
+      ? (pvNode || cutNode) && depth >= IIR_DEPTH && !tMove && excl == 0 && !shadowSkipIir(p)
+      : (pvNode || cutNode) && depth >= IIR_DEPTH && !tMove && excl == 0
+  ) {
     if (isDefined(STATS)) {
       statFire(statBin(S_IIR, depth));
       preFlags |= PF_IIR;
@@ -1109,6 +1196,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
               statWord(at, 10, max(0, quietRemaining(p)) << 16);
               statSet(X_MOVE_PRUNE + p, -1);
             }
+            if (isDefined(SHADOW)) {
+              runQuietTailShadow(
+                SH_LMP, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, tMove, quiets, played,
+              );
+            }
           }
           skipQuiets = true;
           continue;
@@ -1146,6 +1238,12 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
               statWord(at, 10, max(0, quietRemaining(p)) << 16);
               statSet(X_MOVE_PRUNE + p, -1);
             }
+            if (isDefined(SHADOW)) {
+              runQuietTailShadow(
+                SH_FUTILITY, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, tMove, quiets,
+                played,
+              );
+            }
           }
           skipQuiets = true;
           continue;
@@ -1164,6 +1262,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             if (at >= 0) {
               statWord(at, 2, mpWord2 | (MP_HIST_PRUNE << 24));
               statSet(X_MOVE_PRUNE + p, -1);
+            }
+            if (isDefined(SHADOW)) {
+              runMoveShadow(
+                SH_HIST_PRUNE, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, false, played,
+              );
             }
           }
           continue;
@@ -1184,6 +1287,12 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             statWord(at, 2, mpWord2 | ((noisy ? MP_SEE_NOISY : MP_SEE_QUIET) << 24));
             statSet(X_MOVE_PRUNE + p, -1);
           }
+          if (isDefined(SHADOW)) {
+            runMoveShadow(
+              noisy ? SH_SEE_NOISY : SH_SEE_QUIET, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval,
+              m, noisy, played,
+            );
+          }
         }
         continue;
       }
@@ -1203,6 +1312,11 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             statWord(at, 2, mpWord2 | (MP_BAD_NOISY_FUT << 24));
             statWord(at, 10, max(0, badNoisyRemaining(p)) << 16);
             statSet(X_MOVE_PRUNE + p, -1);
+          }
+          if (isDefined(SHADOW)) {
+            runBadNoisyTailShadow(
+              SH_BAD_NOISY_FUT, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, tMove, played,
+            );
           }
         }
         const estimate = staticEval + BAD_NOISY_FUT_MARGIN * depth;
@@ -1231,7 +1345,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       excludedAt[p] = m;
       const sv = search(sBeta - 1, sBeta, depth / 2 + SE_SEARCH_ADD, cutNode);
       excludedAt[p] = 0;
-      if (stopped) return 0;
+      if (isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped) return 0;
       // the singular search reran this ply: put back its picker and its stack entries
       resumeAfterTT(p, tMove, killer, cm, fm, f4, f6);
       // the singular search ran this ply's hooks too; the TT move is the node's first, so nothing was counted yet
@@ -1432,7 +1546,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           }
         }
       }
-      if (full) {
+      if (isDefined(SHADOW) ? full && !shadowStoppedNow() : full) {
         v = -search(-alpha - 1, -alpha, newDepth, !cutNode);
         if (isDefined(STATS)) {
           const bits = O_RESEARCH | (v > alpha ? O_RESEARCH_BEAT : 0);
@@ -1440,12 +1554,19 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         }
         // a quiet's continuation history takes a re-search that failed low or high, Clockwork 641d9f5 Worker::search.
         // Feature: History_Heuristic#Continuation_History.
-        if (reSearch && !noisy && LMR_CONT_UPDATE != 0 && !stopped) {
+        if (
+          reSearch &&
+          !noisy &&
+          LMR_CONT_UPDATE != 0 &&
+          !(isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped)
+        ) {
           if (v <= alpha) rewardCont(pt, cm, fm, f4, f6, -malusAt(newDepth));
           else if (v >= beta) rewardCont(pt, cm, fm, f4, f6, bonusAt(newDepth));
         }
       }
-      if (pvNode && v > alpha && v < beta) {
+      if (
+        isDefined(SHADOW) ? pvNode && v > alpha && v < beta && !shadowStoppedNow() : pvNode && v > alpha && v < beta
+      ) {
         v = -search(-beta, -alpha, newDepth, false);
         if (isDefined(STATS)) statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | O_PV_SEARCH);
       }
@@ -1457,7 +1578,7 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     }
     undoMove(m);
     if (ext >= 2) ssDouble[p + SS] = parentDouble;
-    if (stopped) return 0;
+    if (isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped) return 0;
 
     if (root) {
       for (let i = 0; i < rootCount; i++) {
@@ -1523,6 +1644,9 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       );
     }
     return excl ? alpha : check ? -MATE + p : 0;
+  }
+  if (isDefined(SHADOW)) {
+    if (shadowActive()) return best;
   }
   // a cut far above beta counts as one from a ply deeper, for the bonus and the malus, Clockwork 641d9f5 bonus_depth.
   // Feature: History_Heuristic.
@@ -1614,10 +1738,22 @@ function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
  */
 function qsearch(alpha: i32, beta: i32): i32 {
   const p = ply;
-  pvLen[p] = p;
-  nodeCount++;
-  checkStop();
-  if (stopped) return 0;
+  if (isDefined(SHADOW)) {
+    if (!shadowActive()) pvLen[p] = p;
+  } else pvLen[p] = p;
+  if (isDefined(SHADOW)) {
+    if (shadowActive()) {
+      if (shadowNodeTick()) return 0;
+    } else {
+      nodeCount++;
+      checkStop();
+      if (stopped) return 0;
+    }
+  } else {
+    nodeCount++;
+    checkStop();
+    if (stopped) return 0;
+  }
   const pvNode = beta - alpha > 1;
   if (halfmove >= 100 || isRepetition()) return drawScore();
   const check = hash == knownCheckKey ? knownCheck : inCheck();
@@ -1689,7 +1825,7 @@ function qsearch(alpha: i32, beta: i32): i32 {
     doMove(m);
     const v = -qsearch(-beta, -alpha);
     undoMove(m);
-    if (stopped) return 0;
+    if (isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped) return 0;
     if (v > best) {
       best = v;
       if (v > alpha) {
@@ -1709,7 +1845,7 @@ function qsearch(alpha: i32, beta: i32): i32 {
  * The state a search starts from: the counters at zero, the stack empty, the
  * root's moves listed with no nodes spent.
  */
-function startSearch(): void {
+export function startSearch(): void {
   stopped = false;
   nodeCount = 0;
   completed = 0;

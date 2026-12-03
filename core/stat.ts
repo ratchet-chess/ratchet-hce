@@ -31,17 +31,26 @@ let mask: u64 = 0;
 
 /** a slot's count, and its hits when `hit` */
 @global export function statHit(slot: i32, hit: bool): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
   unchecked((count[slot] += 1));
   if (hit) unchecked((hits[slot] += 1));
 }
 
 /** a slot's count alone: a test reached, which statFire marks when it fires */
 @global @inline export function statReach(slot: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
   unchecked((count[slot] += 1));
 }
 
 /** a slot's hits alone: a test that statReach counted, fired */
 @global @inline export function statFire(slot: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
   unchecked((hits[slot] += 1));
 }
 
@@ -52,6 +61,9 @@ let mask: u64 = 0;
 
 /** a slot's count, and `v` into its sum, least and greatest */
 @global export function statAdd(slot: i32, v: f64): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
   const n = unchecked(count[slot]);
   unchecked((count[slot] = n + 1));
   unchecked((sum[slot] += v));
@@ -66,6 +78,9 @@ let mask: u64 = 0;
 
 /** room for a record of `kind` with `extra` payload words; its word offset, or -1 when the mask skips the kind */
 @global export function statRecord(kind: i32, extra: i32): i32 {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return -1;
+  }
   if (!statLogs(kind)) return -1;
   const words = <usize>(12 + ((extra + 11) / 12) * 12);
   if (len + words > cap) {
@@ -86,6 +101,9 @@ let mask: u64 = 0;
 
 /** sets scratch word `i`, which a hook keeps for a later hook, such as a record's offset by ply */
 @global @inline export function statSet(i: i32, v: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
   unchecked((scratch[i] = v));
 }
 
