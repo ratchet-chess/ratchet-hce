@@ -5,9 +5,9 @@
  * has its length's rule in bench/log.ts's payloadWords, since the log does not store it.
  */
 
-/** the runner's record where the tables are emptied */
+/** the runner's record where the tables are emptied: word 1 game/unit index, word 2 PGN index (-1 outside lines) */
 export const K_CLEARED = 62;
-/** the runner's record at each search's start: word 1 the position's or game's index, word 2 its ply */
+/** the runner's record at each search's start: word 1 index, 2 ply, 3 log words following, 4 nodes (low 31 bits) */
 export const K_SEARCH = 63;
 
 // ---- the history records, in the layout of the history pass's replay (<artifacts>/scripts/hist-pass/) ----
