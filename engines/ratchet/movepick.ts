@@ -81,6 +81,26 @@ export let pickedStage = 0;
   return badEnd[ply];
 }
 
+/** whether `ply`'s picker is currently in STAGE_QUIET; read only by SHADOW */
+@inline export function quietStageActive(ply: i32): bool {
+  return stage[ply] == STAGE_QUIET;
+}
+
+/** start index of remaining unpicked quiets in MOVES/SCORES at `ply`; read only by SHADOW */
+@inline export function quietCur(ply: i32): i32 {
+  return cur[ply];
+}
+
+/** end index (exclusive) of quiets in MOVES/SCORES at `ply`; read only by SHADOW */
+@inline export function quietEnd(ply: i32): i32 {
+  return end[ply];
+}
+
+/** killer move recorded on `ply`'s picker; read only by SHADOW */
+@inline export function killerAt(ply: i32): i32 {
+  return killerOf[ply];
+}
+
 /** the piece type a capture takes */
 @inline export function victimOf(m: i32): i32 {
   return m & FLAG_EP ? PAWN : <i32>board[moveTo(m)] & 7;

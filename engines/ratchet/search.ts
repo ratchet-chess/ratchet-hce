@@ -341,15 +341,15 @@ export const quietsTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>(
 const capturesTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * CAPTURES_MAX));
 
 /** ln(i) * 1024, rounded: late move reductions and the pruning's reduced depth read it */
-const LN = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
+export const LN = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
 
 /**
  * late move pruning's move count by depth, not improving then improving, from the LMP_ values in params.ts. A row has
  * a fixed size and is filled whole, because a tuning build makes LMP_DEPTH a runtime value; LMP_DEPTH stays below
  * LMP_ROW. Depth 0 is never read.
  */
-const LMP_ROW = 64;
-const LMP = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2 * LMP_ROW));
+export const LMP_ROW = 64;
+export const LMP = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2 * LMP_ROW));
 
 /** the root's legal moves and the nodes spent under each, for the time rule */
 const rootMoves = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_MOVES));
@@ -848,7 +848,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     // taken: Stockfish 7da31a1f search, whose margin per ply stops growing at a cap. Feature: Reverse_Futility_Pruning.
     if (isDefined(STATS)) statReach(statBin(S_RFP, depth));
     if (
-      excl == 0 &&
+      (isDefined(SHADOW) ? excl == 0 && !shadowSkipSiteAt(p, SH_RFP) : excl == 0) &&
       depth <= RFP_DEPTH &&
       pruneEval < MATE_IN_MAX &&
       pruneEval - ((RFP_MARGIN + RFP_QUAD * depth) * depth - (improving ? RFP_IMPROVING : 0)) >= beta
@@ -878,7 +878,11 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     // razoring, Stash 13ac9e7 search: to qsearch at depth 2 or less, a null-window qsearch below alpha at depth 3,
     // and a ply less for the node when that qsearch beats beta by a ply's margin. Feature: Razoring.
     if (isDefined(STATS)) statReach(statBin(S_RAZOR, depth));
-    if (excl == 0 && depth <= RAZOR_DEPTH && staticEval + RAZOR_MARGIN * depth <= alpha) {
+    if (
+      (isDefined(SHADOW) ? excl == 0 && !shadowSkipSiteAt(p, SH_RAZOR) : excl == 0) &&
+      depth <= RAZOR_DEPTH &&
+      staticEval + RAZOR_MARGIN * depth <= alpha
+    ) {
       if (isDefined(STATS)) {
         statFire(statBin(S_RAZOR, depth));
         statHit(statBin(S_RAZOR_CUT, depth), depth <= RAZOR_QS_DEPTH);
@@ -1200,7 +1204,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             }
             if (isDefined(SHADOW)) {
               runQuietTailShadow(
-                SH_LMP, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, tMove, quiets, played,
+                SH_LMP, p, excl, at, depth, alpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, raises, best,
+                pruneEval, m, tMove, picked, hist, cm, fm, f4, f6, quiets, played,
               );
             }
           }
@@ -1242,8 +1247,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             }
             if (isDefined(SHADOW)) {
               runQuietTailShadow(
-                SH_FUTILITY, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, tMove, quiets,
-                played,
+                SH_FUTILITY, p, excl, at, depth, alpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, raises,
+                best, pruneEval, m, tMove, picked, hist, cm, fm, f4, f6, quiets, played,
               );
             }
           }
@@ -1267,7 +1272,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             }
             if (isDefined(SHADOW)) {
               runMoveShadow(
-                SH_HIST_PRUNE, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, false, played,
+                SH_HIST_PRUNE, p, excl, at, depth, alpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, raises,
+                best, staticEval, pruneEval, m, false, picked, hist, played,
               );
             }
           }
@@ -1291,8 +1297,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           }
           if (isDefined(SHADOW)) {
             runMoveShadow(
-              noisy ? SH_SEE_NOISY : SH_SEE_QUIET, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval,
-              m, noisy, played,
+              noisy ? SH_SEE_NOISY : SH_SEE_QUIET, p, excl, at, depth, alpha, beta, cutNode, pvNode, check, improving,
+              tNoisy, tPv, raises, best, staticEval, pruneEval, m, noisy, picked, hist, played,
             );
           }
         }
@@ -1317,7 +1323,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           }
           if (isDefined(SHADOW)) {
             runBadNoisyTailShadow(
-              SH_BAD_NOISY_FUT, p, excl, at, depth, alpha, beta, cutNode, pvNode, best, pruneEval, m, tMove, played,
+              SH_BAD_NOISY_FUT, p, excl, at, depth, alpha, beta, cutNode, pvNode, improving, tPv, raises, best,
+              pruneEval, m, tMove, played,
             );
           }
         }

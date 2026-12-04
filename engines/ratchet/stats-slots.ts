@@ -162,6 +162,8 @@ export const SF_BEAT_ALPHA = 2;
 export const SF_BEAT_BETA = 4;
 export const SF_TAIL = 8;
 export const SF_BEAT_BEST = 16;
+/** pruned move or quiet tail was completely absorbed by downstream move-loop pruners (tested == 0) */
+export const SF_ABSORBED = 32;
 
 // ---- scratch words: a base, plus the ply where a word is by ply ----
 
