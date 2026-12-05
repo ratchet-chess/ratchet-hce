@@ -932,7 +932,7 @@ export const PROMO_NOISY = 1;
  */
 export const THREAT_HISTORY = 1;
 export const PAWN_HISTORY = 1;
-export const HIST_PAWN_MAX = 8192;
+export const HIST_PAWN_MAX = 16384;
 export const HIST_DEEP_MARGIN = 203;
 /**
  * 1: capture history is also indexed by whether the opponent attacks the capture's from square and its to square

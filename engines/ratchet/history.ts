@@ -164,3 +164,8 @@ function makeThreats(p: i32): u64 {
   const e = <i32>table[i] + bonus - (base * abs(bonus)) / HIST_MAX;
   table[i] = <i16>max(-HIST_MAX, min(HIST_MAX, e));
 }
+
+/** ridge-damped clamped step on a preloaded history entry `e`, avoiding a second table load */
+@inline export function clampHist(v: i32): i16 {
+  return <i16>max(-HIST_MAX, min(HIST_MAX, v));
+}

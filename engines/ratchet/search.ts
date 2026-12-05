@@ -21,11 +21,13 @@ import {
   butterflyIndex,
   captureHist,
   captureThreatsAt,
+  clampHist,
   contHist,
   gravity,
   gravityFrom,
   killers,
   malusAt,
+  pawnHist,
   pawnHistIndex,
   rewardPawn,
   threatsAt,
@@ -459,39 +461,57 @@ export function setKnownCheck(chk: bool, key: u64): void {
 }
 
 /**
- * moves a quiet's butterfly and 1-, 2-, 4- and 6-ply continuation history by `bonus`
- * (Stash 660df34 update_cont_histories adds the 4-ply, Clockwork 3dd022c History::update_quiet_stats the 6-ply); each
- * continuation entry decays against the average of the first three, a missing one counted as 0 (Stash 93a6d5f
- * update_continuation_histories). Features: History_Heuristic, Threat_History, History_Heuristic#Continuation_History.
+ * Decoupled Tier-2 clamped-logit quiet history (Ratchet's own form): Tier 1 (`bf`, `c1`, `c2`, which search's `hist`
+ * reads for LMR and pruning) keeps gravity and continuation gravityFrom (Ethereal 0e47e9b update_history,
+ * Stash 93a6d5f update_piece_hist_entry), while Tier 2 (`pawn`, `c4`, `c6`, ordering only) learns the clamped-logit
+ * residual on `s6` with decoupled per-table steps and ridge decay. Not taken: independent per-table gravity on Tier 2
+ * and updating Tier 1 via joint logit (which shifts search's tuned LMR and pruning distribution).
+ * Features: History_Heuristic, Threat_History, Pawn_History, History_Heuristic#Continuation_History.
  */
 function rewardQuiet(m: i32, bonus: i32, p: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowActive()) return;
+  }
   const pt = pieceTo(m);
-  gravity(butterfly, butterflyIndex(m, threatsAt(p)), bonus);
-  // pawn history takes what the butterfly table takes, Weiss 20c95ce UpdateQuietHistory. Feature: Pawn_History.
-  if (PAWN_HISTORY != 0) rewardPawn(pt, bonus);
+  const bfIdx = butterflyIndex(m, threatsAt(p));
+  const pwIdx = pawnHistIndex(pt);
+  const cm = ssCont[p + SS - 1];
+  const fm = ssCont[p + SS - 2];
+  const f4 = ssCont[p + SS - 4];
+  const f6 = CONT6 != 0 ? ssCont[p + SS - 6] : -1;
   if (isDefined(STATS)) {
     const at = statRecord(K_REWARD_QUIET, 0);
     if (at >= 0) {
-      statWord(at, 1, butterflyIndex(m, threatsAt(p)));
-      statWord(at, 2, pawnHistIndex(pt));
+      statWord(at, 1, bfIdx);
+      statWord(at, 2, pwIdx);
       statWord(at, 3, pt);
-      statWord(at, 4, ssCont[p + SS - 1]);
-      statWord(at, 5, ssCont[p + SS - 2]);
-      statWord(at, 6, ssCont[p + SS - 4]);
-      statWord(at, 7, CONT6 != 0 ? ssCont[p + SS - 6] : -1);
+      statWord(at, 4, cm);
+      statWord(at, 5, fm);
+      statWord(at, 6, f4);
+      statWord(at, 7, f6);
       statWord(at, 8, bonus);
     }
-    statSet(X_NESTED, 1);
   }
-  rewardCont(
-    pt,
-    ssCont[p + SS - 1],
-    ssCont[p + SS - 2],
-    ssCont[p + SS - 4],
-    CONT6 != 0 ? ssCont[p + SS - 6] : -1,
-    bonus,
-  );
-  if (isDefined(STATS)) statSet(X_NESTED, 0);
+  const eBf = <i32>butterfly[bfIdx];
+  const ePw = PAWN_HISTORY != 0 ? <i32>pawnHist[pwIdx] : 0;
+  const eC1 = cm >= 0 ? <i32>contHist[cm + pt] : 0;
+  const eC2 = fm >= 0 ? <i32>contHist[fm + pt] : 0;
+  const eC4 = f4 >= 0 ? <i32>contHist[f4 + pt] : 0;
+  const eC6 = f6 >= 0 ? <i32>contHist[f6 + pt] : 0;
+  const ab = abs(bonus);
+  const base = (eC1 + eC2 + eC4) / 3;
+  const decay = (base * ab) / 16384;
+  butterfly[bfIdx] = <i16>(eBf + bonus - (eBf * ab) / 16384);
+  if (cm >= 0) contHist[cm + pt] = clampHist(eC1 + bonus - decay);
+  if (fm >= 0) contHist[fm + pt] = clampHist(eC2 + bonus - decay);
+  const s6 = eBf + eC1 + eC2 + ePw + eC4 + eC6;
+  const p6 = max(64, min(960, 512 + (s6 >> 6)));
+  const d6 = bonus > 0 ? (bonus * (1024 - p6)) >> 9 : -((ab * p6) >> 9);
+  const mag = ab >> 3;
+  const mag54 = mag + (mag >> 2);
+  if (PAWN_HISTORY != 0) pawnHist[pwIdx] = clampHist(ePw + (d6 << 1) - ((ePw * (mag >> 1)) >> 14));
+  if (f4 >= 0) contHist[f4 + pt] = clampHist(eC4 + (d6 >> 1) - ((eC4 * mag54) >> 14));
+  if (f6 >= 0) contHist[f6 + pt] = clampHist(eC6 + ((d6 * 3) >> 3) - ((eC6 * mag54) >> 14));
 }
 
 /** the continuation part of rewardQuiet, for a piece and square after the moves 1, 2, 4 and 6 plies back */
@@ -510,15 +530,22 @@ function rewardCont(pt: i32, cm: i32, fm: i32, f4: i32, f6: i32, bonus: i32): vo
       statWord(at, 6, bonus);
     }
   }
-  let base = 0;
-  if (cm >= 0) base += <i32>contHist[cm + pt];
-  if (fm >= 0) base += <i32>contHist[fm + pt];
-  if (f4 >= 0) base += <i32>contHist[f4 + pt];
-  base /= 3;
-  if (cm >= 0) gravityFrom(contHist, cm + pt, base, bonus);
-  if (fm >= 0) gravityFrom(contHist, fm + pt, base, bonus);
-  if (f4 >= 0) gravityFrom(contHist, f4 + pt, base, bonus);
-  if (f6 >= 0) gravityFrom(contHist, f6 + pt, base, bonus);
+  const eC1 = cm >= 0 ? <i32>contHist[cm + pt] : 0;
+  const eC2 = fm >= 0 ? <i32>contHist[fm + pt] : 0;
+  const eC4 = f4 >= 0 ? <i32>contHist[f4 + pt] : 0;
+  const eC6 = f6 >= 0 ? <i32>contHist[f6 + pt] : 0;
+  const ab = abs(bonus);
+  const base = (eC1 + eC2 + eC4) / 3;
+  const decay = (base * ab) / 16384;
+  if (cm >= 0) contHist[cm + pt] = clampHist(eC1 + bonus - decay);
+  if (fm >= 0) contHist[fm + pt] = clampHist(eC2 + bonus - decay);
+  const scAll = eC1 + eC2 + eC4 + eC6;
+  const pAll = max(64, min(960, 512 + (scAll >> 6)));
+  const d46 = bonus > 0 ? (bonus * (1024 - pAll)) >> 9 : -((ab * pAll) >> 9);
+  const mag = ab >> 3;
+  const mag54 = mag + (mag >> 2);
+  if (f4 >= 0) contHist[f4 + pt] = clampHist(eC4 + (d46 >> 1) - ((eC4 * mag54) >> 14));
+  if (f6 >= 0) contHist[f6 + pt] = clampHist(eC6 + ((d46 * 3) >> 3) - ((eC6 * mag54) >> 14));
 }
 
 /**
