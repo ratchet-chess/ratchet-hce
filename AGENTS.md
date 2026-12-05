@@ -26,7 +26,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 | **feature** | a technique, named by its Chess Programming Wiki page, or by a page and section as `Page#Section` where one page covers several | mechanism |
 | **implementation** | one engine's version of a feature: what it scores or decides, and under which conditions | shape |
 | **`SPEED`** | a candidate's search speed over a base's, which scales its node budget in a match | speed ratio |
-| **speed read** | `tools/speed-read.ts`: a candidate's `SPEED` over its base on one host, which the read holds alone | `SPEED` read |
+| **speed read** | `tools/speed-read.ts`: each candidate's `SPEED` over one base, each runtime read on one host that the read holds alone | `SPEED` read |
 | **conversion suite** | `tools/mate-suite.ts`: KQK and KRK starts to mate | mate test |
 | **player** | one name that a tree's `PLAYER` lists, as a match plays it: by ref, `[<ref>:][<name>][@<level>]`, or by tree, `tree:<tree>[:<name>][@<level>]` | external player |
 | **tree** | one built commit in the code export, which the runners mount | snapshot |
@@ -97,7 +97,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Start a match tool from this repo's worktree.** The platform then builds a player by ref, such as `HEAD:ratchet-hce` or `worktree:ratchet-hce`.
 - **`BENCH` in the gitignored `tools/local.env` names the testing platform's checkout.** The admission chain is `SPEED_DEPTH=16 bun <BENCH>/tools/admit.ts <parent-ref> [candidate-ref]`.
 - **`SPEED_DEPTH` is the depth at which a search has about the nodes of a game's move.** 16 is the long rung's, 24+0.24. Read it again when the rung or the search's depth changes.
-- **A speed read is `bun <BENCH>/tools/speed-read.ts <parent-ref>:ratchet-hce <candidate-ref>:ratchet-hce`.** It reads Bun and Node.
+- **A speed read is `bun <BENCH>/tools/speed-read.ts <parent-ref>:ratchet-hce <candidate-ref>:ratchet-hce`.** It reads Bun on worker3 and Node on worker2 at once. More candidate refs may follow the first.
 - **A rung's hash keeps the table pressure of the UCI default at the browser target,** 128 MB at the target's nodes a move. So 6+0.06 plays HASH 16, 24+0.24 HASH 32, and 60+0.6 and the rating runs HASH 128. A new rung scales by its nodes a move.
 - **`bench` and a fresh `go(depth)` keep a 16 MB table,** so the node signature and the speed reads stay comparable.
 - **A match tool writes its rows to this worktree's `results/`,** and keeps its run state in `tmp/`. Each row names its protocol, so a protocol change shows which rows are old. Docs hold decisions and invariants.
