@@ -264,7 +264,7 @@ import {
   UPCOMING_REP,
 } from "./params";
 import { seeGe } from "./see";
-import { doMove, doNull, majorKey, minorKey, nonPawnKey, pawnKey, psq, undoMove, undoNull } from "./state";
+import { doMove, doNull, majorKey, minorKey, nonPawnKey, pawnKey, undoMove, undoNull } from "./state";
 import { mayContinue, mustStop } from "./time";
 import {
   BOUND_EXACT,
@@ -733,7 +733,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   if (!root) {
     // Ratchet's guard: a fifty-move draw is returned before a mate on the hundredth ply is found
     if (halfmove >= 100 || isRepetition()) return drawScore();
-    if (p >= PLY_GUARD) return inCheck() ? 0 : evalCached(psq);
+    if (p >= PLY_GUARD) return inCheck() ? 0 : evalCached();
     // mate distance pruning, Stockfish 11 search's Step 3; Fruit 2.1 full_search bounds by a mate test instead.
     // Feature: Mate_Distance_Pruning.
     alpha = max(alpha, -MATE + p);
@@ -803,7 +803,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   let improving = false;
   const corrCont = contSlot(ssCont[p + SS - 1], ssCont[p + SS - 2]);
   if (!check) {
-    raw = hit && ttEval != EVAL_NONE ? ttEval : evalCached(psq);
+    raw = hit && ttEval != EVAL_NONE ? ttEval : evalCached();
     staticEval = raw + correction(side, corrCont);
     // fifty-move damping outside evalCached and ttEval, Weiss a7d7783 CorrectEval (Stockfish 3af083a7).
     // Feature: Fifty-move_Eval_Scaling.
@@ -1793,7 +1793,7 @@ function qsearch(alpha: i32, beta: i32): i32 {
   const pvNode = beta - alpha > 1;
   if (halfmove >= 100 || isRepetition()) return drawScore();
   const check = hash == knownCheckKey ? knownCheck : inCheck();
-  if (p >= PLY_GUARD) return check ? 0 : evalCached(psq);
+  if (p >= PLY_GUARD) return check ? 0 : evalCached();
 
   const key = hash;
   const hit = ttProbe(key);
@@ -1812,7 +1812,7 @@ function qsearch(alpha: i32, beta: i32): i32 {
   let best = -MATE + p;
   let raw = EVAL_NONE;
   if (!check) {
-    raw = hit && ttEval != EVAL_NONE ? ttEval : evalCached(psq);
+    raw = hit && ttEval != EVAL_NONE ? ttEval : evalCached();
     best = raw + correction(side, contSlot(ssCont[p + SS - 1], ssCont[p + SS - 2]));
     if (halfmove > 12) best = (best * (256 - halfmove)) / 256;
     best = ttAdjustedEval(best, hit, tBound, tScore);

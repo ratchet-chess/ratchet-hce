@@ -7,8 +7,8 @@
  * side to move, in the engine's unit.
  *
  * The search reads the packed (middlegame, endgame) sum that state.ts keeps
- * incrementally (psq.ts). evaluateScratch() recomputes it from params.ts, so a
- * tuning build that sets a table at run time is scored with its new values.
+ * lazily per king perspective (psq.ts, psq-tables.ts). evaluateScratch() recomputes it from
+ * params.ts and psq-tables.ts, so a tuning build that sets a table at run time is scored with its new values.
  * Features: Tapered_Eval, Draw_Evaluation, Initiative, Tempo, Wrong_Color_Bishop_and_Rook_Pawn, Mop-up_Evaluation.
  */
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
@@ -39,6 +39,7 @@ import { DARK, FILE_H, distance, relRank } from "./geometry";
 import { FORWARD, initPawns, kingPawn, passedOf } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms } from "./pieces";
 import { initPsq, recordPsqParts, scratchPsq } from "./psq";
+import { resolvePsq } from "./state";
 import { S, egOf, mgOf } from "./score";
 import {
   B_BASE,
@@ -325,16 +326,18 @@ function complexity(eg: i32, pawns: u64): i32 {
 }
 
 /**
- * The eval for the side to move from `psq`, the board's packed material and PSQT
- * sum. Without pawns, rooks or queens, at most one minor each, or two knights
+ * The eval for the side to move. When `cached` is true, it resolves the board's
+ * packed material and king-bucketed PSQT sum lazily from state.ts and lets the
+ * king-pawn terms use their table; otherwise it recomputes from params.ts and
+ * psq-tables.ts. Without pawns, rooks or queens, at most one minor each, or two knights
  * against at most one minor, is a draw (CPW "Draw Evaluation"). Against a bare king, the stronger side is paid for
  * driving it to the edge and bringing its own king close (KXK mop-up, CPW "Mop-up
  * Evaluation"). With a bishop and a knight it is also paid for a corner of the bishop's color, where the mate is
  * (`cornerDistance`); Stockfish 11 Endgame<KBNK>'s 64-entry table is the form not taken. It is paid nothing when its
- * bishops and rook pawns cannot win (`wrongBishop`). `cached` lets the king-pawn terms use their table.
+ * bishops and rook pawns cannot win (`wrongBishop`).
  * Features: Draw_Evaluation, Mop-up_Evaluation, KBNK_Endgame, Wrong_Color_Bishop_and_Rook_Pawn, Tapered_Eval, Tempo.
  */
-export function evalWith(psq: i32, cached: bool): i32 {
+export function evalWith(cached: bool): i32 {
   const pawns = bb[PAWN] | bb[8 | PAWN];
   const rooks = bb[ROOK] | bb[8 | ROOK];
   const queens = bb[QUEEN] | bb[8 | QUEEN];
@@ -354,6 +357,7 @@ export function evalWith(psq: i32, cached: bool): i32 {
   if (phase > PHASE_MAX) phase = PHASE_MAX;
   const wKing = <i32>ctz(bb[KING]);
   const bKing = <i32>ctz(bb[8 | KING]);
+  const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = kingPawn(cached, wKing, bKing);
   const s =
     psq + kp + pieceTerms(wKing, bKing, pawns, phase) + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
@@ -365,7 +369,7 @@ export function evalWith(psq: i32, cached: bool): i32 {
     statSet(X_EVAL + E_PHASE, phase);
     statSet(X_EVAL + E_BRANCH, B_FULL_PHASE);
     statSet(X_EVAL + E_MOP, 0);
-    recordPsqParts();
+    recordPsqParts(wKing, bKing);
     statSet(X_EVAL + E_TEMPO_MG, side == 0 ? TEMPO_MG : -TEMPO_MG);
     statSet(X_EVAL + E_TEMPO_EG, side == 0 ? TEMPO_EG : -TEMPO_EG);
     statSet(X_EVAL + E_COMPLEXITY_EG, 0);
@@ -425,16 +429,16 @@ export function clearEvalCache(): void {
  * The eval for the search, from the cache where it can, Ethereal 12.75
  * getCachedEvaluation and storeCachedEvaluation. Feature: Evaluation_Hash_Table.
  */
-export function evalCached(psq: i32): i32 {
+export function evalCached(): i32 {
   const i = <i32>(hash & <u64>(EVAL_CACHE_SIZE - 1));
   const entry = evalCache[i];
   if ((entry ^ hash) >> 16 == 0 && entry != 0) return <i32><i16>entry;
-  const v = evalWith(psq, true);
+  const v = evalWith(true);
   evalCache[i] = (hash & ~<u64>0xffff) | <u64><u16>v;
   return v;
 }
 
 /** the eval recomputed from params.ts, for the host, the tuner and the gates */
 export function evaluateScratch(): i32 {
-  return evalWith(scratchPsq(), false);
+  return evalWith(false);
 }

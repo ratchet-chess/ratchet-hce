@@ -1,7 +1,11 @@
 /**
- * The search's make and unmake: the core's, with the packed material and PSQT sum
- * and the correction keys kept beside them. A move's change to each is read from
- * the board before the core makes it; unmake restores what was saved at the ply.
+ * The search's make and unmake: the core's, with lazy per-king-perspective packed PSQT
+ * sums (Lynx 251e2b12 Position.cs IsIncrementalEval) over direct-indexed king-state
+ * tables and the correction keys kept beside them. A king bucket change invalidates
+ * only that side's perspective, refreshed lazily on eval cache miss; unmake restores
+ * what was saved at the ply. Rejected: deferred move-log replay (slower for scalar
+ * sums) and on-demand bitboard scans on every eval (Caissa 1.2 Evaluate.cpp).
+ * Feature: Piece-Square_Tables.
  */
 import {
   BISHOP,
@@ -17,13 +21,31 @@ import {
   movePromo,
   moveTo,
 } from "../../core/constants";
-import { board, make, makeNull, ply, unmake, unmakeNull } from "../../core/position";
+import { bb, board, make, makeNull, ply, unmake, unmakeNull } from "../../core/position";
 import { Z_PIECE } from "../../core/zobrist";
-import { PSQ, scratchPsq } from "./psq";
+import {
+  KB_B,
+  KB_W,
+  KING_B,
+  KING_W,
+  MAT_SIGNED,
+  STATE_B,
+  STATE_W,
+  refreshPsqB,
+  refreshPsqW,
+  scratchMat,
+} from "./psq";
 
-/** the board's packed material and PSQT sum, White's view */
-export let psq: i32 = 0;
-const psqStack = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 1)));
+/** signed packed material + king PSQT, White's view */
+let mat: i32 = 0;
+/** White's and pre-negated Black's king-perspective sums; wBase/bBase < 0 marks dirty */
+let psqW: i32 = 0;
+let psqB: i32 = 0;
+let wBase: i32 = -1;
+let bBase: i32 = -1;
+
+const PSQ_WORDS = 5;
+const psqStack = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * PSQ_WORDS * (MAX_PLY + 1)));
 
 /**
  * The pawns of both colors, hashed with the core's piece keys (Stockfish 15
@@ -55,9 +77,26 @@ const keyStack = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * (KEYS 
 const MINOR_TYPES = (1 << KNIGHT) | (1 << BISHOP) | (1 << KING);
 const MAJOR_TYPES = (1 << ROOK) | (1 << QUEEN) | (1 << KING);
 
-/** sets the sum and the keys from the board, at a search's root */
+/** returns the packed material + king-bucketed PSQT sum, refreshing any dirty king perspective */
+export function resolvePsq(wKing: i32, bKing: i32): i32 {
+  if (wBase < 0) {
+    wBase = STATE_W[wKing];
+    psqW = refreshPsqW(wBase);
+  }
+  if (bBase < 0) {
+    bBase = STATE_B[bKing];
+    psqB = refreshPsqB(bBase);
+  }
+  return mat + psqW + psqB;
+}
+
+/** sets the accumulators and the keys from the board, at a search's root */
 export function refresh(): void {
-  psq = scratchPsq();
+  mat = scratchMat();
+  wBase = STATE_W[<i32>ctz(bb[KING])];
+  psqW = refreshPsqW(wBase);
+  bBase = STATE_B[<i32>ctz(bb[8 | KING])];
+  psqB = refreshPsqB(bBase);
   pawnKey = scratchPawnKey();
   nonPawnKey[0] = scratchNonPawnKey(0);
   nonPawnKey[1] = scratchNonPawnKey(1);
@@ -68,6 +107,15 @@ export function refresh(): void {
 /** sets the pawn key to one saved from this position, for the eval bench */
 export function setPawnKey(key: u64): void {
   pawnKey = key;
+}
+
+/** loads a precomputed packed PSQ sum with clean perspectives, for the eval bench */
+export function setBenchPsq(packed: i32): void {
+  mat = packed;
+  psqW = 0;
+  psqB = 0;
+  wBase = 0;
+  bBase = 0;
 }
 
 /** the minor key, from the board */
@@ -111,10 +159,6 @@ export function scratchNonPawnKey(color: i32): u64 {
   return k;
 }
 
-@inline function at(p: i32, s: i32): i32 {
-  return PSQ[(p << 6) + s];
-}
-
 /** applies Zobrist delta `z` for piece `p` to each key that holds it */
 @inline function xorKey(p: i32, z: u64): void {
   const t = p & 7;
@@ -129,30 +173,44 @@ export function scratchNonPawnKey(color: i32): u64 {
   xorKey(p, Z_PIECE[(p << 6) + s]);
 }
 
-@inline function saveKeys(): void {
-  const i = ply * KEYS;
-  keyStack[i] = pawnKey;
-  keyStack[i + 1] = nonPawnKey[0];
-  keyStack[i + 2] = nonPawnKey[1];
-  keyStack[i + 3] = minorKey;
-  keyStack[i + 4] = majorKey;
+@inline function saveState(): void {
+  const pi = ply * PSQ_WORDS;
+  psqStack[pi] = mat;
+  psqStack[pi + 1] = psqW;
+  psqStack[pi + 2] = psqB;
+  psqStack[pi + 3] = wBase;
+  psqStack[pi + 4] = bBase;
+  const ki = ply * KEYS;
+  keyStack[ki] = pawnKey;
+  keyStack[ki + 1] = nonPawnKey[0];
+  keyStack[ki + 2] = nonPawnKey[1];
+  keyStack[ki + 3] = minorKey;
+  keyStack[ki + 4] = majorKey;
 }
 
-@inline function restoreKeys(): void {
-  const i = ply * KEYS;
-  pawnKey = keyStack[i];
-  nonPawnKey[0] = keyStack[i + 1];
-  nonPawnKey[1] = keyStack[i + 2];
-  minorKey = keyStack[i + 3];
-  majorKey = keyStack[i + 4];
+@inline function restoreState(): void {
+  const pi = ply * PSQ_WORDS;
+  mat = psqStack[pi];
+  psqW = psqStack[pi + 1];
+  psqB = psqStack[pi + 2];
+  wBase = psqStack[pi + 3];
+  bBase = psqStack[pi + 4];
+  const ki = ply * KEYS;
+  pawnKey = keyStack[ki];
+  nonPawnKey[0] = keyStack[ki + 1];
+  nonPawnKey[1] = keyStack[ki + 2];
+  minorKey = keyStack[ki + 3];
+  majorKey = keyStack[ki + 4];
 }
 
 export function doMove(m: i32): void {
-  psqStack[ply] = psq;
-  saveKeys();
+  saveState();
   const from = moveFrom(m);
   const to = moveTo(m);
   const piece = <i32>board[from];
+  const kbW = KB_W;
+  const kbB = KB_B;
+
   if (m & FLAG_CASTLE) {
     // the core's castling (core/position.ts make): the rook from the corner to the square the king crossed
     const rf = to > from ? from + 3 : from - 4;
@@ -160,50 +218,92 @@ export function doMove(m: i32): void {
     const rook = <i32>board[rf];
     const pBase = piece << 6;
     const rBase = rook << 6;
-    psq +=
-      PSQ[pBase + to] -
-      PSQ[pBase + from] +
-      PSQ[rBase + rt] -
-      PSQ[rBase + rf];
+    if ((piece & 8) == 0) {
+      mat += KING_W[to] - KING_W[from];
+      wBase = -1;
+      if (bBase >= 0) psqB += kbB[bBase + rBase + rt] - kbB[bBase + rBase + rf];
+    } else {
+      mat += KING_B[to] - KING_B[from];
+      bBase = -1;
+      if (wBase >= 0) psqW += kbW[wBase + rBase + rt] - kbW[wBase + rBase + rf];
+    }
     xorKey(piece, Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to]);
     xorKey(rook, Z_PIECE[rBase + rf] ^ Z_PIECE[rBase + rt]);
     make(m);
     return;
   }
+
   const captured = <i32>board[to];
+  if ((piece & 7) == KING) {
+    const pBase = piece << 6;
+    if ((piece & 8) == 0) {
+      mat += KING_W[to] - KING_W[from];
+      if (STATE_W[to] != wBase) wBase = -1;
+      else if (captured) psqW -= kbW[wBase + (captured << 6) + to];
+      if (captured && bBase >= 0) psqB -= kbB[bBase + (captured << 6) + to];
+    } else {
+      mat += KING_B[to] - KING_B[from];
+      if (STATE_B[to] != bBase) bBase = -1;
+      else if (captured) psqB -= kbB[bBase + (captured << 6) + to];
+      if (captured && wBase >= 0) psqW -= kbW[wBase + (captured << 6) + to];
+    }
+    if (captured) {
+      mat -= MAT_SIGNED[captured];
+      toggleKey(captured, to);
+    }
+    xorKey(piece, Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to]);
+    make(m);
+    return;
+  }
+
   const promo = movePromo(m);
-  let d: i32;
   if (promo) {
     const arrives = (piece & 8) | promo;
-    d = at(arrives, to) - at(piece, from);
+    const pFrom = (piece << 6) + from;
+    const pTo = (arrives << 6) + to;
+    mat += MAT_SIGNED[arrives] - MAT_SIGNED[piece];
+    if (wBase >= 0) psqW += kbW[wBase + pTo] - kbW[wBase + pFrom];
+    if (bBase >= 0) psqB += kbB[bBase + pTo] - kbB[bBase + pFrom];
     toggleKey(piece, from);
     toggleKey(arrives, to);
   } else {
     const pBase = piece << 6;
-    d = PSQ[pBase + to] - PSQ[pBase + from];
-    xorKey(piece, Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to]);
+    const pFrom = pBase + from;
+    const pTo = pBase + to;
+    if ((wBase | bBase) >= 0) {
+      psqW += kbW[wBase + pTo] - kbW[wBase + pFrom];
+      psqB += kbB[bBase + pTo] - kbB[bBase + pFrom];
+    } else {
+      if (wBase >= 0) psqW += kbW[wBase + pTo] - kbW[wBase + pFrom];
+      if (bBase >= 0) psqB += kbB[bBase + pTo] - kbB[bBase + pFrom];
+    }
+    xorKey(piece, Z_PIECE[pFrom] ^ Z_PIECE[pTo]);
   }
   if (captured) {
-    d -= at(captured, to);
+    const cAt = (captured << 6) + to;
+    mat -= MAT_SIGNED[captured];
+    if (wBase >= 0) psqW -= kbW[wBase + cAt];
+    if (bBase >= 0) psqB -= kbB[bBase + cAt];
     toggleKey(captured, to);
   }
   if (m & FLAG_EP) {
     const cs = to ^ 8;
     const victim = <i32>board[cs];
-    d -= at(victim, cs);
+    const vAt = (victim << 6) + cs;
+    mat -= MAT_SIGNED[victim];
+    if (wBase >= 0) psqW -= kbW[wBase + vAt];
+    if (bBase >= 0) psqB -= kbB[bBase + vAt];
     toggleKey(victim, cs);
   }
-  psq += d;
   make(m);
 }
 
 export function undoMove(m: i32): void {
   unmake(m);
-  psq = psqStack[ply];
-  restoreKeys();
+  restoreState();
 }
 
-/** a null move changes no piece, so the sum and the keys stand */
+/** a null move changes no piece, so the accumulators and the keys stand */
 export function doNull(): void {
   makeNull();
 }

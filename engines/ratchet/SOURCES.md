@@ -19,6 +19,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Berserk | f05f9dc | https://github.com/jhonnold/berserk | f05f9dc5261eb4ac0e667795507096c62617589e | - |
 | Berserk | fe1363a | https://github.com/jhonnold/berserk | fe1363af6b5b3c2e27b6eb3916a409db49eaccb5 | - |
 | Blitz | 6.9 | Blitz69.zip, Hyatt's OCR of the printed listing, on the Chess Programming Wiki: https://www.chessprogramming.org/File:Blitz69.zip | sha256:98e7cdde7d3fcdd943c6d825235adbe21ac657c33853e289803088690a19b078 | - |
+| Caissa | 1.2 | https://github.com/Witek902/Caissa | 0af71b1dd76ce136c2c524ffd87f5fc2cb6d27e0 | 1.2 |
 | Chess | 0.5 | Chess05.pas, Scott A. Moore's transcription of the BYTE 1978 listing, Wayback copy of moorecad.com: https://web.archive.org/web/20250111025101id_/https://www.moorecad.com/standardpascal/Chess05.pas | sha256:a3bdf18ec3b262a2478b5604bd7f8a02896a7dd7a4a5fa2e907719fdc7a93fa6 | - |
 | Chess | 4.6 | Chess 4.6 source listing, Computer History Museum: http://archive.computerhistory.org/projects/chess/related_materials/software/3-3.Chess_4.6_Sourcecode.102645430/chess_4-6.sourcecode.102645430.pdf | sha256:918dca91419fa0d9702544414af239d7d0bf87da0e0bd1070997decdbf4d641d | - |
 | Clockwork | 04f2f0e | https://github.com/official-clockwork/Clockwork | 04f2f0ec556d8bee2929b194ab1d6f35e34a98c2 | - |
@@ -66,6 +67,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Laser | 1.7 | https://github.com/jeffreyan11/laser-chess-engine | 96bfbdba8d064442626e1bb23e02473a46559a2e | v1.7 |
 | Lynx | 1d3047b5 | https://github.com/lynx-chess/Lynx | 1d3047b533e66196d9ee1e620eec52994b77e591 | - |
 | Lynx | 21a3016e | https://github.com/lynx-chess/Lynx | 21a3016e8fce819385c1f3b733bae40f742af53e | - |
+| Lynx | 251e2b12 | https://github.com/lynx-chess/Lynx | 251e2b1232638191c06f8c465091fc77ead8ca44 | - |
 | Lynx | 8940a21e | https://github.com/lynx-chess/Lynx | 8940a21eb4cb11c2c97da09853477bc47316fcb9 | - |
 | Lynx | ae1c2768 | https://github.com/lynx-chess/Lynx | ae1c2768e098c2d73fa7cf7a640edd500b6c9605 | - |
 | Lynx | f87f5d5f | https://github.com/lynx-chess/Lynx | f87f5d5f68797b6d682f6bd78e30c9e7845259a2 | - |

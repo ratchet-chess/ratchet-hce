@@ -885,6 +885,16 @@ Used in: `params.ts` (file); `pawns.ts` header.
 - 2025-04-24, Stash 37 king_pawn_probe: backward, connected, passed, doubled and isolated pawns, and each passer's
   distance to both kings, kept in one entry keyed by the pawns and both kings.
 
+## Piece-Square_Tables
+<!-- used-in -->
+Used in: `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
+<!-- /used-in -->
+- 1978, Sargon 1978 POINTS: piece-square bonuses by piece type and square, including center control and king placement.
+- 2022-10-24, Caissa 1.2 PSQT.cpp, Evaluate.cpp: 32 horizontally mirrored king buckets times 10 own and enemy non-king
+  piece classes, evaluated on demand over bitboards with separate material.
+- 2026-11-28, Lynx 251e2b12 PSQT.cs, Position.cs: 23 unmirrored king buckets times 12 own and enemy piece classes,
+  precomputed over bucket pairs with lazy invalidation on king moves.
+
 ## ProbCut
 <!-- used-in -->
 Used in: `params.ts` PROBCUT_DEPTH; `search.ts` search.

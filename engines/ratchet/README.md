@@ -11,8 +11,9 @@ invariants that span files.
   by its middlegame pawn. After each eval retune the margins are retuned by SPSA, not reconverted by
   formula. Every tune holds K at the Texel map's `k`, so a retune does not move the eval's scale. A refit
   of K is followed by a retest of the margins.
-- **Packed eval.** Material and PSQT are one i32 per piece and square, the endgame half in the high
-  16 bits (`score.ts` `S`). Each half of any sum must stay within i16. King safety's square can leave i16, so
+- **Packed eval.** Material and king-bucketed PSQT sums are one packed i32 per term, the endgame half in the high
+  16 bits (`score.ts` `S`). Signed material plus flat king values stay separate from each king perspective's non-king
+  PSQT accumulator (`psq-tables.ts`, `psq.ts`), keeping each half well within i16. King safety's square can leave i16, so
   its halves stay unpacked (`pieces.ts`), and `eval.ts` bounds the eval. King safety's packed sum has the
   largest endgame half. Its `SAFETY_*_EG` values are a quarter of their seeds' scale, with a divisor to match
   (`pieces.ts` `KS_DIV_EG`), which keeps that half within i16. The bound is measured, not proved:
@@ -20,8 +21,9 @@ invariants that span files.
 - **Eval cache.** `evalCached` keys the eval by the position's hash alone, so the eval reads nothing the hash
   does not cover. A build that changes an eval constant at run time clears the cache or scores through
   `evaluateScratch`.
-- **Incremental state.** `state.ts` keeps the packed sum beside the core's make and unmake. The
-  search reads it; `evaluate` and the tuner recompute it from `params.ts`. `test/eval-mirror.ts`
+- **Incremental state.** `state.ts` keeps signed material plus king PSQT and each king perspective's packed non-king
+  sum beside the core's make and unmake, lazily invalidating a perspective when its king moves and refreshing it on
+  an eval cache miss. `evaluate` and the tuner recompute from `params.ts` and `psq-tables.ts`. `test/eval-mirror.ts`
   checks that the two agree at every node and that the eval is color-symmetric.
 - **TT entry.** Eight bytes, three to a 32-byte bucket, behind one word that holds their three
   21-bit key fragments. An entry holds the move, the score, the raw eval, the depth, and a flags byte

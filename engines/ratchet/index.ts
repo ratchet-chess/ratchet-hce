@@ -11,7 +11,7 @@
 export { initCore, clear, put, setState, playMove, legalMoves, rootMove, perft, checkedWalk } from "../../core/index";
 export { nodesSearched } from "./search";
 export { setNodeLimit, timeTrace } from "./time";
-import { MAX_MOVES } from "../../core/constants";
+import { KING, MAX_MOVES } from "../../core/constants";
 import { initCore, legalMoves } from "../../core/index";
 import { generateMoves } from "../../core/movegen";
 import { bb, castling, setState, side } from "../../core/position";
@@ -38,12 +38,13 @@ import {
   minorKey,
   nonPawnKey,
   pawnKey,
-  psq,
   refresh,
+  resolvePsq,
   scratchMajorKey,
   scratchMinorKey,
   scratchNonPawnKey,
   scratchPawnKey,
+  setBenchPsq,
   setPawnKey,
   undoMove,
 } from "./state";
@@ -179,10 +180,12 @@ export function unitsPerCp(): i32 {
 
 const walkMoves = new StaticArray<i32>(64 * MAX_MOVES);
 
-/** 1 if the incremental sum, a key or the cached king-pawn eval differs from the board's, else 0 */
+/** 1 if the incremental sum, a key or the cached eval differs from the board's, else 0 */
 function stateDiffers(): i32 {
-  if (psq != scratchPsq() || pawnKey != scratchPawnKey()) return 1;
-  if (evalWith(psq, true) != evaluateScratch()) return 1;
+  const wKing = <i32>ctz(bb[KING]);
+  const bKing = <i32>ctz(bb[8 | KING]);
+  if (resolvePsq(wKing, bKing) != scratchPsq() || pawnKey != scratchPawnKey()) return 1;
+  if (evalWith(true) != evaluateScratch()) return 1;
   if (nonPawnKey[0] != scratchNonPawnKey(0) || nonPawnKey[1] != scratchNonPawnKey(1)) return 1;
   return minorKey != scratchMinorKey() || majorKey != scratchMajorKey() ? 1 : 0;
 }
@@ -229,7 +232,8 @@ export function evalBenchAdd(): void {
   refresh();
   const at = benchCount++ * BENCH_WORDS;
   for (let i = 0; i < 16; i++) benchSet[at + i] = bb[i];
-  benchSet[at + 16] = <u64>side | (<u64>castling << 1) | (<u64><u32>psq << 32);
+  const packed = resolvePsq(<i32>ctz(bb[KING]), <i32>ctz(bb[8 | KING]));
+  benchSet[at + 16] = <u64>side | (<u64>castling << 1) | (<u64><u32>packed << 32);
   benchSet[at + 17] = pawnKey;
 }
 
@@ -250,7 +254,8 @@ export function evalBenchRun(reps: i32, withEval: bool): i32 {
       setState(<i32>state & 1, <i32>(state >> 1) & 15, -1, 0, 1);
       setPawnKey(set[at + 17]);
       const packed = <i32>(state >> 32);
-      sum = sum * 31 + (withEval ? evalWith(packed, true) : packed);
+      setBenchPsq(packed);
+      sum = sum * 31 + (withEval ? evalWith(true) : packed);
     }
   }
   return sum;
