@@ -38,7 +38,7 @@ import {
 import { DARK, FILE_H, distance, relRank } from "./geometry";
 import { FORWARD, initPawns, kingPawn, passedOf } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms } from "./pieces";
-import { initPsq, scratchPsq } from "./psq";
+import { initPsq, recordPsqParts, scratchPsq } from "./psq";
 import { S, egOf, mgOf } from "./score";
 import {
   B_BASE,
@@ -56,11 +56,14 @@ import {
   B_ROOK_PAWN_DRAW,
   B_WRONG_BISHOP,
   E_BRANCH,
+  E_COMPLEXITY_EG,
   E_EG,
   E_MG,
   E_MOP,
   E_PHASE,
   E_SCALE,
+  E_TEMPO_EG,
+  E_TEMPO_MG,
   X_EVAL,
 } from "./stats-slots";
 
@@ -362,6 +365,10 @@ export function evalWith(psq: i32, cached: bool): i32 {
     statSet(X_EVAL + E_PHASE, phase);
     statSet(X_EVAL + E_BRANCH, B_FULL_PHASE);
     statSet(X_EVAL + E_MOP, 0);
+    recordPsqParts();
+    statSet(X_EVAL + E_TEMPO_MG, side == 0 ? TEMPO_MG : -TEMPO_MG);
+    statSet(X_EVAL + E_TEMPO_EG, side == 0 ? TEMPO_EG : -TEMPO_EG);
+    statSet(X_EVAL + E_COMPLEXITY_EG, 0);
   }
   // at the full phase the endgame half weighs nothing
   if (phase < PHASE_MAX) {
@@ -373,6 +380,7 @@ export function evalWith(psq: i32, cached: bool): i32 {
     if (isDefined(STATS)) {
       statSet(X_EVAL + E_EG, eg);
       statSet(X_EVAL + E_SCALE, scale);
+      statSet(X_EVAL + E_COMPLEXITY_EG, eg - (egOf(s) + kingSafetyEg));
     }
     eg = (eg * scale) / 256;
     if (whole) v = (v * scale) / 256;

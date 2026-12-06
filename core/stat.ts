@@ -22,6 +22,8 @@ const most = new StaticArray<f64>(SLOTS);
 
 const SCRATCH = 4096;
 const scratch = new StaticArray<i32>(SCRATCH);
+const KP_STATS_SIZE = 8192;
+const kpParts = new StaticArray<i32>(KP_STATS_SIZE * 12);
 
 let buf: usize = 0;
 let cap: usize = 0;
@@ -113,6 +115,24 @@ let mask: u64 = 0;
 /** scratch word `i` */
 @global @inline export function statGet(i: i32): i32 {
   return unchecked(scratch[i]);
+}
+
+/** copies 12 king-pawn subsystem words from scratch[base..] into kpParts[idx] */
+@global export function statKpStore(idx: i32, base: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
+  const dst = idx * 12;
+  for (let i = 0; i < 12; i++) unchecked((kpParts[dst + i] = scratch[base + i]));
+}
+
+/** restores 12 king-pawn subsystem words from kpParts[idx] into scratch[base..] */
+@global export function statKpLoad(idx: i32, base: i32): void {
+  if (isDefined(SHADOW)) {
+    if (shadowMuted()) return;
+  }
+  const src = idx * 12;
+  for (let i = 0; i < 12; i++) unchecked((scratch[base + i] = kpParts[src + i]));
 }
 
 // ---- the runner's calls, exported by a stats entry ----

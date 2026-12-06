@@ -23,6 +23,7 @@ import {
   ROOK_MG,
 } from "./params";
 import { S } from "./score";
+import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
 /** material plus PSQT per piece code and square, White's view: piece code << 6 | square */
 export const PSQ = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16 * 64));
@@ -75,4 +76,31 @@ export function scratchPsq(): i32 {
     if (p) v += pieceValue(p, s);
   }
   return v;
+}
+
+/** records per-color material + PSQT subtotals into scratch[X_EVAL + E_SUB_BASE + ...]; STATS-only */
+export function recordPsqParts(): void {
+  if (!isDefined(STATS)) return;
+  let wMg = 0;
+  let wEg = 0;
+  let bMg = 0;
+  let bEg = 0;
+  for (let s = 0; s < 64; s++) {
+    const p = <i32>board[s];
+    if (!p) continue;
+    const type = p & 7;
+    if (p & 8) {
+      const rel = s ^ 56;
+      bMg += MAT_MG[type] + tableMg(type, rel);
+      bEg += MAT_EG[type] + tableEg(type, rel);
+    } else {
+      wMg += MAT_MG[type] + tableMg(type, s);
+      wEg += MAT_EG[type] + tableEg(type, s);
+    }
+  }
+  const base = X_EVAL + E_SUB_BASE + E_SUB_PSQ * 4;
+  statSet(base, wMg);
+  statSet(base + 1, wEg);
+  statSet(base + 2, bMg);
+  statSet(base + 3, bEg);
 }

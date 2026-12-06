@@ -126,6 +126,20 @@ import {
 } from "./params";
 import { FORWARD, passedOf, safetyOf, spanOf } from "./pawns";
 import { S, egOf, mgOf } from "./score";
+import {
+  E_SUB_BASE,
+  E_SUB_KING_SAFETY,
+  E_SUB_MOBILITY,
+  E_SUB_PASSERS,
+  E_SUB_PIECES,
+  E_SUB_SPACE,
+  E_SUB_THREATS,
+  E_TMP_B_MOB,
+  E_TMP_B_PIECES,
+  E_TMP_W_MOB,
+  E_TMP_W_PIECES,
+  X_EVAL,
+} from "./stats-slots";
 
 // ---------------------------------------------------------------- masks
 
@@ -266,7 +280,15 @@ export let kingSafetyEg = 0;
     if (far >= 4) v += S(FAR_KNIGHT_MG[far - 4], FAR_KNIGHT_EG[far - 4]);
     const n = <i32>popcnt(att & mobility[us]);
     v += S(MOB_KNIGHT_MG[n], MOB_KNIGHT_EG[n]);
+    if (isDefined(STATS)) {
+      const mSlot = X_EVAL + (us == 0 ? E_TMP_W_MOB : E_TMP_B_MOB);
+      statSet(mSlot, statGet(mSlot) + S(MOB_KNIGHT_MG[n], MOB_KNIGHT_EG[n]));
+    }
     pieces &= pieces - 1;
+  }
+  if (isDefined(STATS)) {
+    const pSlot = X_EVAL + (us == 0 ? E_TMP_W_PIECES : E_TMP_B_PIECES);
+    statSet(pSlot, statGet(pSlot) + v);
   }
   return v;
 }
@@ -316,7 +338,15 @@ export let kingSafetyEg = 0;
     }
     const n = <i32>popcnt(att & mobility[us]);
     v += S(MOB_BISHOP_MG[n], MOB_BISHOP_EG[n]);
+    if (isDefined(STATS)) {
+      const mSlot = X_EVAL + (us == 0 ? E_TMP_W_MOB : E_TMP_B_MOB);
+      statSet(mSlot, statGet(mSlot) + S(MOB_BISHOP_MG[n], MOB_BISHOP_EG[n]));
+    }
     pieces &= pieces - 1;
+  }
+  if (isDefined(STATS)) {
+    const pSlot = X_EVAL + (us == 0 ? E_TMP_W_PIECES : E_TMP_B_PIECES);
+    statSet(pSlot, statGet(pSlot) + v);
   }
   return v;
 }
@@ -348,12 +378,20 @@ export let kingSafetyEg = 0;
     if (file & bb[t | QUEEN]) v += S(ROOK_QUEEN_FILE_MG, ROOK_QUEEN_FILE_EG);
     const n = <i32>popcnt(att & mobility[us]);
     v += S(MOB_ROOK_MG[n], MOB_ROOK_EG[n]);
+    if (isDefined(STATS)) {
+      const mSlot = X_EVAL + (us == 0 ? E_TMP_W_MOB : E_TMP_B_MOB);
+      statSet(mSlot, statGet(mSlot) + S(MOB_ROOK_MG[n], MOB_ROOK_EG[n]));
+    }
     // hemmed in by its own king, Stash 37 RookTrapped: king off the start e-file and between rook and center.
     // Feature: Trapped_Pieces.
     if (n <= 4 && relRank(s, us) <= 1 && kingFile != 4 && kingFile != f && kingFile < f == kingFile > 4) {
       v += castling & (us == 0 ? 3 : 12) ? S(ROOK_TRAPPED_MG, ROOK_TRAPPED_EG) : S(ROOK_BURIED_MG, ROOK_BURIED_EG);
     }
     pieces &= pieces - 1;
+  }
+  if (isDefined(STATS)) {
+    const pSlot = X_EVAL + (us == 0 ? E_TMP_W_PIECES : E_TMP_B_PIECES);
+    statSet(pSlot, statGet(pSlot) + v);
   }
   return v;
 }
@@ -374,7 +412,15 @@ export let kingSafetyEg = 0;
     record(us, QUEEN, att, weight);
     const n = <i32>popcnt(att & mobility[us]);
     v += S(MOB_QUEEN_MG[n], MOB_QUEEN_EG[n]);
+    if (isDefined(STATS)) {
+      const mSlot = X_EVAL + (us == 0 ? E_TMP_W_MOB : E_TMP_B_MOB);
+      statSet(mSlot, statGet(mSlot) + S(MOB_QUEEN_MG[n], MOB_QUEEN_EG[n]));
+    }
     pieces &= pieces - 1;
+  }
+  if (isDefined(STATS)) {
+    const pSlot = X_EVAL + (us == 0 ? E_TMP_W_PIECES : E_TMP_B_PIECES);
+    statSet(pSlot, statGet(pSlot) + v);
   }
   return v;
 }
@@ -397,6 +443,11 @@ export let kingSafetyEg = 0;
   const weight = <i32>popcnt(bb[o]) - 3 + min(blockedPawns, 9);
   if (weight <= 0) return 0;
   const factor = bonus * weight * weight;
+  if (isDefined(STATS)) {
+    const base = X_EVAL + E_SUB_BASE + E_SUB_SPACE * 4 + (us << 1);
+    statSet(base, (SPACE_MG * factor) / 1024);
+    statSet(base + 1, (SPACE_EG * factor) / 1024);
+  }
   return S((SPACE_MG * factor) / 1024, (SPACE_EG * factor) / 1024);
 }
 
@@ -423,7 +474,14 @@ export let kingSafetyEg = 0;
   const flankAttacks = <i32>popcnt(theirs1 & flank);
   const flankAttacks2 = <i32>popcnt(theirs2 & flank);
   const flankValue = -S(FLANK_ATTACK_MG, FLANK_ATTACK_EG) * (flankAttacks + flankAttacks2);
-  if (zoneAttackers[us] <= 1 - <i32>popcnt(enemyQueens)) return flankValue;
+  if (zoneAttackers[us] <= 1 - <i32>popcnt(enemyQueens)) {
+    if (isDefined(STATS)) {
+      const base = X_EVAL + E_SUB_BASE + E_SUB_KING_SAFETY * 4 + (us << 1);
+      statSet(base, mgOf(flankValue));
+      statSet(base + 1, egOf(flankValue));
+    }
+    return flankValue;
+  }
   const weak = theirs1 & ~ours2 & (~ours1 | attackedBy[o | QUEEN] | attackedBy[o | KING]);
   const safe = ~bb[t] & (~ours1 | (weak & theirs2));
   const theirB = attackedBy[t | BISHOP];
@@ -459,6 +517,11 @@ export let kingSafetyEg = 0;
   const penaltyEg = -max(eg, 0) / KS_DIV_EG;
   kingSafetyMg += us == 0 ? penaltyMg : -penaltyMg;
   kingSafetyEg += us == 0 ? penaltyEg : -penaltyEg;
+  if (isDefined(STATS)) {
+    const base = X_EVAL + E_SUB_BASE + E_SUB_KING_SAFETY * 4 + (us << 1);
+    statSet(base, mgOf(flankValue) + penaltyMg);
+    statSet(base + 1, egOf(flankValue) + penaltyEg);
+  }
   return flankValue;
 }
 
@@ -501,6 +564,11 @@ export let kingSafetyEg = 0;
       if (min(5, distance(s, promoSq)) < distance(theirKing, promoSq) - enemyToMove) v += S(0, PASSED_SQUARE_EG);
     }
     b &= b - 1;
+  }
+  if (isDefined(STATS)) {
+    const base = X_EVAL + E_SUB_BASE + E_SUB_PASSERS * 4 + (us << 1);
+    statSet(base, statGet(base) + mgOf(v));
+    statSet(base + 1, statGet(base + 1) + egOf(v));
   }
   return v;
 }
@@ -551,6 +619,11 @@ export let kingSafetyEg = 0;
   v += S(THREAT_QUEEN_MG, THREAT_QUEEN_EG) * <i32>popcnt(queenSet & theirs1);
   v += S(THREAT_OVERLOADED_MG, THREAT_OVERLOADED_EG) * <i32>popcnt(overloaded);
   v += S(THREAT_PUSH_MG, THREAT_PUSH_EG) * <i32>popcnt(pushAttacks);
+  if (isDefined(STATS)) {
+    const base = X_EVAL + E_SUB_BASE + E_SUB_THREATS * 4 + (us << 1);
+    statSet(base, mgOf(v));
+    statSet(base + 1, egOf(v));
+  }
   return v;
 }
 
@@ -605,10 +678,37 @@ export function pieceTerms(wk: i32, bk: i32, pawns: u64, phase: i32): i32 {
 
   const wBlockedC = <i32>popcnt(wBlocked & CENTRAL_FILES);
   const bBlockedC = <i32>popcnt(bBlocked & CENTRAL_FILES);
+  if (isDefined(STATS)) {
+    statSet(X_EVAL + E_TMP_W_MOB, 0);
+    statSet(X_EVAL + E_TMP_B_MOB, 0);
+    statSet(X_EVAL + E_TMP_W_PIECES, 0);
+    statSet(X_EVAL + E_TMP_B_PIECES, 0);
+    const sBase = X_EVAL + E_SUB_BASE + E_SUB_SPACE * 4;
+    statSet(sBase, 0);
+    statSet(sBase + 1, 0);
+    statSet(sBase + 2, 0);
+    statSet(sBase + 3, 0);
+  }
   let v = knights(0, wk, bk) - knights(1, bk, wk);
   v += bishops(0, occ, pawns, wBlockedC) - bishops(1, occ, pawns, bBlockedC);
   v += rooks(0, occ, wk) - rooks(1, occ, bk);
   v += queens(0, occ) - queens(1, occ);
+  if (isDefined(STATS)) {
+    const wm = statGet(X_EVAL + E_TMP_W_MOB);
+    const bm = statGet(X_EVAL + E_TMP_B_MOB);
+    const wp2 = statGet(X_EVAL + E_TMP_W_PIECES) - wm;
+    const bp2 = statGet(X_EVAL + E_TMP_B_PIECES) - bm;
+    const mBase = X_EVAL + E_SUB_BASE + E_SUB_MOBILITY * 4;
+    statSet(mBase, mgOf(wm));
+    statSet(mBase + 1, egOf(wm));
+    statSet(mBase + 2, mgOf(bm));
+    statSet(mBase + 3, egOf(bm));
+    const pBase = X_EVAL + E_SUB_BASE + E_SUB_PIECES * 4;
+    statSet(pBase, mgOf(wp2));
+    statSet(pBase + 1, egOf(wp2));
+    statSet(pBase + 2, mgOf(bp2));
+    statSet(pBase + 3, egOf(bp2));
+  }
   if (phase >= 18) {
     const blockedPawns = <i32>popcnt((wp << 8) & (bp | bpAtt2)) + <i32>popcnt((bp >> 8) & (wp | wpAtt2));
     v += space(0, blockedPawns) - space(1, blockedPawns);

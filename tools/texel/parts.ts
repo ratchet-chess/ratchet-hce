@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Engine } from "../../host/wasm.ts";
+import { Engine, type Stats } from "../../host/wasm.ts";
 import * as slots from "../../engines/ratchet/stats-slots.ts";
 import { blankPosition, decodeRecord, readDatasetRaw } from "./dataset.ts";
 
@@ -18,6 +18,60 @@ const REPO = join(import.meta.dirname, "..", "..");
 export const UNITS_PER_CP = 4;
 const PHASE_MAX = 24;
 const EVAL_MAX = 30000;
+
+/** the nine per-color eval subsystems, in E_SUB_* order (engines/ratchet/stats-slots.ts) */
+export const SUBSYSTEMS = [
+  "psq",
+  "pawns",
+  "shelter",
+  "passers",
+  "mobility",
+  "pieces",
+  "space",
+  "threats",
+  "kingSafety",
+] as const;
+export type Subsystem = (typeof SUBSYSTEMS)[number];
+/** scratch words per position for the per-color MG/EG subtotals: 9 subsystems × [wMg, wEg, bMg, bEg] */
+export const SUB_STRIDE = slots.E_SUB_COUNT * 4;
+
+/** reads the last evalWith's per-color MG/EG subtotals into `dst` at `offset`, returning global terms */
+export function readEvalSubtotals(
+  stats: Stats,
+  dst: Int32Array,
+  offset = 0,
+): { tempoMg: number; tempoEg: number; complexityEg: number } {
+  const base = slots.X_EVAL + slots.E_SUB_BASE;
+  for (let i = 0; i < SUB_STRIDE; i++) dst[offset + i] = stats.statScratch(base + i);
+  return {
+    tempoMg: stats.statScratch(slots.X_EVAL + slots.E_TEMPO_MG),
+    tempoEg: stats.statScratch(slots.X_EVAL + slots.E_TEMPO_EG),
+    complexityEg: stats.statScratch(slots.X_EVAL + slots.E_COMPLEXITY_EG),
+  };
+}
+
+/** checks that per-color subtotals + tempo (+ complexity when phase < 24) recombine to E_MG and E_EG */
+export function checkEvalSubtotals(
+  sub: Int32Array,
+  offset: number,
+  tempoMg: number,
+  tempoEg: number,
+  complexityEg: number,
+  mg: number,
+  eg: number,
+  phase: number,
+): string | null {
+  let sumMg = tempoMg;
+  let sumEg = tempoEg + complexityEg;
+  for (let k = 0; k < slots.E_SUB_COUNT; k++) {
+    const a = offset + k * 4;
+    sumMg += sub[a] - sub[a + 2];
+    sumEg += sub[a + 1] - sub[a + 3];
+  }
+  if (sumMg !== mg) return `mg subtotals sum ${sumMg} != E_MG ${mg}`;
+  if (phase < PHASE_MAX && sumEg !== eg) return `eg subtotals sum ${sumEg} != E_EG ${eg}`;
+  return null;
+}
 
 /** endgameScale's branch names by B_ value, for the tables */
 export const BRANCHES: string[] = [];
@@ -38,6 +92,13 @@ export interface Parts {
   branch: Int32Array;
   /** KXK mop-up from White's view */
   mop: Int32Array;
+  /** per-color subsystem subtotals: SUB_STRIDE words per position, [wMg, wEg, bMg, bEg] per SUBSYSTEMS entry */
+  sub: Int32Array;
+  /** tempo middlegame and endgame halves, White's view */
+  tempoMg: Int32Array;
+  tempoEg: Int32Array;
+  /** endgame complexity adjustment, White's view (0 at full phase) */
+  complexityEg: Int32Array;
   /** the game's result from White's view: 1, 1/2, 0 or a mean */
   result: Float64Array;
   valid: Uint8Array;
@@ -89,6 +150,11 @@ export async function readParts(dataset: string, maxPhase = PHASE_MAX, limit = I
   const { records, header } = readDatasetRaw(dataset);
   const total = Math.min(header.count, from + limit);
   const keep: number[][] = [];
+  const subs: number[] = [];
+  const tempoMg: number[] = [];
+  const tempoEg: number[] = [];
+  const complexityEg: number[] = [];
+  const subOne = new Int32Array(SUB_STRIDE);
   const result: number[] = [];
   const valid: number[] = [];
   const strong: number[] = [];
@@ -124,8 +190,20 @@ export async function readParts(dataset: string, maxPhase = PHASE_MAX, limit = I
         `record ${n}: the parts give ${again}, the eval ${white} (White's view, units); ` +
           `parts ${w.join(",")} ${b} ${mop}`,
       );
+    let g = { tempoMg: 0, tempoEg: 0, complexityEg: 0 };
+    if (drawn) {
+      subOne.fill(0);
+    } else {
+      g = readEvalSubtotals(stats, subOne, 0);
+      const err = checkEvalSubtotals(subOne, 0, g.tempoMg, g.tempoEg, g.complexityEg, w[0], w[1], w[3]);
+      if (err) throw new Error(`record ${n}: ${err}`);
+    }
     if (b !== slots.B_DRAWN && w[3] >= maxPhase) continue;
     keep.push([w[0], w[1], w[2], w[3], b, mop]);
+    for (let k = 0; k < SUB_STRIDE; k++) subs.push(subOne[k]);
+    tempoMg.push(g.tempoMg);
+    tempoEg.push(g.tempoEg);
+    complexityEg.push(g.complexityEg);
     result.push(pos.result);
     valid.push(pos.valid ? 1 : 0);
     const s = w[1] > 0 ? 0 : 1;
@@ -152,6 +230,10 @@ export async function readParts(dataset: string, maxPhase = PHASE_MAX, limit = I
     phase: col(3),
     branch: col(4),
     mop: col(5),
+    sub: Int32Array.from(subs),
+    tempoMg: Int32Array.from(tempoMg),
+    tempoEg: Int32Array.from(tempoEg),
+    complexityEg: Int32Array.from(complexityEg),
     result: Float64Array.from(result),
     valid: Uint8Array.from(valid),
     strong: Uint8Array.from(strong),

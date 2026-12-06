@@ -54,8 +54,9 @@ import {
   STORM_MG,
 } from "./params";
 import { FILE_H, RANK_1, distance, pawnAttacks, pawnAttacks2, relRank } from "./geometry";
-import { S } from "./score";
+import { S, egOf, mgOf } from "./score";
 import { pawnKey } from "./state";
+import { E_SUB_BASE, E_SUB_PASSERS, E_SUB_PAWNS, E_SUB_SHELTER, E_TMP_KP_PASS, X_EVAL } from "./stats-slots";
 
 // ---------------------------------------------------------------- masks
 
@@ -129,6 +130,7 @@ export function kingPawn(cached: bool, wk: i32, bk: i32): i32 {
     passedOf[1] = load<u64>(entry, KP_PASSED_B);
     spanOf[0] = load<u64>(entry, KP_SPAN_W);
     spanOf[1] = load<u64>(entry, KP_SPAN_B);
+    if (isDefined(STATS)) statKpLoad(<i32>(key & <u64>(SIZE - 1)), X_EVAL + E_SUB_BASE + E_SUB_PAWNS * 4);
     return load<i32>(entry, KP_VALUE);
   }
   const wp = bb[PAWN];
@@ -150,6 +152,7 @@ export function kingPawn(cached: bool, wk: i32, bk: i32): i32 {
     store<u64>(entry, passedOf[1], KP_PASSED_B);
     store<u64>(entry, spanOf[0], KP_SPAN_W);
     store<u64>(entry, spanOf[1], KP_SPAN_B);
+    if (isDefined(STATS)) statKpStore(<i32>(key & <u64>(SIZE - 1)), X_EVAL + E_SUB_BASE + E_SUB_PAWNS * 4);
   }
   return v;
 }
@@ -246,6 +249,7 @@ function sideValue(
   // and is not in the passed set (Stash 37 evaluate_passed, vendor/cpw/pages/Candidate_Passed_Pawn.wiki).
   // Features: Passed_Pawn, Candidate_Passed_Pawn.
   let passed: u64 = 0;
+  if (isDefined(STATS)) statSet(X_EVAL + E_TMP_KP_PASS, 0);
   b = ours;
   while (b) {
     const s = <i32>ctz(b);
@@ -254,6 +258,9 @@ function sideValue(
       const r = relRank(s, us);
       if (!(SPAN[(us << 6) + s] & theirs)) {
         v += S(PAWN_PASSED_MG[r], PAWN_PASSED_EG[r]);
+        if (isDefined(STATS)) {
+          statSet(X_EVAL + E_TMP_KP_PASS, statGet(X_EVAL + E_TMP_KP_PASS) + S(PAWN_PASSED_MG[r], PAWN_PASSED_EG[r]));
+        }
         passed |= (<u64>1) << <u64>s;
       } else if (!(path & theirAtt & ~ourAtt) && !(path & theirAtt2 & ~ourAtt2)) {
         v += S(PAWN_CANDIDATE_MG[r], PAWN_CANDIDATE_EG[r]);
@@ -272,7 +279,26 @@ function sideValue(
     const r = relRank(s, us);
     v += S(PASSED_OUR_KING_MG[r], PASSED_OUR_KING_EG[r]) * distance(ourKing, s);
     v += S(PASSED_THEIR_KING_MG[r], PASSED_THEIR_KING_EG[r]) * distance(theirKing, s);
+    if (isDefined(STATS)) {
+      statSet(
+        X_EVAL + E_TMP_KP_PASS,
+        statGet(X_EVAL + E_TMP_KP_PASS) +
+          S(PASSED_OUR_KING_MG[r], PASSED_OUR_KING_EG[r]) * distance(ourKing, s) +
+          S(PASSED_THEIR_KING_MG[r], PASSED_THEIR_KING_EG[r]) * distance(theirKing, s),
+      );
+    }
     b &= b - 1;
+  }
+
+  if (isDefined(STATS)) {
+    const pk = statGet(X_EVAL + E_TMP_KP_PASS);
+    const pw = v - pk;
+    const pBase = X_EVAL + E_SUB_BASE + E_SUB_PAWNS * 4 + (us << 1);
+    statSet(pBase, mgOf(pw));
+    statSet(pBase + 1, egOf(pw));
+    const kBase = X_EVAL + E_SUB_BASE + E_SUB_PASSERS * 4 + (us << 1);
+    statSet(kBase, mgOf(pk));
+    statSet(kBase + 1, egOf(pk));
   }
 
   // exclude pawns attacked by enemy pawns from shield and storm (Stockfish 7f2c8a2b evaluate_shelter, Lynx 21a3016e)
@@ -311,6 +337,11 @@ function shelter(us: i32, ours: u64, theirs: u64, king: i32): i32 {
     safety += S(SAFETY_STORM_MG[ss], SAFETY_STORM_EG[ss]);
   }
   safetyOf[us] = safety;
+  if (isDefined(STATS)) {
+    const base = X_EVAL + E_SUB_BASE + E_SUB_SHELTER * 4 + (us << 1);
+    statSet(base, mgOf(v));
+    statSet(base + 1, egOf(v));
+  }
   return v;
 }
 

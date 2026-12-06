@@ -211,6 +211,31 @@ export const E_BRANCH = 4;
 /** KXK mop-up, from White's view */
 export const E_MOP = 5;
 
+/** per-color subsystem subtotals, 4 words each from E_SUB_BASE: [wMg, wEg, bMg, bEg], each in that color's own view */
+export const E_SUB_BASE = 8;
+export const E_SUB_COUNT = 9;
+export const E_SUB_PSQ = 0;
+export const E_SUB_PAWNS = 1;
+export const E_SUB_SHELTER = 2;
+export const E_SUB_PASSERS = 3;
+export const E_SUB_MOBILITY = 4;
+export const E_SUB_PIECES = 5;
+export const E_SUB_SPACE = 6;
+export const E_SUB_THREATS = 7;
+export const E_SUB_KING_SAFETY = 8;
+
+/** global additive eval terms not owned by one color, White's view, in engine units */
+export const E_TEMPO_MG = 44;
+export const E_TEMPO_EG = 45;
+export const E_COMPLEXITY_EG = 46;
+
+/** internal scratch slots for stats-only eval accumulation */
+export const E_TMP_KP_PASS = 48;
+export const E_TMP_W_MOB = 49;
+export const E_TMP_B_MOB = 50;
+export const E_TMP_W_PIECES = 51;
+export const E_TMP_B_PIECES = 52;
+
 /** evalWith's draw by material: the eval is 0 and no other word is set */
 export const B_DRAWN = 0;
 /** the full phase: the endgame half weighs nothing */
