@@ -40,7 +40,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 - `vendor/uci-over-wasi/`: a copy of uci-over-wasi's host, which runs a WASI build under Bun or Node and in a browser Worker. Its `README.md` names the commit. Fix the host in uci-over-wasi, never in the copy.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
 - `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
-- `bench/`: the perft benchmark, the search benchmark, which prints the node signature, the eval benchmark, the read runner (`read.ts`), which runs the stats build beside the normal one, its output's readers (`log.ts` walks the log, `counts.ts` tables the counters), and the oracle probe (`oracle.ts`), which scores players' moves against a deeper search of game positions, over UCI.
+- `bench/`: the perft, search and eval benchmarks, the read runner (`read.ts`) and its readers (`log.ts`, `counts.ts`), the multi-ref counter bleed check (`compare.ts`), the SPSA step-size probe (`c-probe.ts`), and the oracle probe (`oracle.ts`).
 - `tools/`: the build, the tree's build, the packages, the Texel tuner and its reads of the eval by bucket (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
 
@@ -48,6 +48,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 bun install
 bun run build:wasm            # the core and the Ratchet engine into build/, and the WASI build into build/wasi/
 bun run build:stats           # the Ratchet engine's stats build, build/ratchet-stats.wasm, which no tree holds
+bun run build:shadow          # the shadow-probe build, build/ratchet-shadow.wasm, which no tree holds
 bun run typecheck
 bun run lint                  # oxlint on host/, tools/, test/, bench/ (not engines/ or core/)
 bun run format:check          # oxfmt on host/, tools/, test/, bench/
@@ -81,7 +82,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 
 - **A game tune plays a real clock scaled per host,** `MODE=scaled` of the testing platform's `tools/spsa.ts`. A node clock hides a value that makes a node slower.
 - **A tune's proof is its SPRT against main,** on the node clock.
-- **A tune and its proof play one clock,** the long rung's nodes a game.
+- **A game tune runs two-clock Empirical Bayes on `MODE=scaled`,** at 8+0.08 HASH 16 and 40+0.4 HASH 64. Its proof plays on the node clock at 60+0.6 HASH 128.
 - **A tune keeps one set of values and grows it.** A value leaves the set when a test of that value fails.
 - **Test a new form alone against main first.** Once it is admitted, its values join the next tune's set.
 - **A form that failed alone may go inside a tune of the whole set,** one form per tune. The tune's proof judges it.
@@ -95,7 +96,8 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **The testing platform is ratchet-bench.** Its queue plays the matches, the conversion suite and the rating runs.
 - **This repo builds its own tree.** `tools/tree.sh` builds a ref's files, and `bin/engine` is the tree's launcher. Change how the engine is built or started in those two files, not in ratchet-bench.
 - **Start a match tool from this repo's worktree.** The platform then builds a player by ref, such as `HEAD:ratchet-hce` or `worktree:ratchet-hce`.
-- **`BENCH` in the gitignored `tools/local.env` names the testing platform's checkout.** The admission chain is `SPEED_DEPTH=16 bun <BENCH>/tools/admit.ts <parent-ref> [candidate-ref]`.
+- **`BENCH` in the gitignored `tools/local.env` names the testing platform's checkout.** The admission chain is `SPEED_DEPTH=16 bun <BENCH>/tools/admit.ts <parent-ref> [candidate-ref]`. It defaults to a two-stage `[0, 5]` nElo SPRT on Wald bounds alone (6+0.06 HASH 16, then 24+0.24 HASH 32).
+- **Use `ROBIN=on` in `tools/pool.ts` for 1D sweeps or competing implementations of one mechanism.** After any race or SPRT, `bun <BENCH>/tools/pgn-forensics.ts <label>` breaks the PGN down without external engine calls.
 - **`SPEED_DEPTH` is the depth at which a search has about the nodes of a game's move.** 16 is the long rung's, 24+0.24. Read it again when the rung or the search's depth changes.
 - **A speed read is `bun <BENCH>/tools/speed-read.ts <parent-ref>:ratchet-hce <candidate-ref>:ratchet-hce`.** It reads Bun on worker3 and Node on worker2 at once. More candidate refs may follow the first.
 - **A rung's hash keeps the table pressure of the UCI default at the browser target,** 128 MB at the target's nodes a move. So 6+0.06 plays HASH 16, 24+0.24 HASH 32, and 60+0.6 and the rating runs HASH 128. A new rung scales by its nodes a move.
@@ -108,7 +110,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Correctness comes before speed.** A speed number counts only after `bun test/perft.ts --full` passes. Run it for any change to move generation or `make`/`unmake`.
 - **A change to the core keeps the Ratchet engine's node signature.** Otherwise its commit says why the signature changes.
 - **Write no hand-picked unit tests.** The gates and the matches judge a change.
-- **Gate a read's hook by `isDefined(STATS)`, on the line of the decision it counts.** Only the stats build defines `STATS`.
+- **Gate a read's hook by `isDefined(STATS)`, on the line of the decision it counts.** Only the stats and shadow builds define `STATS`, and only the shadow build defines `SHADOW`.
 - **A commit that adds or moves a hook keeps the normal and WASI builds' bytes.** `bun tools/same-bytes.ts <parent-ref>` compares them with its parent's.
 - **Keep hot paths allocation-free,** with preallocated per-ply buffers.
 - **Use erasable TypeScript only.** No `enum`, `namespace` or parameter properties, because Node runs the source through type stripping.

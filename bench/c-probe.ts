@@ -327,7 +327,8 @@ const elapsed = (performance.now() - t0) / 1000;
 
 console.log(
   `c-probe: ${loaded.map.subject}, ${modes.length} modes (${groups.length} groups), ` +
-    `${positions.length} positions at depth ${depth}, hash ${hash} MB, base ${base.totalNodes} nodes (${elapsed.toFixed(1)}s)`,
+    `${positions.length} positions at depth ${depth}, hash ${hash} MB, ` +
+    `base ${base.totalNodes} nodes (${elapsed.toFixed(1)}s)`,
 );
 console.log(
   `${"mode".padEnd(28)} ${"grp".padEnd(10)} ${"c_end".padStart(7)} ${"clear".padStart(6)} ` +
@@ -339,8 +340,8 @@ for (const r of reports) {
   console.log(
     `${r.name.padEnd(28)} ${r.group.padEnd(10)} ${r.cEnd.toFixed(1).padStart(7)} ${r.clear.toFixed(2).padStart(6)} ` +
       `${r.diffPct.toFixed(1).padStart(6)} ${(sign + r.dNodesPct.toFixed(2)).padStart(8)} ` +
-      `${r.rmsLogPct.toFixed(2).padStart(8)} ${r.movePct.toFixed(1).padStart(6)} ${r.scoreCp.toFixed(1).padStart(8)}  ` +
-      `${r.flags.join(",")}`,
+      `${r.rmsLogPct.toFixed(2).padStart(8)} ${r.movePct.toFixed(1).padStart(6)} ` +
+      `${r.scoreCp.toFixed(1).padStart(8)}  ${r.flags.join(",")}`,
   );
 }
 
@@ -355,8 +356,13 @@ for (const tag of ["DEAD", "CLAMP", "TIGHT", "QUIET", "BIG"]) {
 }
 
 if (jsonPath) {
-  writeFileSync(
-    jsonPath,
-    `${JSON.stringify({ subject: loaded.map.subject, depth, hash, positions: positions.length, baseTotalNodes: base.totalNodes, reports }, null, 2)}\n`,
-  );
+  const payload = {
+    subject: loaded.map.subject,
+    depth,
+    hash,
+    positions: positions.length,
+    baseTotalNodes: base.totalNodes,
+    reports,
+  };
+  writeFileSync(jsonPath, `${JSON.stringify(payload, null, 2)}\n`);
 }
