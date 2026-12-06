@@ -14,5 +14,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["host", "bench", "test", "tools"]
+  "include": ["host", "bench", "test", "tools"],
+  "exclude": ["tools/psqt/kernel.ts"]
 }

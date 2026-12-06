@@ -15,6 +15,7 @@
     "node_modules/",
     "results/",
     "tools/texel/maps/",
+    "tools/psqt/kernel.ts",
     "bun.lock"
   ]
 }

@@ -6,8 +6,10 @@
 #   sh tools/build.sh          every build above (bun run build:wasm)
 #   sh tools/build.sh stats    only build/ratchet-stats.wasm, the Ratchet engine's stats build (engines/ratchet/stats.ts)
 #   sh tools/build.sh shadow   only build/ratchet-shadow.wasm, the shadow-probe build (engines/ratchet/shadow.ts)
+#   sh tools/build.sh psqt-kernel   only build/psqt-kernel.wasm, the step of the tables' fit (tools/psqt/kernel.ts)
 #
-# The stats and shadow builds are made only when asked, so a tree, which copies build/, never holds them.
+# The stats build, the shadow build and the kernel are made only when asked, so a tree, which copies build/, never
+# holds them.
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
 flags="-O3 --converge --noAssert --uncheckedBehavior always --runtime stub --enable simd"
@@ -19,6 +21,11 @@ fi
 if [ "${1:-}" = shadow ]; then
   mkdir -p build
   bunx --bun asc engines/ratchet/shadow.ts -o build/ratchet-shadow.wasm $flags --use STATS=1 --use SHADOW=1
+  exit 0
+fi
+if [ "${1:-}" = psqt-kernel ]; then
+  mkdir -p build
+  bunx --bun asc tools/psqt/kernel.ts -o build/psqt-kernel.wasm $flags
   exit 0
 fi
 wasi="--use WASI=1 --use abort=core/wasi/abortWasi --exportStart _start"

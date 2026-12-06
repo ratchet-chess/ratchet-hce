@@ -41,7 +41,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
 - `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
 - `bench/`: the perft, search and eval benchmarks, the read runner (`read.ts`) and its readers (`log.ts`, `counts.ts`), the multi-ref counter bleed check (`compare.ts`), the SPSA step-size probe (`c-probe.ts`), and the oracle probe (`oracle.ts`).
-- `tools/`: the build, the tree's build, the packages, the Texel tuner and its reads of the eval by bucket (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
+- `tools/`: the build, the tree's build, the packages, the Texel tuner and its reads of the eval by bucket (`tools/texel/`), the fit of the king-bucketed piece-square tables (`tools/psqt/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
 
 ```sh
@@ -89,6 +89,8 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Remove a form's avoidable code cost before its test.**
 - **Size a tune by its total games.** A value's resolution follows the total, whatever the count of values.
 - **Write tuned values into the engine itself,** as a commit.
+- **Fit the king-bucketed piece-square tables with `tools/psqt/`,** from labeled positions and this tree's eval. Read the eval's metadata again after any eval change.
+- **A fit's loss ranks fits, and its proof is the SPRT against main,** as for a tune.
 - **Agree a tune's map, its game count and its clock with the user before it starts.**
 
 ## Testing a change

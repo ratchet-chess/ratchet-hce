@@ -18,7 +18,8 @@
     "build/**",
     "dist/**",
     "tmp/**",
-    "node_modules/**"
+    "node_modules/**",
+    "tools/psqt/kernel.ts"
   ],
   "rules": {
     "eqeqeq": [
