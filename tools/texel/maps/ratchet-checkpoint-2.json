@@ -1,0 +1,715 @@
+{
+ "subject": "ratchet-checkpoint-2",
+ "engine": "ratchet",
+ "refresh": "initSearch",
+ "eval": {
+  "form": "static"
+ },
+ "defaults": {
+  "type": "i32",
+  "step": 4
+ },
+ "groups": [
+  {
+   "name": "rfp",
+   "ebGroup": "margins",
+   "vars": ["RFP_MARGIN", "RFP_QUAD"],
+   "modes": [
+    { "name": "RFP_LEVEL", "vec": [1, 0], "c": 34 },
+    { "name": "RFP_TILT", "vec": [-3, 1], "c": 7 }
+   ]
+  },
+  {
+   "name": "nmp_static",
+   "ebGroup": "margins",
+   "vars": ["NMP_STATIC_BASE", "NMP_STATIC_PER"],
+   "modes": [
+    { "name": "NMP_STATIC_LEVEL", "vec": [1, 0], "c": 70 },
+    { "name": "NMP_STATIC_SLOPE", "vec": [6, 1], "c": 14 }
+   ]
+  },
+  {
+   "name": "nmp_r",
+   "ebGroup": "deep-search",
+   "vars": ["NMP_DEPTH_MUL", "NMP_EVAL_DIV"],
+   "modes": [
+    { "name": "NMP_R_AGGR", "vec": [1, -15], "c": 8 },
+    { "name": "NMP_R_BALANCE", "vec": [1, 15], "c": 8 }
+   ]
+  },
+  {
+   "name": "fut",
+   "ebGroup": "margins",
+   "vars": ["FUT_BASE", "FUT_PER_DEPTH"],
+   "modes": [
+    { "name": "FUT_LEVEL", "vec": [1, 0], "c": 70 },
+    { "name": "FUT_SLOPE", "vec": [-2, 1], "c": 55 }
+   ]
+  },
+  {
+   "name": "lmp",
+   "ebGroup": "margins",
+   "vars": ["LMP_BASE", "LMP_PER_DEPTH", "LMP_PER_DEPTH_SQ"],
+   "modes": [
+    { "name": "LMP_LEVEL", "vec": [1, 0, 0], "c": 250 },
+    { "name": "LMP_TILT", "vec": [-3, 1, 0], "c": 250 },
+    { "name": "LMP_CURVE", "vec": [7, -6, 1], "c": 90 }
+   ]
+  },
+  {
+   "name": "lmp_imp",
+   "ebGroup": "margins",
+   "vars": ["LMP_IMPROVING_BASE", "LMP_IMPROVING_PER_DEPTH", "LMP_IMPROVING_PER_DEPTH_SQ"],
+   "modes": [
+    { "name": "LMP_IMP_LEVEL", "vec": [1, 0, 0], "c": 280 },
+    { "name": "LMP_IMP_TILT", "vec": [-3, 1, 0], "c": 240 },
+    { "name": "LMP_IMP_CURVE", "vec": [7, -6, 1], "c": 125 }
+   ]
+  },
+  {
+   "name": "prune_lmr",
+   "ebGroup": "margins",
+   "vars": ["PRUNE_BASE", "PRUNE_DIV"],
+   "modes": [
+    { "name": "PRUNE_LEVEL", "vec": [1, 0], "c": 52 },
+    { "name": "PRUNE_SLOPE", "vec": [1.4, 1], "c": 55 }
+   ]
+  },
+  {
+   "name": "lmr_quiet",
+   "ebGroup": "lmr-history",
+   "vars": ["LMR_BASE", "LMR_DIV"],
+   "modes": [
+    { "name": "LMR_LEVEL", "vec": [1, 0], "c": 40 },
+    { "name": "LMR_SLOPE", "vec": [0.95, 1], "c": 75 }
+   ]
+  },
+  {
+   "name": "lmr_hist",
+   "ebGroup": "lmr-history",
+   "vars": ["LMR_HISTORY_STEP", "LMR_HISTORY_DIV"],
+   "modes": [
+    { "name": "LMR_HIST_SLOPE", "vec": [0, 1], "c": 550 },
+    { "name": "LMR_HIST_CAP", "vec": [1, 11], "c": 85 }
+   ]
+  },
+  {
+   "name": "lmr_noisy",
+   "ebGroup": "lmr-history",
+   "vars": ["LMR_NOISY_BASE", "LMR_NOISY_DIV"],
+   "modes": [
+    { "name": "LMR_NOISY_LEVEL", "vec": [1, 0], "c": 100 },
+    { "name": "LMR_NOISY_SLOPE", "vec": [0.2, 1], "c": 400 }
+   ]
+  },
+  {
+   "name": "hist_bonus",
+   "ebGroup": "lmr-history",
+   "vars": ["HIST_BONUS_MUL", "HIST_BONUS_SUB", "HIST_BONUS_MAX"],
+   "modes": [
+    { "name": "HIST_BONUS_LEVEL", "vec": [0, 1, 0], "c": 30 },
+    { "name": "HIST_BONUS_SLOPE", "vec": [1, 4, 0], "c": 15 },
+    { "name": "HIST_BONUS_CAP", "vec": [0, 0, 1], "c": 240 }
+   ]
+  },
+  {
+   "name": "tempo",
+   "ebGroup": "eval",
+   "vars": ["TEMPO_MG", "TEMPO_EG"],
+   "modes": [
+    { "name": "TEMPO_LEVEL", "vec": [1, 1], "c": 16 },
+    { "name": "TEMPO_TILT", "vec": [1, -1], "c": 16 }
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "name": "ASP_DELTA",
+   "min": 16,
+   "max": 128,
+   "c": 6,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "ASP_DELTA" }]
+  },
+  {
+   "name": "RFP_MARGIN",
+   "min": 120,
+   "max": 800,
+   "sources": [{ "file": "params.ts", "symbol": "RFP_MARGIN" }]
+  },
+  {
+   "name": "RFP_QUAD",
+   "min": 0,
+   "max": 96,
+   "sources": [{ "file": "params.ts", "symbol": "RFP_QUAD" }]
+  },
+  {
+   "name": "RFP_IMPROVING",
+   "min": 100,
+   "max": 700,
+   "c": 30,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "RFP_IMPROVING" }]
+  },
+  {
+   "name": "RAZOR_MARGIN",
+   "min": 150,
+   "max": 1200,
+   "c": 52,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "RAZOR_MARGIN" }]
+  },
+  {
+   "name": "NMP_DEPTH_MUL",
+   "min": 48,
+   "max": 128,
+   "sources": [{ "file": "params.ts", "symbol": "NMP_DEPTH_MUL" }]
+  },
+  {
+   "name": "NMP_EVAL_DIV",
+   "min": 300,
+   "max": 2400,
+   "sources": [{ "file": "params.ts", "symbol": "NMP_EVAL_DIV" }]
+  },
+  {
+   "name": "NMP_STATIC_BASE",
+   "min": 0,
+   "max": 1400,
+   "sources": [{ "file": "params.ts", "symbol": "NMP_STATIC_BASE" }]
+  },
+  {
+   "name": "NMP_STATIC_PER",
+   "min": 0,
+   "max": 160,
+   "sources": [{ "file": "params.ts", "symbol": "NMP_STATIC_PER" }]
+  },
+  {
+   "name": "PROBCUT_MARGIN",
+   "min": 300,
+   "max": 1400,
+   "c": 95,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "PROBCUT_MARGIN" }]
+  },
+  {
+   "name": "SE_MARGIN",
+   "min": 16,
+   "max": 112,
+   "c": 5,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "SE_MARGIN" }]
+  },
+  {
+   "name": "SE_DOUBLE_MARGIN",
+   "min": 0,
+   "max": 220,
+   "c": 22,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "SE_DOUBLE_MARGIN" }]
+  },
+  {
+   "name": "FUT_BASE",
+   "min": 120,
+   "max": 950,
+   "sources": [{ "file": "params.ts", "symbol": "FUT_BASE" }]
+  },
+  {
+   "name": "FUT_PER_DEPTH",
+   "min": 80,
+   "max": 800,
+   "sources": [{ "file": "params.ts", "symbol": "FUT_PER_DEPTH" }]
+  },
+  {
+   "name": "HIST_PRUNE_LIMIT",
+   "size": 2,
+   "layout": "count",
+   "min": -4000,
+   "max": 2000,
+   "c": 200,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "HIST_PRUNE_LIMIT" }]
+  },
+  {
+   "name": "SEE_QUIET",
+   "min": 40,
+   "max": 480,
+   "c": 16,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "SEE_QUIET" }]
+  },
+  {
+   "name": "SEE_NOISY",
+   "min": 20,
+   "max": 180,
+   "c": 8,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "SEE_NOISY" }]
+  },
+  {
+   "name": "SEE_HISTORY",
+   "min": 0,
+   "max": 180,
+   "c": 10,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "SEE_HISTORY" }]
+  },
+  {
+   "name": "BAD_NOISY_FUT_MARGIN",
+   "min": 40,
+   "max": 400,
+   "c": 32,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "BAD_NOISY_FUT_MARGIN" }]
+  },
+  {
+   "name": "LMR_BASE",
+   "min": -768,
+   "max": 256,
+   "sources": [{ "file": "params.ts", "symbol": "LMR_BASE" }]
+  },
+  {
+   "name": "LMR_DIV",
+   "min": 1400,
+   "max": 3400,
+   "sources": [{ "file": "params.ts", "symbol": "LMR_DIV" }]
+  },
+  {
+   "name": "LMR_NON_PV",
+   "min": 200,
+   "max": 2200,
+   "c": 100,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_NON_PV" }]
+  },
+  {
+   "name": "LMR_NOT_IMPROVING",
+   "min": 200,
+   "max": 2200,
+   "c": 75,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_NOT_IMPROVING" }]
+  },
+  {
+   "name": "LMR_HISTORY_STEP",
+   "min": 100,
+   "max": 2000,
+   "sources": [{ "file": "params.ts", "symbol": "LMR_HISTORY_STEP" }]
+  },
+  {
+   "name": "LMR_HISTORY_DIV",
+   "min": 8400,
+   "max": 14000,
+   "sources": [{ "file": "params.ts", "symbol": "LMR_HISTORY_DIV" }]
+  },
+  {
+   "name": "LMR_CUT_NODE",
+   "min": 200,
+   "max": 2400,
+   "c": 75,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_CUT_NODE" }]
+  },
+  {
+   "name": "LMR_TT_NOISY",
+   "min": 0,
+   "max": 2048,
+   "c": 102,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_TT_NOISY" }]
+  },
+  {
+   "name": "LMR_FAIL_HIGH",
+   "min": 0,
+   "max": 2048,
+   "c": 70,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_FAIL_HIGH" }]
+  },
+  {
+   "name": "LMR_ALPHA_RAISE",
+   "min": 0,
+   "max": 1280,
+   "c": 64,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_ALPHA_RAISE" }]
+  },
+  {
+   "name": "LMR_NOISY_BASE",
+   "min": -2524,
+   "max": -524,
+   "sources": [{ "file": "params.ts", "symbol": "LMR_NOISY_BASE" }]
+  },
+  {
+   "name": "LMR_NOISY_DIV",
+   "min": 2000,
+   "max": 6500,
+   "sources": [{ "file": "params.ts", "symbol": "LMR_NOISY_DIV" }]
+  },
+  {
+   "name": "LMR_NOISY_HISTORY_DIV",
+   "min": 4500,
+   "max": 18000,
+   "c": 1300,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_NOISY_HISTORY_DIV" }]
+  },
+  {
+   "name": "LMR_DEEPER",
+   "min": 60,
+   "max": 500,
+   "c": 22,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "LMR_DEEPER" }]
+  },
+  {
+   "name": "PRUNE_BASE",
+   "min": -800,
+   "max": 256,
+   "sources": [{ "file": "params.ts", "symbol": "PRUNE_BASE" }]
+  },
+  {
+   "name": "PRUNE_DIV",
+   "min": 800,
+   "max": 2400,
+   "sources": [{ "file": "params.ts", "symbol": "PRUNE_DIV" }]
+  },
+  {
+   "name": "HIST_DEEP_MARGIN",
+   "min": 60,
+   "max": 600,
+   "c": 28,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "HIST_DEEP_MARGIN" }]
+  },
+  {
+   "name": "QS_DELTA",
+   "min": 250,
+   "max": 1600,
+   "c": 68,
+   "ebGroup": "margins",
+   "sources": [{ "file": "params.ts", "symbol": "QS_DELTA" }]
+  },
+  {
+   "name": "HIST_BONUS_MUL",
+   "min": 100,
+   "max": 500,
+   "sources": [{ "file": "params.ts", "symbol": "HIST_BONUS_MUL" }]
+  },
+  {
+   "name": "HIST_BONUS_SUB",
+   "min": 0,
+   "max": 600,
+   "sources": [{ "file": "params.ts", "symbol": "HIST_BONUS_SUB" }]
+  },
+  {
+   "name": "HIST_BONUS_MAX",
+   "min": 1200,
+   "max": 4200,
+   "sources": [{ "file": "params.ts", "symbol": "HIST_BONUS_MAX" }]
+  },
+  {
+   "name": "HIST_MALUS_MUL",
+   "min": 200,
+   "max": 950,
+   "c": 38,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "HIST_MALUS_MUL" }]
+  },
+  {
+   "name": "HIST_MALUS_MAX",
+   "min": 300,
+   "max": 1400,
+   "c": 55,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "HIST_MALUS_MAX" }]
+  },
+  {
+   "name": "HIST_ALPHA_BONUS",
+   "min": 0,
+   "max": 640,
+   "c": 30,
+   "ebGroup": "lmr-history",
+   "sources": [{ "file": "params.ts", "symbol": "HIST_ALPHA_BONUS" }]
+  },
+  {
+   "name": "CORR_MAX",
+   "min": 60,
+   "max": 360,
+   "c": 15,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_MAX" }]
+  },
+  {
+   "name": "LMP_BASE",
+   "min": 400,
+   "max": 6000,
+   "sources": [{ "file": "params.ts", "symbol": "LMP_BASE" }]
+  },
+  {
+   "name": "LMP_PER_DEPTH",
+   "min": -1600,
+   "max": 2000,
+   "sources": [{ "file": "params.ts", "symbol": "LMP_PER_DEPTH" }]
+  },
+  {
+   "name": "LMP_PER_DEPTH_SQ",
+   "min": 150,
+   "max": 1200,
+   "sources": [{ "file": "params.ts", "symbol": "LMP_PER_DEPTH_SQ" }]
+  },
+  {
+   "name": "LMP_IMPROVING_BASE",
+   "min": 1500,
+   "max": 9500,
+   "sources": [{ "file": "params.ts", "symbol": "LMP_IMPROVING_BASE" }]
+  },
+  {
+   "name": "LMP_IMPROVING_PER_DEPTH",
+   "min": -2800,
+   "max": 1800,
+   "sources": [{ "file": "params.ts", "symbol": "LMP_IMPROVING_PER_DEPTH" }]
+  },
+  {
+   "name": "LMP_IMPROVING_PER_DEPTH_SQ",
+   "min": 400,
+   "max": 2200,
+   "sources": [{ "file": "params.ts", "symbol": "LMP_IMPROVING_PER_DEPTH_SQ" }]
+  },
+  {
+   "name": "CORR_W_PAWN",
+   "min": 0,
+   "max": 640,
+   "c": 32,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_W_PAWN" }]
+  },
+  {
+   "name": "CORR_W_NONPAWN_US",
+   "min": 0,
+   "max": 640,
+   "c": 26,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_W_NONPAWN_US" }]
+  },
+  {
+   "name": "CORR_W_NONPAWN_THEM",
+   "min": 0,
+   "max": 640,
+   "c": 32,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_W_NONPAWN_THEM" }]
+  },
+  {
+   "name": "CORR_W_MINOR",
+   "min": 0,
+   "max": 640,
+   "c": 32,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_W_MINOR" }]
+  },
+  {
+   "name": "CORR_W_MAJOR",
+   "min": 0,
+   "max": 640,
+   "c": 32,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_W_MAJOR" }]
+  },
+  {
+   "name": "CORR_W_CONT",
+   "min": 0,
+   "max": 640,
+   "c": 32,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_W_CONT" }]
+  },
+  {
+   "name": "CORR_GAMMA_CONT",
+   "min": 4,
+   "max": 48,
+   "c": 4,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_GAMMA_CONT" }]
+  },
+  {
+   "name": "CORR_STEP_PAWN",
+   "min": 3,
+   "max": 30,
+   "c": 2,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_STEP_PAWN" }]
+  },
+  {
+   "name": "CORR_STEP_PIECE",
+   "min": 4,
+   "max": 36,
+   "c": 2,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_STEP_PIECE" }]
+  },
+  {
+   "name": "CORR_STEP_CONT",
+   "min": 6,
+   "max": 56,
+   "c": 3,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_STEP_CONT" }]
+  },
+  {
+   "name": "CORR_HUBER",
+   "min": 150,
+   "max": 900,
+   "c": 35,
+   "ebGroup": "deep-search",
+   "sources": [{ "file": "params.ts", "symbol": "CORR_HUBER" }]
+  },
+  {
+   "name": "TEMPO_MG",
+   "min": 0,
+   "max": 320,
+   "sources": [{ "file": "params.ts", "symbol": "TEMPO_MG" }]
+  },
+  {
+   "name": "TEMPO_EG",
+   "min": 0,
+   "max": 400,
+   "sources": [{ "file": "params.ts", "symbol": "TEMPO_EG" }]
+  },
+  {
+   "name": "SAFETY_KNIGHT_MG",
+   "min": 0,
+   "max": 500,
+   "c": 25,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_KNIGHT_MG" }]
+  },
+  {
+   "name": "SAFETY_BISHOP_MG",
+   "min": 0,
+   "max": 560,
+   "c": 28,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_BISHOP_MG" }]
+  },
+  {
+   "name": "SAFETY_ROOK_MG",
+   "min": 0,
+   "max": 600,
+   "c": 30,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_ROOK_MG" }]
+  },
+  {
+   "name": "SAFETY_QUEEN_MG",
+   "min": 0,
+   "max": 500,
+   "c": 25,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_QUEEN_MG" }]
+  },
+  {
+   "name": "SAFETY_ATTACK_MG",
+   "min": 0,
+   "max": 240,
+   "c": 12,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_ATTACK_MG" }]
+  },
+  {
+   "name": "SAFETY_WEAK_MG",
+   "min": 0,
+   "max": 320,
+   "c": 12,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_WEAK_MG" }]
+  },
+  {
+   "name": "SAFETY_NO_QUEEN_MG",
+   "min": -2600,
+   "max": -400,
+   "c": 140,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_NO_QUEEN_MG" }]
+  },
+  {
+   "name": "SAFETY_CHECK_QUEEN_MG",
+   "min": 0,
+   "max": 600,
+   "c": 35,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_CHECK_QUEEN_MG" }]
+  },
+  {
+   "name": "SAFETY_CHECK_ROOK_MG",
+   "min": 100,
+   "max": 1200,
+   "c": 60,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_CHECK_ROOK_MG" }]
+  },
+  {
+   "name": "SAFETY_CHECK_BISHOP_MG",
+   "min": 0,
+   "max": 800,
+   "c": 90,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_CHECK_BISHOP_MG" }]
+  },
+  {
+   "name": "SAFETY_CHECK_KNIGHT_MG",
+   "min": 0,
+   "max": 1000,
+   "c": 70,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_CHECK_KNIGHT_MG" }]
+  },
+  {
+   "name": "SAFETY_UNSAFE_MG",
+   "min": 0,
+   "max": 240,
+   "c": 10,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_UNSAFE_MG" }]
+  },
+  {
+   "name": "SAFETY_OFFSET_MG",
+   "min": -600,
+   "max": 300,
+   "c": 30,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_OFFSET_MG" }]
+  },
+  {
+   "name": "SAFETY_FLANK_ATTACK_MG",
+   "min": 0,
+   "max": 120,
+   "c": 8,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_FLANK_ATTACK_MG" }]
+  },
+  {
+   "name": "SAFETY_FLANK_ATTACK2_MG",
+   "min": 0,
+   "max": 140,
+   "c": 10,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_FLANK_ATTACK2_MG" }]
+  },
+  {
+   "name": "SAFETY_FLANK_DEFENSE_MG",
+   "min": -100,
+   "max": 40,
+   "c": 8,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_FLANK_DEFENSE_MG" }]
+  },
+  {
+   "name": "SAFETY_FLANK_DEFENSE2_MG",
+   "min": -120,
+   "max": 40,
+   "c": 10,
+   "ebGroup": "eval",
+   "sources": [{ "file": "params.ts", "symbol": "SAFETY_FLANK_DEFENSE2_MG" }]
+  }
+ ]
+}
