@@ -47,12 +47,16 @@ export interface BasisModeSpec {
   name: string;
   vec: number[];
   c: number;
+  /** optional shrinkage family override for this mode under two-clock EB */
+  ebGroup?: string;
 }
 
 export interface BasisGroupSpec {
   name: string;
   vars: string[];
   modes: BasisModeSpec[];
+  /** optional shrinkage family name for all modes in this block under two-clock EB */
+  ebGroup?: string;
 }
 
 export interface Block {
@@ -66,6 +70,8 @@ export interface Block {
   step?: number;
   /** optional explicit SPSA c_end in raw parameter units; overrides range/20 */
   c?: number;
+  /** optional shrinkage family name for grouped two-clock EB */
+  ebGroup?: string;
   /** element indices held at their defaults, or true for the whole block */
   fixed?: number[] | true;
   ties?: "files" | number[][];
@@ -106,6 +112,8 @@ export interface ParameterMap {
   uci?: UciSection;
   /** optional invertible linear reparameterization blocks for SPSA (emitted as basis.json) */
   groups?: BasisGroupSpec[];
+  /** optional map from EB shrinkage family name to mode or element names (emitted in basis.json) */
+  ebGroups?: Record<string, string[]>;
   blocks: Block[];
 }
 
@@ -132,6 +140,8 @@ export interface Element {
   step: number;
   /** optional explicit SPSA c_end in raw parameter units */
   c?: number;
+  /** optional shrinkage family name for grouped two-clock EB */
+  ebGroup?: string;
   type: string;
   fixed: boolean;
   slots: Slot[];
@@ -224,6 +234,9 @@ export function loadMap(path: string): LoadedMap {
     if (block.c !== undefined && (!Number.isFinite(block.c) || block.c <= 0)) {
       throw new Error(`${path}: ${block.name}'s c value ${block.c} must be a positive number`);
     }
+    if (block.ebGroup !== undefined && (typeof block.ebGroup !== "string" || !block.ebGroup)) {
+      throw new Error(`${path}: ${block.name}'s ebGroup must be a non-empty string`);
+    }
     for (const g of groups) {
       const slots: Slot[] = [];
       let value: number | undefined;
@@ -258,6 +271,7 @@ export function loadMap(path: string): LoadedMap {
         max: block.max ?? range[1],
         step: block.step ?? map.defaults?.step ?? 1,
         ...(block.c === undefined ? {} : { c: block.c }),
+        ...(block.ebGroup === undefined ? {} : { ebGroup: block.ebGroup }),
         type,
         fixed,
         slots,
@@ -266,14 +280,17 @@ export function loadMap(path: string): LoadedMap {
     }
   }
 
+  const freeByName = new Map(elements.filter((e) => !e.fixed).map((e) => [e.name, e]));
+  const claimed = new Set<string>();
+  const modeNames = new Set<string>();
   if (map.groups !== undefined) {
     if (!Array.isArray(map.groups)) throw new Error(`${path}: groups must be an array`);
-    const freeByName = new Map(elements.filter((e) => !e.fixed).map((e) => [e.name, e]));
-    const claimed = new Set<string>();
-    const modeNames = new Set<string>();
     for (const g of map.groups) {
       if (!g.name || !Array.isArray(g.vars) || !Array.isArray(g.modes) || g.vars.length === 0) {
         throw new Error(`${path}: group "${g.name ?? ""}" needs non-empty vars and modes`);
+      }
+      if (g.ebGroup !== undefined && (typeof g.ebGroup !== "string" || !g.ebGroup)) {
+        throw new Error(`${path}: group ${g.name}'s ebGroup must be a non-empty string`);
       }
       if (g.modes.length !== g.vars.length) {
         throw new Error(`${path}: group ${g.name} has ${g.modes.length} modes for ${g.vars.length} vars`);
@@ -293,11 +310,38 @@ export function loadMap(path: string): LoadedMap {
         }
         if (!m.vec.some((x) => x !== 0)) throw new Error(`${path}: mode ${m.name} vec is zero`);
         if (!Number.isFinite(m.c) || m.c <= 0) throw new Error(`${path}: mode ${m.name} c must be positive`);
+        if (m.ebGroup !== undefined && (typeof m.ebGroup !== "string" || !m.ebGroup)) {
+          throw new Error(`${path}: mode ${m.name}'s ebGroup must be a non-empty string`);
+        }
       }
     }
     for (const name of freeByName.keys()) {
       if (!claimed.has(name) && modeNames.has(name)) {
         throw new Error(`${path}: group mode "${name}" collides with ungrouped element`);
+      }
+    }
+  }
+  if (map.ebGroups !== undefined) {
+    if (!map.ebGroups || typeof map.ebGroups !== "object" || Array.isArray(map.ebGroups)) {
+      throw new Error(`${path}: ebGroups must be an object mapping family names to mode name lists`);
+    }
+    const allModeNames = new Set(modeNames);
+    for (const name of freeByName.keys()) {
+      if (!claimed.has(name)) allModeNames.add(name);
+    }
+    const assigned = new Set<string>();
+    for (const [family, members] of Object.entries(map.ebGroups)) {
+      if (!family || !Array.isArray(members)) {
+        throw new Error(`${path}: ebGroups["${family}"] must be an array of mode names`);
+      }
+      for (const name of members) {
+        if (typeof name !== "string" || !allModeNames.has(name)) {
+          throw new Error(`${path}: ebGroups["${family}"] names unknown or fixed mode "${name}"`);
+        }
+        if (assigned.has(name)) {
+          throw new Error(`${path}: mode "${name}" appears in more than one ebGroup`);
+        }
+        assigned.add(name);
       }
     }
   }

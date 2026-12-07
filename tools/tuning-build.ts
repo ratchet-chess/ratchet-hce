@@ -27,6 +27,7 @@ writeFileSync(
       return {
         ...t,
         ...(e.c === undefined ? {} : { c: e.c }),
+        ...(e.ebGroup === undefined ? {} : { ebGroup: e.ebGroup }),
         ...(e.off === undefined ? {} : { off: e.off }),
         ...(e.block === undefined ? {} : { block: e.block }),
       };
@@ -36,8 +37,14 @@ writeFileSync(
   )}\n`,
 );
 const basisOut = join(root, "basis.json");
-if (map.map.groups?.length) {
-  writeFileSync(basisOut, `${JSON.stringify({ groups: map.map.groups }, null, 1)}\n`);
+const hasGroups = Boolean(map.map.groups?.length);
+const hasEbGroups = map.map.ebGroups !== undefined && Object.keys(map.map.ebGroups).length > 0;
+if (hasGroups || hasEbGroups) {
+  const basis = {
+    groups: map.map.groups ?? [],
+    ...(hasEbGroups ? { ebGroups: map.map.ebGroups } : {}),
+  };
+  writeFileSync(basisOut, `${JSON.stringify(basis, null, 1)}\n`);
 } else {
   rmSync(basisOut, { force: true });
 }
