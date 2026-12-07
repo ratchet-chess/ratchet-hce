@@ -29,7 +29,6 @@ import {
   malusAt,
   pawnHist,
   pawnHistIndex,
-  rewardPawn,
   threatsAt,
 } from "./history";
 import {

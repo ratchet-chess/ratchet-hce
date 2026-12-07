@@ -4,9 +4,9 @@
  * 6-ply continuation history by the previous moves' piece and square, pawn history
  * by pawn structure, piece and square, and capture history by piece, square and
  * victim. A history entry moves by gravity, entry += bonus - entry * |bonus| / 16384
- * (Ethereal 0e47e9b update_history), so it stays within +-16384; a continuation entry decays
- * against its move's average entry instead (gravityFrom), and a pawn-history entry
- * stays within its own limit.
+ * (Ethereal 0e47e9b update_history), so it stays within +-16384; 1- and 2-ply continuation
+ * entries decay against their move's average entry, and Tier-2 entries (pawn, 4-ply and
+ * 6-ply continuation) use the clamped-logit residual update in search.ts within +-16384.
  *
  * The tables last between moves of a game (Stockfish 946fa476 id_loop) and are emptied
  * by newGame; a fresh go() empties them too, so a node signature starts clean.
@@ -25,7 +25,6 @@ import {
   HIST_MALUS_MAX,
   HIST_MALUS_MUL,
   HIST_MALUS_SUB,
-  HIST_PAWN_MAX,
   THREAT_HISTORY,
 } from "./params";
 import { pawnAttacks } from "./geometry";
@@ -75,12 +74,6 @@ export function clearHistory(): void {
 @inline export function gravity(table: StaticArray<i16>, i: i32, bonus: i32): void {
   const e = <i32>table[i];
   table[i] = <i16>(e + bonus - (e * abs(bonus)) / HIST_MAX);
-}
-
-/** gravity within `limit` instead of HIST_MAX; |bonus| stays under the limit */
-@inline export function gravityWithin(table: StaticArray<i16>, i: i32, bonus: i32, limit: i32): void {
-  const e = <i32>table[i];
-  table[i] = <i16>(e + bonus - (e * abs(bonus)) / limit);
 }
 
 /**
@@ -148,11 +141,6 @@ function makeThreats(p: i32): u64 {
 /** a quiet's pawn-history entry: `pt` is its piece and square, as pieceTo gives them */
 @inline export function pawnHistIndex(pt: i32): i32 {
   return pawnHistRow() | pt;
-}
-
-/** moves a quiet's pawn-history entry by `bonus` */
-@inline export function rewardPawn(pt: i32, bonus: i32): void {
-  gravityWithin(pawnHist, pawnHistIndex(pt), bonus, HIST_PAWN_MAX);
 }
 
 /**

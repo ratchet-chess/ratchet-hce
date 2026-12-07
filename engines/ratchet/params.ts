@@ -825,15 +825,14 @@ export const PROMO_NOISY = 1;
  * what a quiet's history knows, each part with an off value that gives the play before it.
  * THREAT_HISTORY 1: the butterfly table is also indexed by whether the move's from and to squares are attacked by the
  * opponent (Ethereal 341c43f underlying_quiet_history); 0 turns it off.
- * PAWN_HISTORY 1: a table by pawn structure, piece and square orders quiets beside the others, within HIST_PAWN_MAX
- * (Stockfish b0658f09 PawnHistory's 512 structures and limit 8192); 0 turns it off.
+ * PAWN_HISTORY 1: a table by pawn structure, piece and square orders quiets beside the others
+ * (Stockfish b0658f09 PawnHistory's 512 structures); 0 turns it off.
  * HIST_DEEP_MARGIN: a cut that beats beta by this much rewards and penalizes as from one ply deeper, Clockwork 641d9f5
  * Worker::search's 100 by its PAWN_MAT middlegame pawn 112; 100000000 turns it off
  * Features: Threat_History, Pawn_History, History_Heuristic.
  */
 export const THREAT_HISTORY = 1;
 export const PAWN_HISTORY = 1;
-export const HIST_PAWN_MAX = 16384;
 export const HIST_DEEP_MARGIN = 203;
 /**
  * 1: capture history is also indexed by whether the opponent attacks the capture's from square and its to square
