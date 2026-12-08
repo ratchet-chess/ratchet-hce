@@ -18,8 +18,8 @@ export const MAT_EG: StaticArray<i32> = [0, 700, 2463, 2508, 4596, 8075, 0];
  * The side to move's bonus, added as a (middlegame, endgame) pair before the
  * blend (Stash 37 Initiative). Feature: Tempo.
  */
-export const TEMPO_MG = 135;
-export const TEMPO_EG = 295;
+export const TEMPO_MG = 119;
+export const TEMPO_EG = 180;
 
 /**
  * KXK mop-up, vendor/cpw/pages/Mop-up_Evaluation.wiki: per step of the bare
@@ -371,45 +371,45 @@ export const SAFETY_STORM_EG: StaticArray<i32> = [
   0, 0, 164, -211, 164, 39, 909, 0,
 ];
 /** per attacker reaching the king's area */
-export const SAFETY_KNIGHT_MG = 191;
+export const SAFETY_KNIGHT_MG = 216;
 export const SAFETY_KNIGHT_EG = 392;
-export const SAFETY_BISHOP_MG = 264;
+export const SAFETY_BISHOP_MG = 260;
 export const SAFETY_BISHOP_EG = 314;
-export const SAFETY_ROOK_MG = 320;
+export const SAFETY_ROOK_MG = 310;
 export const SAFETY_ROOK_EG = 219;
-export const SAFETY_QUEEN_MG = 185;
+export const SAFETY_QUEEN_MG = 180;
 export const SAFETY_QUEEN_EG = 197;
 /**
  * Per attack on the area; Ethereal 12.75 SafetyAttackValue times 9/12, its
  * rescale of the count to a 9-square area left out.
  * Feature: King_Safety#Attacking_King_Zone.
  */
-export const SAFETY_ATTACK_MG = 89;
+export const SAFETY_ATTACK_MG = 98;
 export const SAFETY_ATTACK_EG = 30;
 /** per weak square of the area */
-export const SAFETY_WEAK_MG = 189;
+export const SAFETY_WEAK_MG = 200;
 export const SAFETY_WEAK_EG = -6;
 /** the attacker has no queen */
-export const SAFETY_NO_QUEEN_MG = -1232;
+export const SAFETY_NO_QUEEN_MG = -1158;
 export const SAFETY_NO_QUEEN_EG = -348;
 /** per safe check */
-export const SAFETY_CHECK_QUEEN_MG = 219;
+export const SAFETY_CHECK_QUEEN_MG = 300;
 export const SAFETY_CHECK_QUEEN_EG = 840;
-export const SAFETY_CHECK_ROOK_MG = 696;
+export const SAFETY_CHECK_ROOK_MG = 741;
 export const SAFETY_CHECK_ROOK_EG = 812;
-export const SAFETY_CHECK_BISHOP_MG = 364;
+export const SAFETY_CHECK_BISHOP_MG = 411;
 export const SAFETY_CHECK_BISHOP_EG = 1072;
-export const SAFETY_CHECK_KNIGHT_MG = 540;
+export const SAFETY_CHECK_KNIGHT_MG = 581;
 export const SAFETY_CHECK_KNIGHT_EG = 707;
 /**
  * Per unsafe check, Stash 37 UnsafeCheck; its S(18, 85) restated for
  * Ethereal 12.75 evaluateKings' divisors, then converted.
  * Feature: King_Safety#Attacking_King_Zone.
  */
-export const SAFETY_UNSAFE_MG = 65;
+export const SAFETY_UNSAFE_MG = 68;
 export const SAFETY_UNSAFE_EG = 26;
 /** the sum's offset */
-export const SAFETY_OFFSET_MG = -102;
+export const SAFETY_OFFSET_MG = -41;
 export const SAFETY_OFFSET_EG = -47;
 
 // The king's flank: its wing, four files wide, on its side's first five ranks (pieces.ts KING_FLANK). 0 turns a value
@@ -419,14 +419,14 @@ export const SAFETY_OFFSET_EG = -47;
  * KS_FLANK weights in its sum. Not taken: Stockfish 11 Evaluation::king's one count, squared, inside its king danger,
  * since this sum is squared whole. Feature: King_Safety#Square_Control.
  */
-export const SAFETY_FLANK_ATTACK_MG = 26;
+export const SAFETY_FLANK_ATTACK_MG = 34;
 export const SAFETY_FLANK_ATTACK_EG = -1;
-export const SAFETY_FLANK_ATTACK2_MG = 34;
+export const SAFETY_FLANK_ATTACK2_MG = 38;
 export const SAFETY_FLANK_ATTACK2_EG = -2;
 /** per flank square the king's side defends, and per one it defends twice */
 export const SAFETY_FLANK_DEFENSE_MG = -9;
 export const SAFETY_FLANK_DEFENSE_EG = -1;
-export const SAFETY_FLANK_DEFENSE2_MG = -25;
+export const SAFETY_FLANK_DEFENSE2_MG = -42;
 export const SAFETY_FLANK_DEFENSE2_EG = 8;
 /**
  * a penalty outside the sum, so it counts before two attackers reach the king's area: per attacked flank square,
@@ -517,7 +517,7 @@ export const COMPLEXITY_OFFSET = -769;
  * differs. Feature: Aspiration_Windows.
  */
 export const ASP_DEPTH = 4;
-export const ASP_DELTA = 56;
+export const ASP_DELTA = 52;
 
 // ------------------------ search: table, draws and repetition
 
@@ -559,9 +559,9 @@ export const UPCOMING_REP = 2;
  * and lowers its linear term. Features: Reverse_Futility_Pruning, Improving.
  */
 export const RFP_DEPTH = 7;
-export const RFP_MARGIN = 298;
-export const RFP_QUAD = 20;
-export const RFP_IMPROVING = 262;
+export const RFP_MARGIN = 324;
+export const RFP_QUAD = 16;
+export const RFP_IMPROVING = 273;
 
 /**
  * Razoring, Stash f91e750 search: depth <= 3, static eval + 120 per ply <=
@@ -570,7 +570,7 @@ export const RFP_IMPROVING = 262;
 export const RAZOR_DEPTH = 3;
 /** at this depth or less, razoring returns qsearch's score without the null-window test */
 export const RAZOR_QS_DEPTH = 2;
-export const RAZOR_MARGIN = 792;
+export const RAZOR_MARGIN = 813;
 /**
  * 1: the last clause of Stash 13ac9e7 search's razoring. When the null-window qsearch does not fail low and beats beta
  * by one ply's margin, the node is searched a ply shallower. 0 turns it off. Clockwork 641d9f5 Worker::search tests
@@ -587,8 +587,8 @@ export const RAZOR_DROP = 1;
  */
 export const NMP_DEPTH = 2;
 export const NMP_BASE = 4;
-export const NMP_DEPTH_MUL = 64;
-export const NMP_EVAL_DIV = 1239;
+export const NMP_DEPTH_MUL = 88;
+export const NMP_EVAL_DIV = 1408;
 export const NMP_EVAL_MAX = 3;
 /**
  * 1: the null move is tried at an expected cut node only (Stash f91e750 search); 0 tries it at every non-PV node, as
@@ -606,7 +606,7 @@ export const NMP_EVAL_MARGIN = 149;
  * search's gate also eases when improving, the form not taken. Feature: Null_Move_Pruning.
  */
 export const NMP_STATIC = 1;
-export const NMP_STATIC_BASE = 712;
+export const NMP_STATIC_BASE = 691;
 export const NMP_STATIC_PER = 63;
 
 /**
@@ -614,7 +614,7 @@ export const NMP_STATIC_PER = 63;
  * 103, a capture's reduced search at depth - 4. Feature: ProbCut.
  */
 export const PROBCUT_DEPTH = 6;
-export const PROBCUT_MARGIN = 818;
+export const PROBCUT_MARGIN = 762;
 export const PROBCUT_REDUCTION = 4;
 
 /**
@@ -638,14 +638,14 @@ export const SE_DEPTH = 6;
  */
 export const SE_SEARCH_ADD = 0;
 export const SE_TT_DEPTH = 3;
-export const SE_MARGIN = 59;
+export const SE_MARGIN = 61;
 export const SE_MARGIN_DIV = 16;
 /**
  * A double extension at a non-PV node whose singular search fails low by more
  * than 14, while the line has at most 10: Stash f91e750 search at its
  * PAWN_MG_SCORE 103. Feature: Singular_Extensions.
  */
-export const SE_DOUBLE_MARGIN = 114;
+export const SE_DOUBLE_MARGIN = 99;
 export const SE_DOUBLE_MAX = 10;
 /**
  * A double extension becomes a triple when the TT move is quiet and the singular search fails low by more than this,
@@ -680,12 +680,12 @@ export const CHECK_EXT = 1;
  * Features: Futility_Pruning#Move_Count_Based_Pruning, Improving.
  */
 export const LMP_DEPTH = 8;
-export const LMP_BASE = 2301;
-export const LMP_PER_DEPTH = -185;
-export const LMP_PER_DEPTH_SQ = 394;
-export const LMP_IMPROVING_BASE = 4535;
-export const LMP_IMPROVING_PER_DEPTH = -882;
-export const LMP_IMPROVING_PER_DEPTH_SQ = 1016;
+export const LMP_BASE = 2944;
+export const LMP_PER_DEPTH = -322;
+export const LMP_PER_DEPTH_SQ = 389;
+export const LMP_IMPROVING_BASE = 4949;
+export const LMP_IMPROVING_PER_DEPTH = -1220;
+export const LMP_IMPROVING_PER_DEPTH_SQ = 1088;
 
 /**
  * Futility on the reduced depth, Ethereal 0e47e9b search: eval + 77 + 52 per
@@ -693,8 +693,8 @@ export const LMP_IMPROVING_PER_DEPTH_SQ = 1016;
  * FutilityPruningHistoryLimit. Features: Futility_Pruning, Improving.
  */
 export const FUT_DEPTH = 8;
-export const FUT_BASE = 468;
-export const FUT_PER_DEPTH = 558;
+export const FUT_BASE = 486;
+export const FUT_PER_DEPTH = 560;
 export const FUT_HISTORY: StaticArray<i32> = [12000, 6000];
 
 /**
@@ -704,7 +704,7 @@ export const FUT_HISTORY: StaticArray<i32> = [12000, 6000];
  * Features: History_Leaf_Pruning, Improving.
  */
 export const HIST_PRUNE_DEPTH: StaticArray<i32> = [3, 2];
-export const HIST_PRUNE_LIMIT: StaticArray<i32> = [0, -513];
+export const HIST_PRUNE_LIMIT: StaticArray<i32> = [-52, -602];
 
 /**
  * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below SEEQuietMargin -64 per ply, noisy below SEENoisyMargin
@@ -712,15 +712,15 @@ export const HIST_PRUNE_LIMIT: StaticArray<i32> = [0, -513];
  * Feature: Static_Exchange_Evaluation#Pruning.
  */
 export const SEE_DEPTH = 9;
-export const SEE_QUIET = 144;
-export const SEE_NOISY = 81;
+export const SEE_QUIET = 161;
+export const SEE_NOISY = 86;
 /**
  * A quiet's bar moves by its history, in 1/1024 of SEE's unit per point: Clockwork f236181 Worker::search's form, at
  * Clockwork 641d9f5's see_pvs_hist_mult 17 and f236181 SEE::value's pawn 100, on a sum of tables with this limit; 0
  * turns it off. Stockfish 17 search moves a capture's bar by its capture history, the form not taken.
  * Feature: Static_Exchange_Evaluation#Pruning.
  */
-export const SEE_HISTORY = 79;
+export const SEE_HISTORY = 82;
 
 /**
  * Futility for the bad captures, Clockwork 662c568 Worker::search: at depth <= 8, not in check, once the picker
@@ -729,7 +729,7 @@ export const SEE_HISTORY = 79;
  * capture, with the victim and capture history, is the form not taken. Feature: Futility_Pruning.
  */
 export const BAD_NOISY_FUT_DEPTH = 8;
-export const BAD_NOISY_FUT_MARGIN = 176;
+export const BAD_NOISY_FUT_MARGIN = 172;
 
 /**
  * The reduced depth futility and history pruning read: depth less one ply, less base + ln(depth) ln(moves) / div, the
@@ -738,8 +738,8 @@ export const BAD_NOISY_FUT_MARGIN = 176;
  * Ethereal counts for the move itself, and 2.25, where 0e47e9b initSearch has 0.7844 and 2.4696.
  * Features: Futility_Pruning, History_Leaf_Pruning.
  */
-export const PRUNE_BASE = -320;
-export const PRUNE_DIV = 1628;
+export const PRUNE_BASE = -258;
+export const PRUNE_DIV = 1651;
 
 // ------------------------ search: reductions
 
@@ -753,9 +753,9 @@ export const PRUNE_DIV = 1628;
  * Features: Late_Move_Reductions, Improving.
  */
 export const LMR_MIN_DEPTH = 3;
-export const LMR_BASE = -104;
-export const LMR_DIV = 2190;
-export const LMR_NON_PV = 1486;
+export const LMR_BASE = -77;
+export const LMR_DIV = 2211;
+export const LMR_NON_PV = 1350;
 /**
  * 1: the non-PV term skips a node whose TT entry has the PV bit, a node that is or was on a PV (Berserk f05f9dc
  * Negamax); qsearch then keeps the bit when it stores. 0 turns it off. Clockwork 04f2f0e Worker::search takes a ply
@@ -763,10 +763,10 @@ export const LMR_NON_PV = 1486;
  * Feature: Late_Move_Reductions.
  */
 export const LMR_TT_PV = 1;
-export const LMR_NOT_IMPROVING = 997;
+export const LMR_NOT_IMPROVING = 1005;
 export const LMR_EARLY_STAGE = 1037;
-export const LMR_HISTORY_STEP = 985;
-export const LMR_HISTORY_DIV = 10838;
+export const LMR_HISTORY_STEP = 1121;
+export const LMR_HISTORY_DIV = 12921;
 export const LMR_HISTORY_MAX = 2;
 /**
  * Terms that reduce more, in 1/1024 ply, at Clockwork 641d9f5 Worker::search's tuned values: a cut node (Weiss 95b0951
@@ -774,11 +774,11 @@ export const LMR_HISTORY_MAX = 2;
  * LMR_FAIL_HIGH_COUNT times; and each time a move has raised alpha here. 0 turns a term off.
  * Feature: Late_Move_Reductions.
  */
-export const LMR_CUT_NODE = 1199;
-export const LMR_TT_NOISY = 1002;
-export const LMR_FAIL_HIGH = 1023;
+export const LMR_CUT_NODE = 1236;
+export const LMR_TT_NOISY = 1024;
+export const LMR_FAIL_HIGH = 983;
 export const LMR_FAIL_HIGH_COUNT = 3;
-export const LMR_ALPHA_RAISE = 547;
+export const LMR_ALPHA_RAISE = 565;
 /**
  * Late move reductions on noisy moves: their own base and divisor, Weiss 95b0951 InitReductions' 0.38 +
  * ln d ln m / 3.76, restated for a sum where 0 is no reduction and a node neither PV nor improving adds 2. Capture
@@ -786,16 +786,16 @@ export const LMR_ALPHA_RAISE = 547;
  * depth of 200 turns them off. Feature: Late_Move_Reductions.
  */
 export const LMR_NOISY_MIN_DEPTH = 3;
-export const LMR_NOISY_BASE = -1507;
-export const LMR_NOISY_DIV = 4214;
-export const LMR_NOISY_HISTORY_DIV = 8927;
+export const LMR_NOISY_BASE = -1608;
+export const LMR_NOISY_DIV = 3942;
+export const LMR_NOISY_HISTORY_DIV = 8076;
 /**
  * The re-search after a reduced search beats alpha: a ply deeper if it beat the best by more than LMR_DEEPER,
  * Clockwork 641d9f5 Worker::search's 94 by its PAWN_MAT middlegame pawn 112; else a ply shallower if it beat the best
  * by less than LMR_SHALLOWER per ply of depth. 100000000 and 0 turn them off.
  * Feature: Late_Move_Reductions#Re-searches.
  */
-export const LMR_DEEPER = 189;
+export const LMR_DEEPER = 169;
 export const LMR_SHALLOWER = 3;
 /** 1: a quiet's continuation history takes the re-search's result; 0 turns it off */
 export const LMR_CONT_UPDATE = 1;
@@ -833,7 +833,7 @@ export const PROMO_NOISY = 1;
  */
 export const THREAT_HISTORY = 1;
 export const PAWN_HISTORY = 1;
-export const HIST_DEEP_MARGIN = 203;
+export const HIST_DEEP_MARGIN = 217;
 /**
  * 1: capture history is also indexed by whether the opponent attacks the capture's from square and its to square
  * (Ethereal b0e3d52 underlying_capture_history). Each node that scores a capture then makes its attacked squares, a
@@ -854,12 +854,12 @@ export const CONT6 = 1;
  * History bonus and malus, Weiss c735b8f Bonus and Malus:
  * min(2418, 251 d - 267) and min(693, 532 d - 163). Feature: History_Heuristic.
  */
-export const HIST_BONUS_MUL = 341;
-export const HIST_BONUS_SUB = 168;
-export const HIST_BONUS_MAX = 2262;
-export const HIST_MALUS_MUL = 526;
+export const HIST_BONUS_MUL = 350;
+export const HIST_BONUS_SUB = 202;
+export const HIST_BONUS_MAX = 2184;
+export const HIST_MALUS_MUL = 543;
 export const HIST_MALUS_SUB = 151;
-export const HIST_MALUS_MAX = 656;
+export const HIST_MALUS_MAX = 708;
 /**
  * 1: a fail high, or a TT cut on a lower bound, takes the malus of depth + 1 from the continuation entries of the
  * parent's move, when that move is quiet and was the first one played at its node (at a TT cut: the first or second).
@@ -880,7 +880,7 @@ export const HIST_PRIOR_BONUS_DEPTH = 3;
  * Weiss c735b8f AlphaBeta and Ethereal 12.75 search. Stockfish also sets the killer and moves capture history
  * there, the parts not taken. Feature: History_Heuristic.
  */
-export const HIST_ALPHA_BONUS = 74;
+export const HIST_ALPHA_BONUS = 69;
 
 // ------------------------ search: quiescence
 
@@ -897,7 +897,7 @@ export const HIST_ALPHA_BONUS = 74;
  * searched (Weiss 95b0951 Quiescence); 0 searches every evasion, as Stash does. Stockfish 15 qsearch stops after two
  * quiet evasions, the form not taken.
  */
-export const QS_DELTA = 570;
+export const QS_DELTA = 550;
 export const QS_SEE = 1;
 export const QS_EVASIONS = 1;
 
@@ -909,19 +909,19 @@ export const QS_EVASIONS = 1;
  * weighs 1 + depth, at most 16, of 256.
  * Feature: Static_Evaluation_Correction_History.
  */
-export const CORR_MAX = 188;
+export const CORR_MAX = 208;
 /**
  * 1: a sixth table, by the last two moves, corrects the static eval (Clockwork e774be4 History::get_correction); 0
  * turns it off. Each table has its own weight out of 256 (Weiss 2a3f84c GetCorrectionHistory; unweighted Stash dcc25ed
  * sum not taken). Feature: Static_Evaluation_Correction_History.
  */
 export const CORR_CONT = 1;
-export const CORR_W_PAWN = 329;
-export const CORR_W_NONPAWN_US = 235;
-export const CORR_W_NONPAWN_THEM = 273;
-export const CORR_W_MINOR = 354;
-export const CORR_W_MAJOR = 337;
-export const CORR_W_CONT = 321;
+export const CORR_W_PAWN = 371;
+export const CORR_W_NONPAWN_US = 258;
+export const CORR_W_NONPAWN_THEM = 274;
+export const CORR_W_MINOR = 376;
+export const CORR_W_MAJOR = 315;
+export const CORR_W_CONT = 357;
 /**
  * Decoupled Ridge-LMS correction update, Ratchet's own form: each table decays by CORR_GAMMA_* / 256 and steps by
  * ((SQRT_W[min(10, depth)] * CORR_STEP_* + 8) >> 4) / 256 of the residual, with slow tables (pawns and pieces)
@@ -932,10 +932,10 @@ export const CORR_W_CONT = 321;
 export const CORR_GAMMA_PAWN = 2;
 export const CORR_GAMMA_PIECE = 5;
 export const CORR_GAMMA_CONT = 16;
-export const CORR_STEP_PAWN = 10;
-export const CORR_STEP_PIECE = 14;
-export const CORR_STEP_CONT = 22;
-export const CORR_HUBER = 450;
+export const CORR_STEP_PAWN = 9;
+export const CORR_STEP_PIECE = 15;
+export const CORR_STEP_CONT = 21;
+export const CORR_HUBER = 484;
 
 // ---------------------------------------------------------------- time
 
