@@ -26,7 +26,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 | **feature** | a technique, named by its Chess Programming Wiki page, or by a page and section as `Page#Section` where one page covers several | mechanism |
 | **implementation** | one engine's version of a feature: what it scores or decides, and under which conditions | shape |
 | **`SPEED`** | a candidate's search speed over a base's, which scales its node budget in a match | speed ratio |
-| **speed read** | `tools/speed-read.ts`: each candidate's `SPEED` over one base, each runtime read on one host that the read holds alone | `SPEED` read |
+| **speed read** | `tools/speed-read.ts`: each candidate's `SPEED` over one base, each runtime read on one host that the read holds alone; in a scaled job's setup, the base's own rate at a game's load on each host (`tools/host-checks.ts`) | `SPEED` read |
 | **conversion suite** | `tools/mate-suite.ts`: KQK and KRK starts to mate | mate test |
 | **player** | one name that a tree's `PLAYER` lists, as a match plays it: by ref, `[<ref>:][<name>][@<level>]`, or by tree, `tree:<tree>[:<name>][@<level>]` | external player |
 | **tree** | one built commit in the code export, which the runners mount | snapshot |
