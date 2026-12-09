@@ -719,7 +719,7 @@ Used in: `params.ts` BEHIND_KNIGHT_MG; `pieces.ts` knights, bishops.
 
 ## Mobility
 <!-- used-in -->
-Used in: `params.ts` MOB_KNIGHT_MG; `pieces.ts` knights, bishops, rooks, queens, pieceTerms.
+Used in: `params.ts` MOB_KNIGHT_MG; `pieces.ts` knights, bishops, rooks, queens, pieceTermsBody.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: mobility, the count of legal moves, as a term of the
   eval.

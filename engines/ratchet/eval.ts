@@ -37,7 +37,7 @@ import {
 } from "./params";
 import { DARK, FILE_H, distance, relRank } from "./geometry";
 import { FORWARD, initPawns, kingPawn, passedOf } from "./pawns";
-import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms } from "./pieces";
+import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
 import { initPsq, recordPsqParts, scratchPsq } from "./psq";
 import { resolvePsq } from "./state";
 import { S, egOf, mgOf } from "./score";
@@ -359,8 +359,8 @@ export function evalWith(cached: bool): i32 {
   const bKing = <i32>ctz(bb[8 | KING]);
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = kingPawn(cached, wKing, bKing);
-  const s =
-    psq + kp + pieceTerms(wKing, bKing, pawns, phase) + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
+  const pt = cached ? pieceTerms(wKing, bKing, pawns, phase) : pieceTermsScratch(wKing, bKing, pawns, phase);
+  const s = psq + kp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
