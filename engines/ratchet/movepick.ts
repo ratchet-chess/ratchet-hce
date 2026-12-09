@@ -30,10 +30,10 @@ import { CAPTURE_THREATS, GOOD_CAPTURE_DIV, MVV, PAWN_HISTORY, PROMO_NOISY } fro
 import { seeGe } from "./see";
 import { K_QUIET_GEN, X_GEN } from "./stats-slots";
 
-const STAGE_TT = 0;
+export const STAGE_TT = 0;
 const STAGE_GEN_NOISY = 1;
 export const STAGE_GOOD_NOISY = 2;
-const STAGE_KILLER = 3;
+export const STAGE_KILLER = 3;
 const STAGE_GEN_QUIET = 4;
 export const STAGE_QUIET = 5;
 export const STAGE_BAD_NOISY = 6;
@@ -110,7 +110,7 @@ export let pickedStage = 0;
 
 /** whether a move captures or promotes */
 @inline export function isNoisy(m: i32): bool {
-  return (m & FLAG_EP) != 0 || board[moveTo(m)] != 0 || movePromo(m) != 0;
+  return (m & (FLAG_EP | (7 << 12))) != 0 || board[moveTo(m)] != 0;
 }
 
 /**

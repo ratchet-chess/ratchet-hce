@@ -60,11 +60,11 @@ export function clearCorrection(): void {
  * two plies back, -1 where there is no such move
  */
 @inline export function contSlot(cm: i32, fm: i32): i32 {
-  return CORR_CONT != 0 && fm >= 0 && cm >= 0 ? fm + (cm >> 10) : -1;
+  return CORR_CONT != 0 && (fm | cm) >= 0 ? fm + (cm >> 10) : -1;
 }
 
 @inline function slot(table: i32, stm: i32, key: u64): i32 {
-  return (table * 2 + stm) * SIZE + <i32>(key & <u64>(SIZE - 1));
+  return (table * 2 + stm) * SIZE + (<i32>key & (SIZE - 1));
 }
 
 /**
@@ -76,11 +76,11 @@ export function clearCorrection(): void {
   const sum =
     (cont >= 0 ? CORR_W_CONT * contCorr[cont] : 0) +
     CORR_W_PAWN * corr[slot(0, stm, pawnKey)] +
-    CORR_W_NONPAWN_US * corr[slot(1 + stm, stm, nonPawnKey[stm])] +
-    CORR_W_NONPAWN_THEM * corr[slot(1 + (stm ^ 1), stm, nonPawnKey[stm ^ 1])] +
+    (stm ? CORR_W_NONPAWN_THEM : CORR_W_NONPAWN_US) * corr[slot(1, stm, nonPawnKey[0])] +
+    (stm ? CORR_W_NONPAWN_US : CORR_W_NONPAWN_THEM) * corr[slot(2, stm, nonPawnKey[1])] +
     CORR_W_MINOR * corr[slot(3, stm, minorKey)] +
     CORR_W_MAJOR * corr[slot(4, stm, majorKey)];
-  return sum / (GRAIN * WEIGHT_SCALE);
+  return (sum + ((sum >> 31) & (GRAIN * WEIGHT_SCALE - 1))) >> 16;
 }
 
 /**
@@ -91,7 +91,8 @@ export function clearCorrection(): void {
 @inline function update(table: StaticArray<i32>, i: i32, gamma: i32, step: i32, diff: i32): void {
   const old = table[i];
   const lim = CORR_MAX * GRAIN;
-  const v = old - (old * gamma) / WEIGHT_SCALE + diff * step;
+  const prod = old * gamma;
+  const v = old - ((prod + ((prod >> 31) & (WEIGHT_SCALE - 1))) >> 8) + diff * step;
   table[i] = max(-lim, min(lim, v));
 }
 

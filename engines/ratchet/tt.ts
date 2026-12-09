@@ -23,10 +23,6 @@ export const BOUND_EXACT = 3;
 const BUCKET_BYTES = 32;
 const BUCKET_ENTRIES: usize = 8;
 const ENTRY_BYTES = 8;
-const ENTRY_MOVE: usize = 0;
-const ENTRY_SCORE: usize = 2;
-const ENTRY_EVAL: usize = 4;
-const ENTRY_DEPTH: usize = 6;
 const ENTRY_FLAGS: usize = 7;
 const ENTRIES = 3;
 const FRAG_WIDTH = 21;
@@ -40,14 +36,6 @@ let block: usize = 0;
 let table: usize = 0;
 let buckets: u64 = 0;
 let generation = 0;
-
-/** a probe's fields, valid after ttProbe returns true */
-export let ttMove = 0;
-export let ttScore = 0;
-export let ttEval = 0;
-export let ttDepth = 0;
-export let ttBound = 0;
-export let ttPv = false;
 
 /**
  * The largest table, four buckets short of 1 GiB. AssemblyScript's stub runtime refuses a block of 1 GiB less its
@@ -104,6 +92,35 @@ export function ttNewSearch(): void {
   return (<i32>ctz(mask) * 3) >> 6;
 }
 
+/** byte offset from bucket base to the first matching slot: ctz is 20, 41 or 62 -> byte offset 8, 16 or 24 */
+@inline function matchOffset(mask: u64): usize {
+  return (<usize>ctz(mask) & 48) >> 1;
+}
+
+@inline export function ttEntryMove(entry: u64): i32 {
+  return <i32>entry & 0xffff;
+}
+
+@inline export function ttEntryScore(entry: u64): i32 {
+  return (<i32>entry) >> 16;
+}
+
+@inline export function ttEntryEval(entry: u64): i32 {
+  return <i32><i16>(entry >> 32);
+}
+
+@inline export function ttEntryDepth(entry: u64): i32 {
+  return <i32>(entry >> 48) & 0xff;
+}
+
+@inline export function ttEntryBound(entry: u64): i32 {
+  return <i32>(entry >> 56) & 3;
+}
+
+@inline export function ttEntryPv(entry: u64): bool {
+  return (entry & (<u64>4 << 56)) != 0;
+}
+
 /**
  * the permille of entries in the first 1000 buckets that this search stored, for UCI's hashfull: Weiss c735b8f
  * HashFull counts only the current generation, where Ethereal 0e47e9b tt_hashfull counts every filled entry.
@@ -121,20 +138,12 @@ export function ttHashfull(): i32 {
   return <i32>((<u64>used * 1000) / (<u64>n * ENTRIES));
 }
 
-/** finds `key`; on a hit sets the tt* fields and returns true */
-export function ttProbe(key: u64): bool {
+/** finds `key`; returns the packed 8-byte entry on a hit (always non-zero, since bound != 0), or 0 on a miss */
+export function ttProbe(key: u64): u64 {
   const b = bucketOf(key);
   const matches = matchMask(load<u64>(b), fragmentOf(key));
-  if (!matches) return false;
-  const e = b + BUCKET_ENTRIES + (<usize>matchSlot(matches) << 3);
-  const flags = <i32>load<u8>(e, ENTRY_FLAGS);
-  ttMove = <i32>load<u16>(e, ENTRY_MOVE);
-  ttScore = <i32>load<i16>(e, ENTRY_SCORE);
-  ttEval = <i32>load<i16>(e, ENTRY_EVAL);
-  ttDepth = <i32>load<u8>(e, ENTRY_DEPTH);
-  ttBound = flags & 3;
-  ttPv = (flags & 4) != 0;
-  return true;
+  if (!matches) return 0;
+  return load<u64>(b + matchOffset(matches));
 }
 
 /**
@@ -151,44 +160,46 @@ export function ttStore(key: u64, move: i32, score: i32, rawEval: i32, depth: i3
   const frag = fragmentOf(key);
   const frags = load<u64>(b);
   const matches = matchMask(frags, frag);
-  let idx = 0;
+  const gen8 = generation << 3;
+  let slot: usize = 0;
   if (matches) {
-    idx = matchSlot(matches);
-    const e = b + BUCKET_ENTRIES + (<usize>idx << 3);
-    const flags = <i32>load<u8>(e, ENTRY_FLAGS);
+    slot = b + matchOffset(matches);
+    const existing = load<u64>(slot);
     if (
       bound != BOUND_EXACT &&
-      depth < <i32>load<u8>(e, ENTRY_DEPTH) - 2 &&
-      (TT_AGE_STORE == 0 || flags >> 3 == generation)
+      depth < ttEntryDepth(existing) - 2 &&
+      (TT_AGE_STORE == 0 || <i32>(existing >> 59) == generation)
     ) {
       return;
     }
-    if (!stored) stored = <i32>load<u16>(e, ENTRY_MOVE);
+    if (!stored) stored = ttEntryMove(existing);
   } else {
+    let idx = 0;
     const empty = matchMask(frags, 0);
     if (empty) {
       idx = matchSlot(empty);
     } else {
-      let worst = i32.MAX_VALUE;
-      for (let i = 0; i < ENTRIES; i++) {
-        const e = b + BUCKET_ENTRIES + (<usize>i << 3);
-        const flags = <i32>load<u8>(e, ENTRY_FLAGS);
-        const value = <i32>load<u8>(e, ENTRY_DEPTH) - 8 * ((32 + generation - (flags >> 3)) & 31);
-        if (value < worst) {
-          worst = value;
-          idx = i;
-        }
-      }
+      // unroll the 3 slots: depth is at +6 and flags (gen << 3 in bits 3..7) at +7 of each 8-byte entry;
+      // 8 * ((32 + generation - (flags >> 3)) & 31) == (gen8 - (flags & 0xf8)) & 0xf8
+      const w0 = <i32>load<u16>(b, 14);
+      const w1 = <i32>load<u16>(b, 22);
+      const w2 = <i32>load<u16>(b, 30);
+      const v0 = (w0 & 0xff) - ((gen8 - ((w0 >> 8) & 0xf8)) & 0xf8);
+      const v1 = (w1 & 0xff) - ((gen8 - ((w1 >> 8) & 0xf8)) & 0xf8);
+      const v2 = (w2 & 0xff) - ((gen8 - ((w2 >> 8) & 0xf8)) & 0xf8);
+      idx = v1 < v0 ? (v2 < v1 ? 2 : 1) : v2 < v0 ? 2 : 0;
     }
     const shift = <u64>(idx * FRAG_WIDTH);
     store<u64>(b, (frags & ~(FRAG_MASK << shift)) | (frag << shift));
+    slot = b + BUCKET_ENTRIES + (<usize>idx << 3);
   }
-  const slot = b + BUCKET_ENTRIES + (<usize>idx << 3);
-  store<u16>(slot, <u16>stored, ENTRY_MOVE);
-  store<i16>(slot, <i16>score, ENTRY_SCORE);
-  store<i16>(slot, <i16>rawEval, ENTRY_EVAL);
-  store<u8>(slot, <u8>depth, ENTRY_DEPTH);
-  store<u8>(slot, <u8>(bound | (pv ? 4 : 0) | (generation << 3)), ENTRY_FLAGS);
+  const packed: u64 =
+    <u64>stored |
+    (<u64>(score & 0xffff) << 16) |
+    (<u64>(rawEval & 0xffff) << 32) |
+    (<u64>(depth & 0xff) << 48) |
+    (<u64>(bound | (pv ? 4 : 0) | gen8) << 56);
+  store<u64>(slot, packed);
 }
 
 /** the table's 15-bit move as a legal move of this position with its flags, or 0 */
