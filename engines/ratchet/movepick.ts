@@ -41,6 +41,8 @@ const STAGE_DONE = 7;
 
 /** a quiet promotion sorts first among quiets, an underpromotion last */
 const PROMO_SCORE = 1 << 20;
+/** TT move score in qsearch and ProbCut, above every capture, promotion and history score */
+export const TT_SCORE = 1 << 30;
 /** the ranks a pawn promotes from, White's then Black's */
 const RANK_7: u64 = 0xff000000000000;
 const RANK_2: u64 = 0xff00;
@@ -116,9 +118,12 @@ export let pickedStage = 0;
  * join the index (Ethereal b0e3d52 underlying_capture_history). Feature: History_Heuristic#Capture_History.
  */
 @inline export function captureIndex(m: i32, threats: u64): i32 {
-  const i = ((((<i32>board[moveFrom(m)]) << 6) | moveTo(m)) << 3) | victimOf(m);
+  const from = moveFrom(m);
+  const to = moveTo(m);
+  const v = m & FLAG_EP ? PAWN : <i32>board[to] & 7;
+  const i = ((((<i32>board[from]) << 6) | to) << 3) | v;
   if (CAPTURE_THREATS == 0) return i;
-  return (<i32>((threats >> <u64>moveFrom(m)) & 1) << 14) | (<i32>((threats >> <u64>moveTo(m)) & 1) << 13) | i;
+  return (<i32>((threats >> <u64>from) & 1) << 14) | (<i32>((threats >> <u64>to) & 1) << 13) | i;
 }
 
 /** a move's piece and square, the low half of a continuation-history index */
@@ -131,10 +136,18 @@ export let pickedStage = 0;
  * adds a queen. `threats` is captureIndex's.
  */
 @inline export function captureScore(m: i32, threats: u64): i32 {
-  let s = MVV[victimOf(m)] + <i32>captureHist[captureIndex(m, threats)];
-  const promo = movePromo(m);
-  if (promo == QUEEN) s += MVV[QUEEN];
-  else if (promo) s -= PROMO_SCORE;
+  const from = moveFrom(m);
+  const to = moveTo(m);
+  const v = m & FLAG_EP ? PAWN : <i32>board[to] & 7;
+  let idx = ((((<i32>board[from]) << 6) | to) << 3) | v;
+  if (CAPTURE_THREATS != 0) {
+    idx |= (<i32>((threats >> <u64>from) & 1) << 14) | (<i32>((threats >> <u64>to) & 1) << 13);
+  }
+  let s = MVV[v] + <i32>captureHist[idx];
+  if (m & (7 << 12)) {
+    if (movePromo(m) == QUEEN) s += MVV[QUEEN];
+    else s -= PROMO_SCORE;
+  }
   return s;
 }
 
@@ -206,78 +219,89 @@ function bestIndexSimd(from: i32, to: i32): i32 {
   return to - 4 + <i32>ctz(mask);
 }
 
-/** moves the best-scored move of [from, to) to `from` */
-@inline export function selectBest(from: i32, to: i32): void {
-  let best: i32;
-  let bs: i32;
-  if (to - from >= 8) {
-    best = bestIndexSimd(from, to);
-    bs = SCORES[best];
-  } else {
-    best = from;
-    bs = SCORES[from];
-    for (let i = from + 1; i < to; i++) {
-      const s = SCORES[i];
-      if (s > bs) {
-        bs = s;
-        best = i;
-      }
+/** first index of the maximum score in [from, to), where to - from >= 2 */
+@inline function bestIndex(from: i32, to: i32): i32 {
+  if (to - from >= 8) return bestIndexSimd(from, to);
+  let best = from;
+  let bs = SCORES[from];
+  let i = from + 1;
+  do {
+    const s = SCORES[i];
+    if (s > bs) {
+      bs = s;
+      best = i;
     }
-  }
-  if (best != from) {
-    const m = MOVES[best];
-    MOVES[best] = MOVES[from];
-    MOVES[from] = m;
-    SCORES[best] = SCORES[from];
-    SCORES[from] = bs;
-  }
+    i++;
+  } while (i < to);
+  return best;
 }
 
-/** the next move of the node at `ply`, or 0 when none is left; with `skipQuiets`, quiets are passed over */
+/** returns the best-scored move of [from, to), moving [from]'s move and score into the vacated slot */
+@inline export function pickBest(from: i32, to: i32): i32 {
+  if (to - from <= 1) return MOVES[from];
+  const best = bestIndex(from, to);
+  const m = MOVES[best];
+  if (best != from) {
+    MOVES[best] = MOVES[from];
+    SCORES[best] = SCORES[from];
+  }
+  return m;
+}
+
+/**
+ * the next move of the node at `ply`, or 0 when none is left; with `skipQuiets`, quiets are passed over.
+ * Stages are strictly monotonic, so the switch dispatches once on entry and falls straight through on
+ * empty stages instead of looping back through `br_table`.
+ */
 export function nextMove(ply: i32, skipQuiets: bool): i32 {
-  const base = ply * MAX_MOVES;
-  const tt = ttOf[ply];
-  while (true) {
-    switch (stage[ply]) {
-      case STAGE_TT: {
-        stage[ply] = STAGE_GEN_NOISY;
-        pickedStage = STAGE_TT;
-        return tt;
-      }
-      case STAGE_GEN_NOISY: {
-        let e = generateCaptures(MOVES, base);
-        // the core lists a queen promotion without a capture among the quiets; check unblocked 7th-rank pawns directly
-        // in square order so noisy generation avoids a full quiet pass (Stockfish 10 make_promotions,
-        // Stash 37 extmove_generate_pawn_noisy). Feature: Move_Ordering.
-        if (PROMO_NOISY != 0) {
-          let pawns = bb[(side << 3) | PAWN] & (side == 0 ? RANK_7 : RANK_2);
-          if (pawns) {
-            const occ = bb[0] | bb[8];
-            pawns &= side == 0 ? ~(occ >> 8) : ~(occ << 8);
-            const fwd = side == 0 ? 8 : -8;
-            while (pawns) {
-              const from = <i32>ctz(pawns);
-              pawns &= pawns - 1;
-              const m = from | ((from + fwd) << 6) | (QUEEN << 12);
-              if (isLegal(m)) MOVES[e++] = m;
-            }
+  switch (stage[ply]) {
+    case STAGE_TT: {
+      stage[ply] = STAGE_GEN_NOISY;
+      pickedStage = STAGE_TT;
+      return ttOf[ply];
+    }
+    case STAGE_GEN_NOISY: {
+      const base = ply * MAX_MOVES;
+      let e = generateCaptures(MOVES, base);
+      // the core lists a queen promotion without a capture among the quiets; check unblocked 7th-rank pawns directly
+      // in square order so noisy generation avoids a full quiet pass (Stockfish 10 make_promotions,
+      // Stash 37 extmove_generate_pawn_noisy). Feature: Move_Ordering.
+      if (PROMO_NOISY != 0) {
+        let pawns = bb[(side << 3) | PAWN] & (side == 0 ? RANK_7 : RANK_2);
+        if (pawns) {
+          const occ = bb[0] | bb[8];
+          pawns &= side == 0 ? ~(occ >> 8) : ~(occ << 8);
+          const fwd = side == 0 ? 8 : -8;
+          while (pawns) {
+            const from = <i32>ctz(pawns);
+            pawns &= pawns - 1;
+            const m = from | ((from + fwd) << 6) | (QUEEN << 12);
+            if (isLegal(m)) MOVES[e++] = m;
           }
         }
-        const ct = e > base ? captureThreatsAt(ply) : 0;
-        for (let i = base; i < e; i++) SCORES[i] = captureScore(MOVES[i], ct);
-        cur[ply] = base;
-        end[ply] = e;
-        badEnd[ply] = base;
-        stage[ply] = STAGE_GOOD_NOISY;
-        break;
       }
-      case STAGE_GOOD_NOISY: {
-        const e = end[ply];
-        let c = cur[ply];
-        while (c < e) {
-          selectBest(c, e);
-          const m = MOVES[c];
-          const s = SCORES[c];
+      cur[ply] = base;
+      end[ply] = e;
+      badEnd[ply] = base;
+      if (e > base) {
+        const ct = captureThreatsAt(ply);
+        for (let i = base; i < e; i++) SCORES[i] = captureScore(MOVES[i], ct);
+      }
+      // falls through to STAGE_GOOD_NOISY
+    }
+    case STAGE_GOOD_NOISY: {
+      const e = end[ply];
+      let c = cur[ply];
+      if (c < e) {
+        const tt = ttOf[ply];
+        do {
+          const best = e - c > 1 ? bestIndex(c, e) : c;
+          const m = MOVES[best];
+          const s = SCORES[best];
+          if (best != c) {
+            MOVES[best] = MOVES[c];
+            SCORES[best] = SCORES[c];
+          }
           c++;
           if (m == tt) continue;
           // Clockwork 26eccaa MovePicker::next: the bar for a good capture falls as its score rises, by a divisor.
@@ -289,31 +313,29 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
             continue;
           }
           cur[ply] = c;
+          stage[ply] = STAGE_GOOD_NOISY;
           pickedStage = STAGE_GOOD_NOISY;
           return m;
-        }
-        cur[ply] = c;
-        stage[ply] = STAGE_KILLER;
-        break;
+        } while (c < e);
       }
-      case STAGE_KILLER: {
+      // falls through to STAGE_KILLER
+    }
+    case STAGE_KILLER: {
+      const k = killerOf[ply];
+      if (k && !skipQuiets && !isNoisy(k) && isLegal(k)) {
         stage[ply] = STAGE_GEN_QUIET;
-        const k = killerOf[ply];
-        if (k && !skipQuiets && !isNoisy(k) && isLegal(k)) {
-          pickedStage = STAGE_KILLER;
-          return k;
-        }
-        break;
+        pickedStage = STAGE_KILLER;
+        return k;
       }
-      case STAGE_GEN_QUIET: {
-        if (skipQuiets) {
-          stage[ply] = STAGE_BAD_NOISY;
-          cur[ply] = base;
-          break;
-        }
+      // falls through to STAGE_GEN_QUIET
+    }
+    case STAGE_GEN_QUIET: {
+      if (!skipQuiets) {
         const from = end[ply];
         const e = generateQuiets(MOVES, from);
-        if (from < e) {
+        cur[ply] = from;
+        end[ply] = e;
+        if (isDefined(STATS) ? from < e : e - from > 1) {
           const cm = cmOf[ply];
           const fm = fmOf[ply];
           const f4 = f4Of[ply];
@@ -322,23 +344,24 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
           // inlined quietScore with pawnHistRow() and side offset hoisted out of the loop
           const ph = pawnHistRow();
           const sb = side << 12;
-          for (let i = from; i < e; i++) {
+          let i = from;
+          do {
             const m = MOVES[i];
-            const promo = movePromo(m);
-            if (promo) {
-              SCORES[i] = promo == QUEEN ? PROMO_SCORE : -PROMO_SCORE;
-              continue;
+            if (m & (7 << 12)) {
+              SCORES[i] = movePromo(m) == QUEEN ? PROMO_SCORE : -PROMO_SCORE;
+            } else {
+              const pt = pieceTo(m);
+              const bits = (<i32>((threats >> <u64>moveFrom(m)) & 1) << 1) | <i32>((threats >> <u64>moveTo(m)) & 1);
+              let s = <i32>butterfly[(bits << 13) | sb | (m & 4095)];
+              if (PAWN_HISTORY != 0) s += <i32>pawnHist[ph | pt];
+              if (cm >= 0) s += <i32>contHist[cm + pt];
+              if (fm >= 0) s += <i32>contHist[fm + pt];
+              if (f4 >= 0) s += <i32>contHist[f4 + pt];
+              if (f6 >= 0) s += <i32>contHist[f6 + pt];
+              SCORES[i] = s;
             }
-            const pt = pieceTo(m);
-            const bits = (<i32>((threats >> <u64>moveFrom(m)) & 1) << 1) | <i32>((threats >> <u64>moveTo(m)) & 1);
-            let s = <i32>butterfly[(bits << 13) | sb | (m & 4095)];
-            if (PAWN_HISTORY != 0) s += <i32>pawnHist[ph | pt];
-            if (cm >= 0) s += <i32>contHist[cm + pt];
-            if (fm >= 0) s += <i32>contHist[fm + pt];
-            if (f4 >= 0) s += <i32>contHist[f4 + pt];
-            if (f6 >= 0) s += <i32>contHist[f6 + pt];
-            SCORES[i] = s;
-          }
+            i++;
+          } while (i < e);
           // the generated quiets and their scores, for a read's replay of the order (core/stat.ts)
           if (isDefined(STATS)) {
             const g = statRecord(K_QUIET_GEN, 2 * (e - from));
@@ -364,66 +387,49 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
             statSet(X_GEN + ply, g);
           }
         }
-        cur[ply] = from;
-        end[ply] = e;
-        stage[ply] = STAGE_QUIET;
-        break;
       }
-      case STAGE_QUIET: {
+      // falls through to STAGE_QUIET
+    }
+    case STAGE_QUIET: {
+      if (!skipQuiets) {
         const e = end[ply];
         let c = cur[ply];
-        if (!skipQuiets) {
+        if (c < e) {
+          const tt = ttOf[ply];
           const k = killerOf[ply];
-          while (c < e) {
-            let best: i32;
-            if (e - c >= 8) {
-              best = bestIndexSimd(c, e);
-            } else {
-              best = c;
-              let bs = SCORES[c];
-              for (let i = c + 1; i < e; i++) {
-                const s = SCORES[i];
-                if (s > bs) {
-                  bs = s;
-                  best = i;
-                }
-              }
-            }
-            // one-sided swap instead of selectBest: c advances next, so MOVES[c] and SCORES[c] need no write
-            const m = MOVES[best];
-            if (best != c) {
-              MOVES[best] = MOVES[c];
-              SCORES[best] = SCORES[c];
-            }
+          do {
+            const m = pickBest(c, e);
             c++;
             if (m == tt || m == k || (PROMO_NOISY != 0 && movePromo(m) == QUEEN)) continue;
             cur[ply] = c;
+            stage[ply] = STAGE_QUIET;
             pickedStage = STAGE_QUIET;
             return m;
-          }
+          } while (c < e);
         }
-        stage[ply] = STAGE_BAD_NOISY;
-        cur[ply] = base;
-        break;
       }
-      case STAGE_BAD_NOISY: {
-        const e = badEnd[ply];
-        let c = cur[ply];
-        while (c < e) {
+      cur[ply] = ply * MAX_MOVES;
+      // falls through to STAGE_BAD_NOISY
+    }
+    case STAGE_BAD_NOISY: {
+      const e = badEnd[ply];
+      let c = cur[ply];
+      if (c < e) {
+        const tt = ttOf[ply];
+        do {
           const m = MOVES[c];
           c++;
           if (m == tt) continue;
           cur[ply] = c;
+          stage[ply] = STAGE_BAD_NOISY;
           pickedStage = STAGE_BAD_NOISY;
           return m;
-        }
-        cur[ply] = c;
-        stage[ply] = STAGE_DONE;
-        break;
+        } while (c < e);
       }
-      default:
-        return 0;
+      stage[ply] = STAGE_DONE;
+      return 0;
     }
+    default:
+      return 0;
   }
-  return 0;
 }

@@ -37,18 +37,19 @@ import {
   STAGE_BAD_NOISY,
   STAGE_GOOD_NOISY,
   STAGE_QUIET,
+  TT_SCORE,
   badNoisyRemaining,
   captureIndex,
   captureScore,
   initPicker,
   isNoisy,
   nextMove,
+  pickBest,
   pickedStage,
   pieceTo,
   quietRemaining,
   quietScore,
   resumeAfterTT,
-  selectBest,
   victimOf,
 } from "./movepick";
 import {
@@ -1044,11 +1045,12 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
     const bar = probcutBeta - staticEval;
     const base = p * MAX_MOVES;
     const e = generateCaptures(MOVES, base);
-    const ct = e > base ? captureThreatsAt(p) : 0;
-    for (let i = base; i < e; i++) SCORES[i] = MOVES[i] == tMove ? 1 << 30 : captureScore(MOVES[i], ct);
+    if (e - base > 1) {
+      const ct = captureThreatsAt(p);
+      for (let i = base; i < e; i++) SCORES[i] = MOVES[i] == tMove ? TT_SCORE : captureScore(MOVES[i], ct);
+    }
     for (let i = base; i < e; i++) {
-      selectBest(i, e);
-      const m = MOVES[i];
+      const m = pickBest(i, e);
       if (m == excl || !seeGe(m, bar)) continue;
       let pb: u64 = 0;
       if (isDefined(STATS)) {
@@ -1825,18 +1827,30 @@ function qsearch(alpha: i32, beta: i32): i32 {
   const base = p * MAX_MOVES;
   const end = generateMoves(MOVES, base, check);
   if (check && end == base) return -MATE + p;
-  // only a node in check lists quiets, so only it needs the attacked squares
-  const threats = check ? threatsAt(p) : 0;
-  const ct = end > base ? captureThreatsAt(p) : 0;
-  for (let i = base; i < end; i++) {
-    const m = MOVES[i];
-    SCORES[i] =
-      m == tMove ? 1 << 30 : isNoisy(m) ? captureScore(m, ct) + (1 << 18) : quietScore(m, -1, -1, -1, -1, threats);
+  // a single move needs no ordering, so skip threat generation and scoring; out of check every move is noisy
+  if (end - base > 1) {
+    const ct = captureThreatsAt(p);
+    if (!check) {
+      for (let i = base; i < end; i++) {
+        const m = MOVES[i];
+        SCORES[i] = m == tMove ? TT_SCORE : captureScore(m, ct);
+      }
+    } else {
+      const threats = threatsAt(p);
+      for (let i = base; i < end; i++) {
+        const m = MOVES[i];
+        SCORES[i] =
+          m == tMove
+            ? TT_SCORE
+            : isNoisy(m)
+              ? captureScore(m, ct) + (1 << 18)
+              : quietScore(m, -1, -1, -1, -1, threats);
+      }
+    }
   }
   let bestMove = 0;
   for (let i = base; i < end; i++) {
-    selectBest(i, end);
-    const m = MOVES[i];
+    const m = pickBest(i, end);
     if (!check) {
       if (!seeGe(m, 0)) continue;
       if (!movePromo(m) && deltaBase > -MATE_IN_MAX) {

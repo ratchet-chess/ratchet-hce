@@ -16,7 +16,7 @@
  */
 import { BISHOP, KING, KNIGHT, MAX_PLY, PAWN, QUEEN, ROOK, moveFrom, moveTo } from "../../core/constants";
 import { bb, hash, side } from "../../core/position";
-import { KING_ATT, KNIGHT_ATT, bishopAttacks, rookAttacks } from "../../core/tables";
+import { KING_ATT, bishopAttacks, rookAttacks } from "../../core/tables";
 import {
   CAPTURE_THREATS,
   HIST_BONUS_MAX,
@@ -38,9 +38,8 @@ export const butterfly = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() 
 const PAWN_STRUCTURES = 512;
 /** (pawn key's low bits) << 10 | (piece << 6 | square); pawnHistIndex gives it. 1 MiB */
 export const pawnHist = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * PAWN_STRUCTURES * 1024));
-/** a ply's attacked squares and the position they were made for, so a node makes them once */
-const threatSet = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * (MAX_PLY + 2)));
-const threatKey = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * (MAX_PLY + 2)));
+/** a ply's (hash key, attacked squares) cache pair, 16 bytes per ply so probe hits one cache line */
+const threatCache = memory.data(16 * (MAX_PLY + 2), 64);
 /** (previous piece << 6 | its square) << 10 | (piece << 6 | square): 16 piece codes, so 2 MiB */
 export const contHist = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * 1024 * 1024));
 /**
@@ -55,7 +54,7 @@ export function clearHistory(): void {
   for (let i = 0; i < 4 * 2 * 4096; i++) butterfly[i] = 0;
   for (let i = 0; i < PAWN_STRUCTURES * 1024; i++) pawnHist[i] = 0;
   // no position hashes to all ones in practice, and a false match would only reuse a stale set for one node
-  for (let i = 0; i < MAX_PLY + 2; i++) threatKey[i] = ~(<u64>0);
+  for (let i = 0; i < MAX_PLY + 2; i++) store<u64>(threatCache + (<usize>i << 4), ~(<u64>0));
   for (let i = 0; i < 1024 * 1024; i++) contHist[i] = 0;
   for (let i = 0; i < 4 * 16 * 64 * 8; i++) captureHist[i] = 0;
   for (let i = 0; i < MAX_PLY + 2; i++) killers[i] = 0;
@@ -82,7 +81,8 @@ export function clearHistory(): void {
  * Feature: Threat_History.
  */
 @inline export function attackedAt(p: i32): u64 {
-  if (threatKey[p] == hash) return threatSet[p];
+  const slot = threatCache + (<usize>p << 4);
+  if (load<u64>(slot) == hash) return load<u64>(slot, 8);
   return makeThreats(p);
 }
 
@@ -101,29 +101,34 @@ export function clearHistory(): void {
 
 /** makes and keeps the set attackedAt returns; apart from it so that a kept set costs its callers no call */
 function makeThreats(p: i32): u64 {
-  const c = (side ^ 1) << 3;
-  const occ = bb[0] | bb[8];
-  const pawns = bb[c | PAWN];
-  let t = pawnAttacks(pawns, c >> 3);
-  t |= KING_ATT[<i32>ctz(bb[c | KING])];
-  let n = bb[c | KNIGHT];
-  while (n) {
-    t |= KNIGHT_ATT[<i32>ctz(n)];
-    n &= n - 1;
+  const them = side ^ 1;
+  const bbBase = changetype<usize>(bb);
+  const occ = load<u64>(bbBase) | load<u64>(bbBase, 64);
+  const cBase = bbBase + (<usize>them << 6);
+  let t = pawnAttacks(load<u64>(cBase, PAWN << 3), them) | KING_ATT[<i32>ctz(load<u64>(cBase, KING << 3))];
+  // parallel all-knight attacks without a per-knight ctz loop or table lookup
+  const n = load<u64>(cBase, KNIGHT << 3);
+  const h1 = ((n >> 1) & 0x7f7f7f7f7f7f7f7f) | ((n << 1) & 0xfefefefefefefefe);
+  const h2 = ((n >> 2) & 0x3f3f3f3f3f3f3f3f) | ((n << 2) & 0xfcfcfcfcfcfcfcfc);
+  t |= (h1 << 16) | (h1 >> 16) | (h2 << 8) | (h2 >> 8);
+  const queens = load<u64>(cBase, QUEEN << 3);
+  let d = load<u64>(cBase, BISHOP << 3) | queens;
+  if (d) {
+    do {
+      t |= bishopAttacks(<i32>ctz(d), occ);
+      d &= d - 1;
+    } while (d);
   }
-  const queens = bb[c | QUEEN];
-  let d = bb[c | BISHOP] | queens;
-  while (d) {
-    t |= bishopAttacks(<i32>ctz(d), occ);
-    d &= d - 1;
+  let r = load<u64>(cBase, ROOK << 3) | queens;
+  if (r) {
+    do {
+      t |= rookAttacks(<i32>ctz(r), occ);
+      r &= r - 1;
+    } while (r);
   }
-  let r = bb[c | ROOK] | queens;
-  while (r) {
-    t |= rookAttacks(<i32>ctz(r), occ);
-    r &= r - 1;
-  }
-  threatKey[p] = hash;
-  threatSet[p] = t;
+  const slot = threatCache + (<usize>p << 4);
+  store<u64>(slot, hash);
+  store<u64>(slot, t, 8);
   return t;
 }
 
