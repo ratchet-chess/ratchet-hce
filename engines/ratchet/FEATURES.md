@@ -534,6 +534,18 @@ Used in: `eval.ts` cornerDistance, evalWith.
 - 2025-04-24, Stash 37 endgame.c eval_kbnk: 100 per step of the gap between the bare king's file and rank, after a
   flip by the bishop's color, so the score grows toward that color's corners, plus a bonus for the kings' closeness.
 
+## KPK
+<!-- used-in -->
+Used in: `eval.ts` header, evalWith; `kpk.ts` header; `params.ts` KPK_WIN.
+<!-- /used-in -->
+- 2007-08-04, Glaurung g070804 bitbase.cpp generate_kpk_bitbase: a 24 KB bitbase over all 196,608 configurations of a
+  white pawn on files a to d, both kings and the side to move, built by retrograde iteration at startup.
+- 2022-04-18, Stockfish 15 bitbase.cpp Bitbases::init, endgame.cpp Endgame<KPK>: the same 196,608-state bitbase ordered
+  by pawn rank from the seventh downward so classification converges in fifteen passes; a won position scores
+  VALUE_KNOWN_WIN plus an endgame pawn and the pawn's rank.
+- 2025-04-24, Stash 37 kpk_bitbase.c kpk_bitbase_init, endgame.c eval_kpk: the same rank-ordered 24 KB bitbase; a won
+  position scores VICTORY plus an endgame pawn and three times the pawn's rank.
+
 ## Killer_Heuristic
 <!-- used-in -->
 Used in: `history.ts` header; `movepick.ts` header; `search.ts` updateHistories, search.

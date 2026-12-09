@@ -3,13 +3,13 @@
  * (pawns.ts), the terms that read attack maps (pieces.ts), complexity, tapered
  * between middlegame and endgame by phase (Fruit 2.1 material_comp_info's form;
  * PeSTO's phase weights) after the endgame half is scaled (Stash 37 eval_scale_endgame), the side
- * to move's tempo, insufficient material, the wrong bishop with rook pawns, and KXK mop-up. Scores are for the
- * side to move, in the engine's unit.
+ * to move's tempo, insufficient material, KPK bitbase, the wrong bishop with rook pawns, and KXK mop-up. Scores are
+ * for the side to move, in the engine's unit.
  *
  * The search reads the packed (middlegame, endgame) sum that state.ts keeps
  * lazily per king perspective (psq.ts, psq-tables.ts). evaluateScratch() recomputes it from
  * params.ts and psq-tables.ts, so a tuning build that sets a table at run time is scored with its new values.
- * Features: Tapered_Eval, Draw_Evaluation, Initiative, Tempo, Wrong_Color_Bishop_and_Rook_Pawn, Mop-up_Evaluation.
+ * Features: Tapered_Eval, Draw_Evaluation, KPK, Initiative, Tempo, Wrong_Color_Bishop_and_Rook_Pawn, Mop-up_Evaluation.
  */
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
 import { bb, hash, side } from "../../core/position";
@@ -19,6 +19,9 @@ import {
   COMPLEXITY_FLANKS,
   COMPLEXITY_OFFSET,
   COMPLEXITY_PAWNS,
+  KPK_KING,
+  KPK_RANK,
+  KPK_WIN,
   MAT_EG,
   MAT_MG,
   MOPUP_CLOSE,
@@ -36,6 +39,7 @@ import {
   TEMPO_MG,
 } from "./params";
 import { DARK, FILE_H, distance, relRank } from "./geometry";
+import { initKpk, kpkWins } from "./kpk";
 import { FORWARD, initPawns, kingPawn, passedOf } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
 import { initPsq, recordPsqParts, scratchPsq } from "./psq";
@@ -45,6 +49,7 @@ import {
   B_BASE,
   B_DRAWN,
   B_FULL_PHASE,
+  B_KPK,
   B_MINORS_ONE_PAWN,
   B_MINOR_PAWN_DRAW,
   B_NO_PAWNS_GRADED,
@@ -63,6 +68,8 @@ import {
   E_MOP,
   E_PHASE,
   E_SCALE,
+  E_SUB_BASE,
+  E_SUB_COUNT,
   E_TEMPO_EG,
   E_TEMPO_MG,
   X_EVAL,
@@ -76,6 +83,7 @@ const PHASE_MAX = 24;
 
 /** fills the eval's tables from params.ts */
 export function initEval(): void {
+  initKpk();
   initPawns();
   initPieces();
   initPsq();
@@ -351,6 +359,31 @@ export function evalWith(cached: bool): i32 {
     // already holds those endings near a draw
     if (wMinors == 2 && popcnt(bb[KNIGHT]) == 2 && bMinors <= 1) return 0;
     if (bMinors == 2 && popcnt(bb[8 | KNIGHT]) == 2 && wMinors <= 1) return 0;
+  }
+  // exact 24 KB KPK bitbase (kpk.ts): drawn KPK returns 0, won KPK returns a known-win progress score
+  // (Stockfish 15 Endgame<KPK> and Stash 37 eval_kpk). Feature: KPK.
+  if (!(rooks | queens) && !(wMinors | bMinors) && popcnt(pawns) == 1) {
+    const strong = bb[PAWN] != 0 ? 0 : 1;
+    const wKing = <i32>ctz(bb[KING]);
+    const bKing = <i32>ctz(bb[8 | KING]);
+    const psq = <i32>ctz(pawns);
+    if (!kpkWins(strong, wKing, bKing, psq, side)) return 0;
+    const stop = strong == 0 ? psq + 8 : psq - 8;
+    const sKing = strong == 0 ? wKing : bKing;
+    const won = KPK_WIN + MAT_EG[PAWN] + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
+    if (isDefined(STATS)) {
+      statSet(X_EVAL + E_MG, 0);
+      statSet(X_EVAL + E_EG, 0);
+      statSet(X_EVAL + E_SCALE, 0);
+      statSet(X_EVAL + E_PHASE, 0);
+      statSet(X_EVAL + E_BRANCH, B_KPK);
+      statSet(X_EVAL + E_MOP, strong == 0 ? won : -won);
+      for (let i = 0; i < E_SUB_COUNT * 4; i++) statSet(X_EVAL + E_SUB_BASE + i, 0);
+      statSet(X_EVAL + E_TEMPO_MG, 0);
+      statSet(X_EVAL + E_TEMPO_EG, 0);
+      statSet(X_EVAL + E_COMPLEXITY_EG, 0);
+    }
+    return side == strong ? won : -won;
   }
 
   let phase = wMinors + bMinors + 2 * <i32>popcnt(rooks) + 4 * <i32>popcnt(queens);

@@ -32,6 +32,14 @@ export const MOPUP_CLOSE = 32;
  * step along an edge toward that corner gains even where the edge term falls
  */
 export const MOPUP_CORNER = 160;
+/**
+ * Known-win score for a bitbase-won KPK ending (kpk.ts): base bonus added to MAT_EG[PAWN], per relative rank of the
+ * pawn, and per step the strong king nears the pawn's stop square (Stockfish 15 Endgame<KPK> and Stash 37 eval_kpk).
+ * Scaled below Ratchet's KRvK and KNPvK evals because Ratchet has no separate known-win score band. Feature: KPK.
+ */
+export const KPK_WIN = 1000;
+export const KPK_RANK = 64;
+export const KPK_KING = 8;
 
 // King piece-square tables from White's side, indexed by square: a1 = 0, so rank 1 is
 // the first row. Non-king piece-square tables are horizontally mirrored and king-bucketed

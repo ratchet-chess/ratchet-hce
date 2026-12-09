@@ -41,7 +41,7 @@ const p = await readParts(dataset, maxPhase, limit, from);
 
 const buckets = new Map<string, number[]>();
 for (let i = 0; i < p.count; i++) {
-  if (p.branch[i] === slots.B_DRAWN || p.branch[i] === slots.B_FULL_PHASE) continue;
+  if (p.branch[i] === slots.B_DRAWN || p.branch[i] === slots.B_FULL_PHASE || p.branch[i] === slots.B_KPK) continue;
   const key = bucketOf(p, i, by);
   let list = buckets.get(key);
   if (!list) buckets.set(key, (list = []));
