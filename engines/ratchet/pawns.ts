@@ -53,6 +53,7 @@ import {
   STORM_EG,
   STORM_MG,
 } from "./params";
+import { PP_OE_EG, PP_OE_MG, PP_OO_EG, PP_OO_MG } from "./kp-tables";
 import { FILE_H, RANK_1, distance, pawnAttacks, pawnAttacks2, relRank } from "./geometry";
 import { S, egOf, mgOf } from "./score";
 import { pawnKey } from "./state";
@@ -64,6 +65,13 @@ import { E_SUB_BASE, E_SUB_PASSERS, E_SUB_PAWNS, E_SUB_SHELTER, E_TMP_KP_PASS, X
 export const FORWARD = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 128));
 /** by color and square: the squares ahead on the neighboring files, which its pawn may one day attack */
 const SPAN = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 128));
+
+/** pre-packed SWAR (mg, eg) pawn-pair tables expanded at init from kp-tables.ts, mirrored to own king's wing */
+const PP_OO = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2304));
+const PP_OE = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2304));
+/** preallocated scratch buffers for mirrored pawn indices (0..47) inside sideValue */
+const PP_OWN = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+const PP_ENE = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 
 export function initPawns(): void {
   for (let s = 0; s < 64; s++) {
@@ -83,6 +91,17 @@ export function initPawns(): void {
     SPAN[s] = side & wAhead;
     SPAN[64 + s] = side & bAhead;
   }
+  let tri = 0;
+  for (let a = 0; a < 48; a++) {
+    PP_OO[a * 48 + a] = 0;
+    for (let b = a + 1; b < 48; b++) {
+      const score = S(<i32>PP_OO_MG[tri], <i32>PP_OO_EG[tri]);
+      PP_OO[a * 48 + b] = score;
+      PP_OO[b * 48 + a] = score;
+      tri++;
+    }
+  }
+  for (let i = 0; i < 2304; i++) PP_OE[i] = S(<i32>PP_OE_MG[i], <i32>PP_OE_EG[i]);
   clearPawns();
 }
 
@@ -242,6 +261,37 @@ function sideValue(
     const r = relRank(<i32>ctz(defenders), us);
     v += S(PAWN_DEFENDER_MG[r], PAWN_DEFENDER_EG[r]);
     defenders &= defenders - 1;
+  }
+
+  // king-wing-mirrored own-own and own-enemy pawn pairs, cached in kpTable (Stash 37 king_pawn_probe) with the
+  // horizontal king-wing mirror of Caissa 1.2 PSQT.cpp. Rejected: adjacent-file-only pairs (pawnpair-local),
+  // pawn-file-mirrored pairs (pawnpair-all), and a king-king table (kingpair), all of which trailed across every
+  // validation slice. Features: Pawn_Structure, Pawn_Hash_Table.
+  const xor = (us != 0 ? 56 : 0) ^ ((ourKing & 7) >= 4 ? 7 : 0);
+  let nOwn = 0;
+  b = ours;
+  while (b) {
+    const q = (<i32>ctz(b) ^ xor) - 8;
+    b &= b - 1;
+    if (<u32>q < 48 && nOwn < 16) unchecked((PP_OWN[nOwn++] = q));
+  }
+  if (nOwn > 0) {
+    let nEne = 0;
+    b = theirs;
+    while (b) {
+      const q = (<i32>ctz(b) ^ xor) - 8;
+      b &= b - 1;
+      if (<u32>q < 48 && nEne < 16) unchecked((PP_ENE[nEne++] = q));
+    }
+    for (let i = 0; i < nOwn; i++) {
+      const row = unchecked(PP_OWN[i]) * 48;
+      for (let j = i + 1; j < nOwn; j++) {
+        v += unchecked(PP_OO[row + unchecked(PP_OWN[j])]);
+      }
+      for (let j = 0; j < nEne; j++) {
+        v += unchecked(PP_OE[row + unchecked(PP_ENE[j])]);
+      }
+    }
   }
 
   // passed pawns: most-advanced pawn on its file only (Stockfish f2430bf0, Fruit 2.1 pawn_comp_info; Weiss 2.0
