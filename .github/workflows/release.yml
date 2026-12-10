@@ -43,10 +43,14 @@ jobs:
           bun run test
           bun tools/citations.ts
 
-      - name: Install wasm2c (upstream WABT) and SIMDe
+      - name: Install wasm2c (upstream WABT), SIMDe, the Android NDK and qemu-user
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libsimde-dev gcc-mingw-w64-x86-64
+          sudo apt-get install -y -qq libsimde-dev gcc-mingw-w64-x86-64 qemu-user
+          # the Android build's compiler; qemu-aarch64 runs that build's bench in tools/package.ts
+          NDK_VER=28.2.13676358
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VER" > /dev/null
+          echo "$ANDROID_HOME/ndk/$NDK_VER/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
           WABT_VER=1.0.42
           WABT_SHA=84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131
           curl -fsSL "https://github.com/WebAssembly/wabt/releases/download/${WABT_VER}/wabt-${WABT_VER}-linux-x64.tar.gz" \
@@ -56,12 +60,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/simde"
           cp -r /usr/include/simde "$RUNNER_TEMP/simde/"
 
-      - name: Package WASI, Worker, Linux and Windows native builds
+      - name: Package WASI, Worker, Linux, Windows and Android native builds
         id: info
         run: |
           WABT="$RUNNER_TEMP/wabt-1.0.42"
-          # Build WASI, JS Worker, Linux x86-64/v3, Windows x86-64/v3, and THIRD-PARTY-NOTICES.txt
-          out=$(bun tools/package.ts --wabt "$WABT" --simde "$RUNNER_TEMP/simde")
+          # Build WASI, JS Worker, Linux x86-64/v3, Windows x86-64/v3, Android arm64, and THIRD-PARTY-NOTICES.txt
+          native=linux-x86-64,linux-x86-64-v3,windows-x86-64,windows-x86-64-v3,android-arm64
+          out=$(bun tools/package.ts --wabt "$WABT" --simde "$RUNNER_TEMP/simde" --native "$native")
           dir=$(printf '%s\n' "$out" | head -n1)
           name=$(basename "$dir")
           sig_line=$(bun bench/search.ts --engine ratchet --repeat 1 --warmup 1 | grep -oE 'd[0-9]+[[:space:]]+signature [0-9]+' | head -n1)
@@ -76,7 +81,7 @@ jobs:
           cp "tmp/package/$name/engine.c" "tmp/package/$name/engine.h" dist/wasm2c-src/
           cp "$WABT/include/wasm-rt"*.h "$WABT/share/wabt/wasm2c/wasm-rt"* dist/wasm2c-src/
 
-      - name: Upload WASI, Linux, Windows and C translation artifacts
+      - name: Upload WASI, Linux, Windows, Android and C translation artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-core
@@ -87,6 +92,7 @@ jobs:
             dist/${{ steps.info.outputs.name }}/${{ steps.info.outputs.name }}-linux-x86-64-v3
             dist/${{ steps.info.outputs.name }}/${{ steps.info.outputs.name }}-windows-x86-64.exe
             dist/${{ steps.info.outputs.name }}/${{ steps.info.outputs.name }}-windows-x86-64-v3.exe
+            dist/${{ steps.info.outputs.name }}/${{ steps.info.outputs.name }}-android-arm64
             dist/${{ steps.info.outputs.name }}/THIRD-PARTY-NOTICES.txt
             dist/wasm2c-src/
 
@@ -191,7 +197,8 @@ jobs:
       - name: Assemble final release directory and SHA256SUMS
         run: |
           rm -rf stage/wasm2c-src
-          chmod +x "stage/$NAME/$NAME-linux-x86-64" "stage/$NAME/$NAME-linux-x86-64-v3" "stage/$NAME/$NAME-macos-arm64"
+          chmod +x "stage/$NAME/$NAME-linux-x86-64" "stage/$NAME/$NAME-linux-x86-64-v3" "stage/$NAME/$NAME-macos-arm64" \
+            "stage/$NAME/$NAME-android-arm64"
           cd "stage/$NAME"
           sha256sum \
             "$NAME.wasm" \
@@ -201,6 +208,7 @@ jobs:
             "$NAME-windows-x86-64.exe" \
             "$NAME-windows-x86-64-v3.exe" \
             "$NAME-macos-arm64" \
+            "$NAME-android-arm64" \
             THIRD-PARTY-NOTICES.txt > SHA256SUMS
           sha256sum -c SHA256SUMS
 
@@ -222,8 +230,9 @@ jobs:
           {
             echo "Ratchet HCE \`$TAG\`."
             echo ""
-            echo "- **Node signature (bench depth $DEPTH):** \`$SIGNATURE\` (verified identical across WASI, Linux, Windows, and macOS builds)"
+            echo "- **Node signature (bench depth $DEPTH):** \`$SIGNATURE\` (verified identical across WASI, Linux, Windows, macOS, and Android builds)"
             echo "- **Recommended desktop binary:** \`$NAME-linux-x86-64-v3\`, \`$NAME-windows-x86-64-v3.exe\`, or \`$NAME-macos-arm64\` (use non-v3 if your x86-64 CPU lacks AVX2/BMI2)"
+            echo "- **Android binary:** \`$NAME-android-arm64\`, a static arm64 build for GUIs that load a UCI engine"
             echo "- **Play online:** https://ratchetchess.com/"
             echo ""
             echo "## SHA256SUMS"
@@ -239,6 +248,7 @@ jobs:
             "stage/$NAME/$NAME-windows-x86-64.exe"
             "stage/$NAME/$NAME-windows-x86-64-v3.exe"
             "stage/$NAME/$NAME-macos-arm64"
+            "stage/$NAME/$NAME-android-arm64"
             "stage/$NAME/THIRD-PARTY-NOTICES.txt"
             "stage/$NAME/SHA256SUMS"
           )

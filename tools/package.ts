@@ -14,14 +14,16 @@
  *   SHA256SUMS
  * where <name> is ratchetHCE-<version>, so its files differ from ratchet's. Run `bun run build:wasm` first.
  *
- * --native lists the native targets (default Linux and Windows x86-64/x86-64-v3; pass `macos-arm64` on macOS, or
- * empty string to skip native builds). --wabt and --simde override nixpkgs lookups when Nix is not installed.
+ * --native lists the native targets (default Linux and Windows x86-64/x86-64-v3; pass `macos-arm64` on macOS,
+ * `android-arm64` with the Android NDK's bin/ on PATH, or empty string to skip native builds). --wabt and --simde
+ * override nixpkgs lookups when Nix is not installed.
  * --bun is empty by default (Bun executables are omitted from releases); pass comma-separated Bun --target names
  * to build them.
  *
  * Every runnable file prints its node signature with `bench`. Before it writes SHA256SUMS, the tool runs `bench`
- * on each file this host can execute (Windows builds under Wine when wine64 is installed on non-Windows), at
- * bench/search.ts's depth for the engine, and fails if any count differs from the engine's node signature.
+ * on each file this host can execute (Windows builds under Wine when wine64 is installed on non-Windows, the Android
+ * build under qemu-aarch64 when it is installed on another CPU), at bench/search.ts's depth for the engine, and fails
+ * if any count differs from the engine's node signature.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -57,6 +59,10 @@ const NATIVE: Record<string, { cc: string; flags: string[]; exe: string }> = {
     exe: ".exe",
   },
   "macos-arm64": { cc: "clang", flags: ["-arch", "arm64", "-lpthread", "-lm"], exe: "" },
+  // Static, as Stockfish's Android build is: no Android loader, so qemu-aarch64 or any arm64 Linux runs its bench.
+  // Bionic holds pthreads. NDK r28 and later align segments to the 16 KB pages of newer devices. -s drops the
+  // debug info that the NDK's static libc brings.
+  "android-arm64": { cc: "aarch64-linux-android29-clang", flags: ["-static", "-s", "-lm"], exe: "" },
 };
 const DEFAULT_NATIVE = ["linux-x86-64", "linux-x86-64-v3", "windows-x86-64", "windows-x86-64-v3"];
 
@@ -222,8 +228,10 @@ const tool = run("bun", ["bench/search.ts", "--engine", ENGINE, "--repeat", "1",
 const found = /d(\d+)\s+signature (\d+)/.exec(tool);
 if (!found) throw new Error(`no signature from bench/search.ts:\n${tool}`);
 const [depth, signature] = [found[1], Number(found[2])];
-const wine =
-  process.platform === "win32" ? "" : spawnSync("sh", ["-c", "command -v wine64"], { encoding: "utf8" }).stdout.trim();
+const which = (cmd: string) =>
+  process.platform === "win32" ? "" : spawnSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).stdout.trim();
+const wine = which("wine64");
+const qemuArm64 = process.arch === "arm64" ? "" : which("qemu-aarch64");
 const hostOs = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : process.platform;
 const hostArch = process.arch === "x64" ? "x86-64" : process.arch;
 const cpuFlags =
@@ -237,6 +245,9 @@ for (const f of files) {
   else if (f.endsWith(".js") || f.endsWith(".txt")) continue;
   else if (f.endsWith(".exe") && hostOs !== "windows") {
     if (wine && process.arch === "x64" && (!f.includes("-v3") || hasV3)) cmd = [wine, join(dir, f)];
+  } else if (f.includes("-android-arm64")) {
+    if (process.platform === "linux" && process.arch === "arm64") cmd = [join(dir, f)];
+    else if (qemuArm64) cmd = [qemuArm64, join(dir, f)];
   } else if (f.includes(`-${hostOs}-${hostArch}`) && (!f.includes("-v3") || hasV3)) {
     cmd = [join(dir, f)];
   }
