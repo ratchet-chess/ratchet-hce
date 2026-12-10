@@ -15,11 +15,47 @@
  * The tables' index follows engines/ratchet/psq.ts: a king's view of the board, mirrored so the king stands on
  * files a-d, its square as the bucket, then the piece's class and its square in that view.
  */
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { Position } from "../texel/dataset.ts";
 
 export const RECORD = 32;
 export const META = 4;
+/** records per in-memory chunk (4,194,304 records = 128 MiB of .pos / 32 MiB of .meta), supporting > 4 GiB files */
+export const CHUNK_SHIFT = 22;
+export const CHUNK_RECORDS = 1 << CHUNK_SHIFT;
+export const CHUNK_MASK = CHUNK_RECORDS - 1;
+const READ_SLICE = 32 * 1024 * 1024;
 export const NO_SCORE = -32768;
+
+/** reads a fixed-record binary file into SharedArrayBuffer chunks of CHUNK_RECORDS each, supporting > 4 GiB files */
+export function loadSharedChunks(path: string, recordBytes: number): { chunks: SharedArrayBuffer[]; count: number } {
+  const size = statSync(path).size;
+  if (size % recordBytes !== 0) throw new Error(`${path}: size ${size} is not a multiple of ${recordBytes}`);
+  const count = size / recordBytes;
+  const chunks: SharedArrayBuffer[] = [];
+  const fd = openSync(path, "r");
+  try {
+    let rem = count;
+    while (rem > 0) {
+      const n = Math.min(rem, CHUNK_RECORDS);
+      const bytes = n * recordBytes;
+      const sab = new SharedArrayBuffer(bytes);
+      const view = new Uint8Array(sab);
+      let off = 0;
+      while (off < bytes) {
+        const len = Math.min(READ_SLICE, bytes - off);
+        const got = readSync(fd, view, off, len, null);
+        if (got <= 0) throw new Error(`${path}: unexpected EOF at chunk ${chunks.length} offset ${off}`);
+        off += got;
+      }
+      chunks.push(sab);
+      rem -= n;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return { chunks, count };
+}
 /** the engine's units in a centipawn */
 export const UNITS_PER_CP = 4;
 export const PHASE_MAX = 24;

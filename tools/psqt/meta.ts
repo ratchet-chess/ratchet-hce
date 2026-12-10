@@ -22,7 +22,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import * as slots from "../../engines/ratchet/stats-slots.ts";
@@ -149,18 +149,44 @@ if (!isMainThread) {
     return new Int16Array(meta);
   };
 
-  /** a position file's metadata, read in chunks */
-  const readFile = async (name: string) => {
-    const file = readFileSync(join(posDir, `${name}.pos`));
-    const count = file.byteLength / RECORD;
-    const meta = new Int16Array(count * META);
-    for (let from = 0; from < count; from += CHUNK) {
-      const n = Math.min(CHUNK, count - from);
-      const shared = new SharedArrayBuffer(n * RECORD);
-      new Uint8Array(shared).set(file.subarray(from * RECORD, (from + n) * RECORD));
-      meta.set(await read("pos", shared, n, name), from * META);
+  /** a position file's metadata, read in chunks via fd reads so > 4 GiB files work cleanly */
+  const readFile = async (name: string, outPath?: string) => {
+    const posPath = join(posDir, `${name}.pos`);
+    const size = statSync(posPath).size;
+    if (size % RECORD !== 0) throw new Error(`${posPath}: size ${size} is not a multiple of ${RECORD}`);
+    const count = size / RECORD;
+    const inFd = openSync(posPath, "r");
+    const outFd = outPath ? openSync(outPath, "w") : -1;
+    const fullMeta = outPath ? null : new Int16Array(count * META);
+    const readSlice = 32 * 1024 * 1024;
+    try {
+      for (let from = 0; from < count; from += CHUNK) {
+        const n = Math.min(CHUNK, count - from);
+        const bytes = n * RECORD;
+        const shared = new SharedArrayBuffer(bytes);
+        const view = new Uint8Array(shared);
+        let off = 0;
+        while (off < bytes) {
+          const got = readSync(inFd, view, off, Math.min(readSlice, bytes - off), null);
+          if (got <= 0) throw new Error(`${posPath}: unexpected EOF at record ${from}`);
+          off += got;
+        }
+        const part = await read("pos", shared, n, name);
+        if (outFd >= 0) {
+          const outBytes = new Uint8Array(part.buffer, part.byteOffset, part.byteLength);
+          let wOff = 0;
+          while (wOff < outBytes.byteLength) {
+            wOff += writeSync(outFd, outBytes, wOff, Math.min(readSlice, outBytes.byteLength - wOff));
+          }
+        } else {
+          fullMeta!.set(part, from * META);
+        }
+      }
+    } finally {
+      closeSync(inFd);
+      if (outFd >= 0) closeSync(outFd);
     }
-    return meta;
+    return { meta: fullMeta, count };
   };
 
   const report = (name: string, meta: Int16Array, keep?: (p: number) => boolean) => {
@@ -178,7 +204,7 @@ if (!isMainThread) {
   };
   if (!validOnly) mkdirSync(outDir, { recursive: true });
 
-  const validMeta = await readFile("valid");
+  const validMeta = (await readFile("valid")).meta!;
   save("valid.meta", validMeta);
   report("valid", validMeta);
 
@@ -210,14 +236,13 @@ if (!isMainThread) {
   }
 
   if (!validOnly) {
-    const trainMeta = await readFile("train");
-    save("train.meta", trainMeta);
+    const { count: trainCount } = await readFile("train", join(outDir, "train.meta"));
     const record = {
       format: "ratchet-psqt-meta-v1",
       stats: sha256(readFileSync(STATS)),
       positions: {
         manifest: sha256(readFileSync(join(posDir, "manifest.json"))),
-        train: trainMeta.length / META,
+        train: trainCount,
         valid: validMeta.length / META,
       },
       ...(blend ? { blend: { file: basename(blend), sha256: sha256(readFileSync(blend)), ...blendCounts } } : {}),

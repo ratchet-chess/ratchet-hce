@@ -9,6 +9,12 @@
  *   <meta-dir>            meta.ts's output for this tree's eval
  *   <out.f32>             the fitted tables, for tools/psqt/write.ts
  *   --k <x>               the K the fit holds (default: the K of tools/texel/maps/ratchet.json)
+ *   --score-k <x>         the K that turns the main set's search scores into win probabilities (default: --k)
+ *   --eg-pos <dir>        optional endgame positions folder to mix into training batches
+ *   --eg-meta <dir>       meta.ts's output for --eg-pos
+ *   --eg-share <x>        the share of a batch from --eg-pos (default 0)
+ *   --eg-score-k <x>      the K for --eg-pos search scores (default: --score-k)
+ *   --blend-score-k <x>   the K for the blend's scored positions (default: --k)
  *   --wdl <x>             the result's weight in a scored position's target (default 0.5)
  *   --l2 <x>              the decay that pulls a bucket toward the shared table (default 0.01)
  *   --scored <x>          the share of a batch from the blend's positions with a score (default 0.05)
@@ -50,6 +56,8 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { fitK, lossAt } from "./loss.ts";
 import {
   BUCKETS,
+  CHUNK_MASK,
+  CHUNK_SHIFT,
   EVAL_MAX,
   META,
   type Pieces,
@@ -60,6 +68,7 @@ import {
   blankMeta,
   blankPieces,
   bucketOf,
+  loadSharedChunks,
   mirrorOf,
   readMeta,
   readPieces,
@@ -95,10 +104,15 @@ const WEIGHTS = KING + 128;
 interface Settings {
   /** the engine's units in one unit of the sigmoid's input, at the held K */
   unitsPerLogit: number;
+  /** logit-per-centipawn multipliers for the main, endgame and blend search-score targets */
+  scorePerCp: number;
+  egScorePerCp: number;
+  blendScorePerCp: number;
   wdl: number;
   l2: number;
   scored: number;
   unscored: number;
+  egShare: number;
 }
 
 /** a worker's order: play `batches` batches from batch `first` at `rate`, or read the validation set's loss */
@@ -185,12 +199,13 @@ type Present = (pieces: Pieces, out: Float64Array) => void;
  */
 function fill(
   k: Kernel,
-  records: Uint8Array,
-  meta: Int16Array,
+  recordChunks: Uint8Array[],
+  metaChunks: Int16Array[],
   order: Int32Array | null,
   start: number,
   end: number,
   s: Settings,
+  scorePerCp: number,
   present: Present,
   slot: number,
   cursor: number,
@@ -202,14 +217,18 @@ function fill(
   const now = new Float64Array(2);
   for (let i = start; i < end; i++, slot++) {
     const p = order ? order[i] : i;
-    const at = p * RECORD;
-    readMeta(meta, p, m);
+    const ci = p >>> CHUNK_SHIFT;
+    const lp = p & CHUNK_MASK;
+    const records = recordChunks[ci];
+    const meta = metaChunks[ci];
+    const at = lp * RECORD;
+    readMeta(meta, lp, m);
     k.offsets[slot] = cursor;
     k.bases[slot] = m.eval * perUnit;
     k.sample[slot] = m.result >= 0 ? 1 : 0;
     const result = m.result >= 0 ? m.result : 0.5;
     if (m.scored && s.wdl < 1) {
-      const score = 1 / (1 + Math.exp(-(scoreOf(records, at) * UNITS_PER_CP) * perUnit));
+      const score = 1 / (1 + Math.exp(-scoreOf(records, at) * scorePerCp));
       k.targets[slot] = s.wdl * result + (1 - s.wdl) * score;
     } else k.targets[slot] = result;
     if (m.drawn || m.result < 0) continue;
@@ -274,13 +293,20 @@ function presentTables(): Present {
 
 // ---------------------------------------------------------------- the worker
 
+interface ChunkSet {
+  records: SharedArrayBuffer[];
+  meta: SharedArrayBuffer[];
+  count: number;
+}
+
 /** what the main thread shares with a worker */
 interface Shared {
   kernel: Uint8Array<ArrayBuffer>;
   settings: Settings;
-  train: [SharedArrayBuffer, SharedArrayBuffer];
-  valid: [SharedArrayBuffer, SharedArrayBuffer];
-  blend: [SharedArrayBuffer, SharedArrayBuffer];
+  train: ChunkSet;
+  valid: ChunkSet;
+  blend: ChunkSet;
+  egTrain: ChunkSet;
   scored: SharedArrayBuffer;
   unscored: SharedArrayBuffer;
   weights: SharedArrayBuffer;
@@ -294,10 +320,14 @@ interface Shared {
 function runWorker(): void {
   const data = workerData as Shared;
   const { thread, threads, settings } = data;
-  const sets = [data.train, data.valid, data.blend].map(
-    ([records, meta]) => [new Uint8Array(records), new Int16Array(meta)] as const,
-  );
-  const [train, valid, blend] = sets;
+  const unpack = (s: ChunkSet) =>
+    [s.records.map((b) => new Uint8Array(b)), s.meta.map((b) => new Int16Array(b))] as const;
+  const [train, valid, blend, egTrain] = [
+    unpack(data.train),
+    unpack(data.valid),
+    unpack(data.blend),
+    unpack(data.egTrain),
+  ];
   const orders = [new Int32Array(data.scored), new Int32Array(data.unscored)];
   const sync = new Int32Array(data.sync);
   const w = new Float32Array(data.weights);
@@ -314,20 +344,22 @@ function runWorker(): void {
     Math.floor((count * (thread + 1)) / threads),
   ];
 
-  // a batch's positions by source: the positions folder's, then the blend's with a score, then those without
-  const perBatch = [0, Math.round(BATCH * settings.scored), Math.round(BATCH * settings.unscored)];
-  perBatch[0] = BATCH - perBatch[1] - perBatch[2];
-  const counts = [train[0].byteLength / RECORD, orders[0].length, orders[1].length];
+  // a batch's positions by source: main train, blend scored, blend unscored, and optional endgame blend
+  const nScored = Math.round(BATCH * settings.scored);
+  const nUnscored = Math.round(BATCH * settings.unscored);
+  const nEg = data.egTrain.count > 0 ? Math.round(BATCH * settings.egShare) : 0;
+  const perBatch = [BATCH - nScored - nUnscored - nEg, nScored, nUnscored, nEg];
+  const counts = [data.train.count, orders[0].length, orders[1].length, data.egTrain.count];
   const batchesIn = perBatch.map((n, i) => (n > 0 ? Math.floor(counts[i] / n) : 1));
 
   parentPort!.on("message", (order: Order) => {
     let loss = 0;
     if (order.kind === "valid") {
-      const [from, to] = share(valid[0].byteLength / RECORD);
+      const [from, to] = share(data.valid.count);
       k.w.set(w);
       for (let at = from; at < to; at += chunk) {
         const end = Math.min(at + chunk, to);
-        fill(k, valid[0], valid[1], null, at, end, settings, present, 0, 0);
+        fill(k, valid[0], valid[1], null, at, end, settings, settings.scorePerCp, present, 0, 0);
         loss += k.step(end - at, false);
       }
       parentPort!.postMessage(loss);
@@ -339,13 +371,15 @@ function runWorker(): void {
       const rate = (order.rate * Math.sqrt(1 - BETA2 ** (batch + 1))) / (1 - BETA1 ** (batch + 1));
       let slot = 0;
       let cursor = 0;
-      for (let source = 0; source < 3; source++) {
+      for (let source = 0; source < 4; source++) {
         if (perBatch[source] === 0) continue;
         const first = (batch % batchesIn[source]) * perBatch[source];
         const [from, to] = share(perBatch[source]);
-        const [records, meta] = source === 0 ? train : blend;
-        const by = source === 0 ? null : orders[source - 1];
-        cursor = fill(k, records, meta, by, first + from, first + to, settings, present, slot, cursor);
+        const [records, meta] = source === 0 ? train : source === 3 ? egTrain : blend;
+        const by = source === 1 ? orders[0] : source === 2 ? orders[1] : null;
+        const spc =
+          source === 0 ? settings.scorePerCp : source === 3 ? settings.egScorePerCp : settings.blendScorePerCp;
+        cursor = fill(k, records, meta, by, first + from, first + to, settings, spc, present, slot, cursor);
         slot += to - from;
       }
       k.w.set(w);
@@ -446,7 +480,22 @@ function largestViewSum(tables: Float32Array, records: Uint8Array): number {
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const names = ["--k", "--wdl", "--l2", "--scored", "--unscored", "--threads", "--superbatches", "--batches"];
+  const names = [
+    "--k",
+    "--score-k",
+    "--eg-pos",
+    "--eg-meta",
+    "--eg-share",
+    "--eg-score-k",
+    "--blend-score-k",
+    "--wdl",
+    "--l2",
+    "--scored",
+    "--unscored",
+    "--threads",
+    "--superbatches",
+    "--batches",
+  ];
   const opt = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const values = new Set(names.map(opt));
   const [posDir, metaDir, outPath] = args.filter((a) => !a.startsWith("--") && !values.has(a));
@@ -457,37 +506,48 @@ async function main(): Promise<void> {
   }
   const mapK = (JSON.parse(readFileSync(join(root, "tools/texel/maps/ratchet.json"), "utf8")) as { k: number }).k;
   const k = Number(opt("--k") ?? mapK);
+  const scoreK = Number(opt("--score-k") ?? k);
+  const egPosDir = opt("--eg-pos");
+  const egMetaDir = opt("--eg-meta");
+  const egScoreK = Number(opt("--eg-score-k") ?? scoreK);
+  const blendScoreK = Number(opt("--blend-score-k") ?? k);
+  const cpToLogit = (sk: number) => (sk * Math.LN10) / 400;
   const threads = Number(opt("--threads") ?? 24);
   const superbatches = Number(opt("--superbatches") ?? 36);
   const batches = Number(opt("--batches") ?? 406);
   const hasBlend = existsSync(join(metaDir, "blend-train.pos"));
+  const hasEg = Boolean(egPosDir && egMetaDir);
   const settings: Settings = {
     unitsPerLogit: (400 * UNITS_PER_CP) / (k * Math.LN10),
+    scorePerCp: cpToLogit(scoreK),
+    egScorePerCp: cpToLogit(egScoreK),
+    blendScorePerCp: cpToLogit(blendScoreK),
     wdl: Number(opt("--wdl") ?? 0.5),
     l2: Number(opt("--l2") ?? 0.01),
     scored: hasBlend ? Number(opt("--scored") ?? 0.05) : 0,
     unscored: hasBlend ? Number(opt("--unscored") ?? 0.1) : 0,
+    egShare: hasEg ? Number(opt("--eg-share") ?? 0) : 0,
   };
 
   const build = spawnSync("sh", ["tools/build.sh", "psqt-kernel"], { cwd: root, stdio: "inherit" });
   if (build.status !== 0) throw new Error("the kernel did not build");
   const kernel = new Uint8Array(readFileSync(join(root, "build/psqt-kernel.wasm")));
-  const shared = (path: string) => {
-    const file = readFileSync(path);
-    const buffer = new SharedArrayBuffer(file.byteLength);
-    new Uint8Array(buffer).set(file);
-    return buffer;
+  const loadSet = (posPath: string, metaPath: string): ChunkSet => {
+    const pos = loadSharedChunks(posPath, RECORD);
+    const meta = loadSharedChunks(metaPath, META * 2);
+    if (pos.count !== meta.count) throw new Error(`${posPath} (${pos.count}) and ${metaPath} (${meta.count}) differ`);
+    return { records: pos.chunks, meta: meta.chunks, count: pos.count };
   };
-  const empty = new SharedArrayBuffer(0);
-  const valid: Shared["valid"] = [shared(join(posDir, "valid.pos")), shared(join(metaDir, "valid.meta"))];
-  const validRecords = new Uint8Array(valid[0]);
-  const validMeta = new Int16Array(valid[1]);
+  const empty: ChunkSet = { records: [], meta: [], count: 0 };
+  const valid = loadSet(join(posDir, "valid.pos"), join(metaDir, "valid.meta"));
+  const validRecords = new Uint8Array(valid.records[0]);
+  const validMeta = new Int16Array(valid.meta[0]);
   const present = presentTables();
 
   if (check) {
     const count = 1024;
     const kInst = loadKernel(kernel, count);
-    fill(kInst, validRecords, validMeta, null, 0, count, settings, present, 0, 0);
+    fill(kInst, [validRecords], [validMeta], null, 0, count, settings, settings.scorePerCp, present, 0, 0);
     let seed = 1;
     const random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
     const w = Float32Array.from({ length: WEIGHTS }, () => 0.05 * random());
@@ -518,15 +578,17 @@ async function main(): Promise<void> {
     return;
   }
 
-  const train: Shared["train"] = [shared(join(posDir, "train.pos")), shared(join(metaDir, "train.meta"))];
-  const blend: Shared["blend"] = hasBlend
-    ? [shared(join(metaDir, "blend-train.pos")), shared(join(metaDir, "blend-train.meta"))]
-    : [empty, empty];
+  const train = loadSet(join(posDir, "train.pos"), join(metaDir, "train.meta"));
+  const blend = hasBlend ? loadSet(join(metaDir, "blend-train.pos"), join(metaDir, "blend-train.meta")) : empty;
+  const egTrain =
+    hasEg && settings.egShare > 0 ? loadSet(join(egPosDir!, "train.pos"), join(egMetaDir!, "train.meta")) : empty;
   // the blend's positions with a result, by whether they have a score, each list shuffled
-  const blendMeta = new Int16Array(blend[1]);
+  const blendMetaChunks = blend.meta.map((b) => new Int16Array(b));
   const lists: number[][] = [[], []];
-  for (let p = 0; p < blendMeta.length / META; p++) {
-    if (blendMeta[p * META + 3] >= 0) lists[(blendMeta[p * META + 2] >> 8) & 1 ? 0 : 1].push(p);
+  for (let p = 0; p < blend.count; p++) {
+    const bm = blendMetaChunks[p >>> CHUNK_SHIFT];
+    const lp = p & CHUNK_MASK;
+    if (bm[lp * META + 3] >= 0) lists[(bm[lp * META + 2] >> 8) & 1 ? 0 : 1].push(p);
   }
   const orders = lists.map((list, i) => {
     let s = (i === 0 ? SEED_SCORED : SEED_UNSCORED) >>> 0;
@@ -541,7 +603,7 @@ async function main(): Promise<void> {
   });
   const stats = (JSON.parse(readFileSync(join(metaDir, "meta.json"), "utf8")) as { stats: string }).stats;
   console.log(
-    `${train[0].byteLength / RECORD} training and ${validRecords.byteLength / RECORD} validation positions; ` +
+    `${train.count} training and ${valid.count} validation positions; ` +
       `the blend's ${lists[0].length} with a score and ${lists[1].length} without; ` +
       `K ${k}, ${threads} threads; metadata of stats build ${stats.slice(0, 12)}`,
   );
@@ -553,6 +615,7 @@ async function main(): Promise<void> {
     train,
     valid,
     blend,
+    egTrain,
     scored: orders[0],
     unscored: orders[1],
     weights,
@@ -579,7 +642,7 @@ async function main(): Promise<void> {
     ).then((losses) => losses.reduce((a, b) => a + b, 0));
 
   const began = performance.now();
-  const validCount = validRecords.byteLength / RECORD;
+  const validCount = valid.count;
   let bestLoss = Infinity;
   let best = new Float32Array(WEIGHTS);
   for (let sb = 0; sb < superbatches; sb++) {
