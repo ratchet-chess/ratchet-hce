@@ -51,6 +51,7 @@ Prebuilt releases are published on [GitHub Releases](https://github.com/ratchet-
 | `ratchetHCE-X.Y.Z-windows-x86-64.exe` | Windows, x86-64. A native build. |
 | `ratchetHCE-X.Y.Z-windows-x86-64-v3.exe` | Windows, x86-64-v3. |
 | `ratchetHCE-X.Y.Z-macos-arm64` | macOS, Apple Silicon. A native build, built on macOS with `--native macos-arm64`. |
+| `ratchetHCE-X.Y.Z-android-arm64` | Android, arm64. A static native build for GUIs that load a UCI engine. |
 | `THIRD-PARTY-NOTICES.txt` | The Clockwork dataset's ODbL notice, and the notices for the `wasm2c` runtime and SIMDe headers in native builds. |
 | `SHA256SUMS` | The sha256 of each file. |
 
@@ -74,8 +75,9 @@ The spec, in [uci-over-wasi](https://github.com/ratchet-chess/uci-over-wasi), st
 * **Correction history:** search results correct the static eval. The tables are keyed by pawn structure, by
   each side's pieces, by minor and major pieces, and by the last two moves.
 * **Eval:** hand-crafted and tapered between middlegame and endgame. Its terms are material, horizontally mirrored
-  king-bucketed piece-square tables, pawn structure, passed pawns, mobility, piece terms, king safety, threats and
-  endgame scaling. Texel's method and sparse linear regression tune its values.
+  king-bucketed piece-square tables split by opponent queen presence, king-wing-mirrored pawn-pair tables, pawn
+  structure, passed pawns, mobility, piece terms, king safety, threats, an exact 24 KB KPK bitbase and endgame
+  scaling. Texel's method and sparse linear regression tune its values.
 * **Draws:** repetition is seen one move before it happens, by van Kervinck's cuckoo method.
 * **Time use:** a soft and a hard limit. The soft limit moves with the best move's share of the nodes and with
   a falling score.
@@ -142,11 +144,15 @@ Ratchet HCE is built, tested and tuned with these tools:
 The engine's code is its own, and it builds on forms that other engines published. Each is credited in the comment
 of the function that follows it. `engines/ratchet/SOURCES.md` pins every citation to a commit.
 
-* **GPL-3.0:** Alexandria, Berserk, Ethereal, Incipit, Koivisto, Laser, Stash, Stockfish, Weiss, Xiphos.
+* **GPL-3.0:** Alexandria, Berserk, Ethereal, Glaurung, Incipit, Koivisto, Laser, Stash, Stockfish, Velvet, Weiss,
+  Xiphos.
 * **AGPL-3.0:** Clockwork (forms, ideas and some starting values; zero code is ported, Ratchet HCE is clean-room
   AssemblyScript, and the web app runs the WASI module client-side with full source published).
 * **GPL-2.0-or-later:** Fruit 2.1.
 * **MIT:** Caissa, Lynx.
+* **CC BY-NC-SA 4.0:** Nalwald (ideas only; no code, constant or table is taken).
+* **WTFPL:** Starzix (ideas only).
+* **No license:** Fizbo (ideas only; no code, constant or table is taken).
 
 These are credited for forms and ideas, and for starting values: a comment whose value started from another
 engine's names that engine's value. If you see a problem with a credit or a license, please open an issue.
