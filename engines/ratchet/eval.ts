@@ -38,9 +38,9 @@ import {
   TEMPO_EG,
   TEMPO_MG,
 } from "./params";
-import { DARK, FILE_H, distance, relRank } from "./geometry";
+import { DARK, FILE_H, distance, initGeometry, relRank } from "./geometry";
 import { initKpk, kpkWins } from "./kpk";
-import { FORWARD, initPawns, kingPawn, passedOf } from "./pawns";
+import { FORWARD, initPawns, kingPawn, kingPawnScratch, passedAt } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
 import { initPsq, recordPsqParts, scratchPsq } from "./psq";
 import { resolvePsq } from "./state";
@@ -83,6 +83,7 @@ const PHASE_MAX = 24;
 
 /** fills the eval's tables from params.ts */
 export function initEval(): void {
+  initGeometry();
   initKpk();
   initPawns();
   initPieces();
@@ -215,13 +216,13 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   // opposite bishops
   const wb = bb[BISHOP];
   const bbish = bb[8 | BISHOP];
-  if (popcnt(wb) == 1 && popcnt(bbish) == 1 && ((wb & DARK) != 0) != ((bbish & DARK) != 0)) {
+  if (wb && bbish && !(wb & (wb - 1)) && !(bbish & (bbish - 1)) && ((wb & DARK) != 0) != ((bbish & DARK) != 0)) {
     if (isDefined(STATS)) {
       statSet(X_EVAL + E_BRANCH, material(strong) + material(weak) > 2 * bishop ? B_OCB_PIECES : B_OCB);
     }
     return material(strong) + material(weak) > 2 * bishop
       ? SCALE_OCB_PIECES + SCALE_OCB_PIECES_PER * <i32>popcnt(bb[strong << 3])
-      : SCALE_OCB + SCALE_OCB_PASSED * <i32>popcnt(passedOf[strong]);
+      : SCALE_OCB + SCALE_OCB_PASSED * <i32>popcnt(passedAt(strong));
   }
   const sPawnCount = <i32>popcnt(sPawns);
   // one minor vs one minor with a single strong pawn, Lynx 1d3047b5, after Stockfish 11's draws against a pawnless
@@ -235,27 +236,34 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
     if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_MINORS_ONE_PAWN);
     return SCALE_MINOR_PAWN;
   }
-  // a rook and a pawn against a rook, Stash 37 eval_krpkr (`rookPawnDraw`). Feature: Draw_Evaluation.
-  if (phase == 4 && sPawnCount == 1 && !bb[(weak << 3) | PAWN] && popcnt(bb[ROOK]) == 1 && popcnt(bb[8 | ROOK]) == 1) {
-    const held = rookPawnDraw(strong, wKing, bKing);
-    if (held >= 0) {
-      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ROOK_PAWN_DRAW);
-      return held;
-    }
-  }
   const oneWing = sPawns != 0 && (!(sPawns & KINGSIDE) || !(sPawns & QUEENSIDE));
-  // one-wing rook endgame with small pawn lead and defending king near its pawns,
-  // Stockfish 16836f39 and 67818ee9, Stash 37 eval_scale_endgame. Feature: Draw_Evaluation.
-  if (phase == 4 && oneWing && popcnt(bb[ROOK]) == 1 && popcnt(bb[8 | ROOK]) == 1) {
-    const wPawns = bb[(weak << 3) | PAWN];
-    if (sPawnCount <= <i32>popcnt(wPawns) + 1 && (KING_ATT[weak == 0 ? wKing : bKing] & wPawns) != 0) {
-      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ROOK_ONE_WING);
-      return 130;
+  if (phase == 4) {
+    const wr = bb[ROOK];
+    const br = bb[8 | ROOK];
+    if (wr && br && !(wr & (wr - 1)) && !(br & (br - 1))) {
+      // a rook and a pawn against a rook, Stash 37 eval_krpkr (`rookPawnDraw`). Feature: Draw_Evaluation.
+      if (sPawnCount == 1 && !bb[(weak << 3) | PAWN]) {
+        const held = rookPawnDraw(strong, wKing, bKing);
+        if (held >= 0) {
+          if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ROOK_PAWN_DRAW);
+          return held;
+        }
+      }
+      // one-wing rook endgame with small pawn lead and defending king near its pawns,
+      // Stockfish 16836f39 and 67818ee9, Stash 37 eval_scale_endgame. Feature: Draw_Evaluation.
+      if (oneWing) {
+        const wPawns = bb[(weak << 3) | PAWN];
+        if (sPawnCount <= <i32>popcnt(wPawns) + 1 && (KING_ATT[weak == 0 ? wKing : bKing] & wPawns) != 0) {
+          if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ROOK_ONE_WING);
+          return 130;
+        }
+      }
     }
   }
   let scale = min(SCALE_BASE + SCALE_PER_PAWN * sPawnCount, 256);
   // single-queen endgame scaled by enemy minor count, Stockfish c7194bd9 and 69d3be42. Feature: Draw_Evaluation.
-  if (popcnt(bb[QUEEN] | bb[8 | QUEEN]) == 1) {
+  const allQueens = bb[QUEEN] | bb[8 | QUEEN];
+  if (allQueens && !(allQueens & (allQueens - 1))) {
     const oppMinors = bb[QUEEN] ? <i32>popcnt(bb[8 | KNIGHT] | bbish) : <i32>popcnt(bb[KNIGHT] | wb);
     if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_ONE_QUEEN);
     return min(scale, 148 + 12 * oppMinors);
@@ -346,52 +354,66 @@ function complexity(eg: i32, pawns: u64): i32 {
  * Features: Draw_Evaluation, Mop-up_Evaluation, KBNK_Endgame, Wrong_Color_Bishop_and_Rook_Pawn, Tapered_Eval, Tempo.
  */
 export function evalWith(cached: bool): i32 {
+  return cached ? evalFast() : evalScratch();
+}
+
+function evalFast(): i32 {
+  return evalBody(true);
+}
+
+function evalScratch(): i32 {
+  return evalBody(false);
+}
+
+@inline function evalBody(cached: bool): i32 {
   const pawns = bb[PAWN] | bb[8 | PAWN];
   const rooks = bb[ROOK] | bb[8 | ROOK];
   const queens = bb[QUEEN] | bb[8 | QUEEN];
-  const wMinors = <i32>popcnt(bb[KNIGHT] | bb[BISHOP]);
-  const bMinors = <i32>popcnt(bb[8 | KNIGHT] | bb[8 | BISHOP]);
+  const minors = bb[KNIGHT] | bb[BISHOP] | bb[8 | KNIGHT] | bb[8 | BISHOP];
   if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, B_DRAWN);
-  if (!(pawns | rooks | queens)) {
-    if (wMinors <= 1 && bMinors <= 1) return 0;
-    // two knights against a bare king or one minor, CPW "Draw Evaluation"'s simple heuristics. Its other heuristics,
-    // two bishops against a bishop and two minors against one without the bishop pair, are not taken: the scale above
-    // already holds those endings near a draw
-    if (wMinors == 2 && popcnt(bb[KNIGHT]) == 2 && bMinors <= 1) return 0;
-    if (bMinors == 2 && popcnt(bb[8 | KNIGHT]) == 2 && wMinors <= 1) return 0;
-  }
-  // exact 24 KB KPK bitbase (kpk.ts): drawn KPK returns 0, won KPK returns a known-win progress score
-  // (Stockfish 15 Endgame<KPK> and Stash 37 eval_kpk). Feature: KPK.
-  if (!(rooks | queens) && !(wMinors | bMinors) && popcnt(pawns) == 1) {
-    const strong = bb[PAWN] != 0 ? 0 : 1;
-    const wKing = <i32>ctz(bb[KING]);
-    const bKing = <i32>ctz(bb[8 | KING]);
-    const psq = <i32>ctz(pawns);
-    if (!kpkWins(strong, wKing, bKing, psq, side)) return 0;
-    const stop = strong == 0 ? psq + 8 : psq - 8;
-    const sKing = strong == 0 ? wKing : bKing;
-    const won = KPK_WIN + MAT_EG[PAWN] + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
-    if (isDefined(STATS)) {
-      statSet(X_EVAL + E_MG, 0);
-      statSet(X_EVAL + E_EG, 0);
-      statSet(X_EVAL + E_SCALE, 0);
-      statSet(X_EVAL + E_PHASE, 0);
-      statSet(X_EVAL + E_BRANCH, B_KPK);
-      statSet(X_EVAL + E_MOP, strong == 0 ? won : -won);
-      for (let i = 0; i < E_SUB_COUNT * 4; i++) statSet(X_EVAL + E_SUB_BASE + i, 0);
-      statSet(X_EVAL + E_TEMPO_MG, 0);
-      statSet(X_EVAL + E_TEMPO_EG, 0);
-      statSet(X_EVAL + E_COMPLEXITY_EG, 0);
+  if (!(rooks | queens)) {
+    if (!pawns) {
+      const wMinors = <i32>popcnt(bb[KNIGHT] | bb[BISHOP]);
+      const bMinors = <i32>popcnt(bb[8 | KNIGHT] | bb[8 | BISHOP]);
+      if (wMinors <= 1 && bMinors <= 1) return 0;
+      // two knights against a bare king or one minor, CPW "Draw Evaluation"'s simple heuristics. Its other heuristics,
+      // two bishops against a bishop and two minors against one without the bishop pair, are not taken: the scale above
+      // already holds those endings near a draw
+      if (wMinors == 2 && popcnt(bb[KNIGHT]) == 2 && bMinors <= 1) return 0;
+      if (bMinors == 2 && popcnt(bb[8 | KNIGHT]) == 2 && wMinors <= 1) return 0;
+    } else if (!minors && !(pawns & (pawns - 1))) {
+      // exact 24 KB KPK bitbase (kpk.ts): drawn KPK returns 0, won KPK returns a known-win progress score
+      // (Stockfish 15 Endgame<KPK> and Stash 37 eval_kpk). Feature: KPK.
+      const strong = bb[PAWN] != 0 ? 0 : 1;
+      const wKing = <i32>ctz(bb[KING]);
+      const bKing = <i32>ctz(bb[8 | KING]);
+      const psq = <i32>ctz(pawns);
+      if (!kpkWins(strong, wKing, bKing, psq, side)) return 0;
+      const stop = strong == 0 ? psq + 8 : psq - 8;
+      const sKing = strong == 0 ? wKing : bKing;
+      const won = KPK_WIN + MAT_EG[PAWN] + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
+      if (isDefined(STATS)) {
+        statSet(X_EVAL + E_MG, 0);
+        statSet(X_EVAL + E_EG, 0);
+        statSet(X_EVAL + E_SCALE, 0);
+        statSet(X_EVAL + E_PHASE, 0);
+        statSet(X_EVAL + E_BRANCH, B_KPK);
+        statSet(X_EVAL + E_MOP, strong == 0 ? won : -won);
+        for (let i = 0; i < E_SUB_COUNT * 4; i++) statSet(X_EVAL + E_SUB_BASE + i, 0);
+        statSet(X_EVAL + E_TEMPO_MG, 0);
+        statSet(X_EVAL + E_TEMPO_EG, 0);
+        statSet(X_EVAL + E_COMPLEXITY_EG, 0);
+      }
+      return side == strong ? won : -won;
     }
-    return side == strong ? won : -won;
   }
 
-  let phase = wMinors + bMinors + 2 * <i32>popcnt(rooks) + 4 * <i32>popcnt(queens);
+  let phase = <i32>popcnt(minors) + 2 * <i32>popcnt(rooks) + 4 * <i32>popcnt(queens);
   if (phase > PHASE_MAX) phase = PHASE_MAX;
   const wKing = <i32>ctz(bb[KING]);
   const bKing = <i32>ctz(bb[8 | KING]);
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
-  const kp = kingPawn(cached, wKing, bKing);
+  const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pt = cached ? pieceTerms(wKing, bKing, pawns, phase) : pieceTermsScratch(wKing, bKing, pawns, phase);
   const s = psq + kp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = mgOf(s) + kingSafetyMg;
@@ -419,8 +441,12 @@ export function evalWith(cached: bool): i32 {
       statSet(X_EVAL + E_SCALE, scale);
       statSet(X_EVAL + E_COMPLEXITY_EG, eg - (egOf(s) + kingSafetyEg));
     }
-    eg = (eg * scale) / 256;
-    if (whole) v = (v * scale) / 256;
+    const egScaled = eg * scale;
+    eg = (egScaled + ((egScaled >> 31) & 255)) >> 8;
+    if (whole) {
+      const vScaled = v * scale;
+      v = (vScaled + ((vScaled >> 31) & 255)) >> 8;
+    }
     v = (v * phase + eg * (PHASE_MAX - phase)) / PHASE_MAX;
   }
 
@@ -463,15 +489,15 @@ export function clearEvalCache(): void {
  * getCachedEvaluation and storeCachedEvaluation. Feature: Evaluation_Hash_Table.
  */
 export function evalCached(): i32 {
-  const i = <i32>(hash & <u64>(EVAL_CACHE_SIZE - 1));
+  const i = <i32>hash & (EVAL_CACHE_SIZE - 1);
   const entry = evalCache[i];
   if ((entry ^ hash) >> 16 == 0 && entry != 0) return <i32><i16>entry;
-  const v = evalWith(true);
+  const v = evalFast();
   evalCache[i] = (hash & ~<u64>0xffff) | <u64><u16>v;
   return v;
 }
 
 /** the eval recomputed from params.ts, for the host, the tuner and the gates */
 export function evaluateScratch(): i32 {
-  return evalWith(false);
+  return evalScratch();
 }

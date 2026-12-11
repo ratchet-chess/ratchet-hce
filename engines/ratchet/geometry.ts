@@ -9,6 +9,15 @@ export const RANK_1: u64 = 0xff;
 /** the dark squares, a1 among them */
 export const DARK: u64 = 0xaa55aa55aa55aa55;
 
+/** Chebyshev king distance between squares a and b, at (a << 6) | b */
+export const DIST = changetype<StaticArray<u8>>(memory.data(64 * 64));
+
+export function initGeometry(): void {
+  for (let s = 0; s < 64; s++) {
+    for (let t = 0; t < 64; t++) DIST[(s << 6) | t] = <u8>distance(s, t);
+  }
+}
+
 /** the king's distance between two squares: the larger of the file and the rank gap */
 @inline export function distance(a: i32, b: i32): i32 {
   return max(abs((a & 7) - (b & 7)), abs((a >> 3) - (b >> 3)));

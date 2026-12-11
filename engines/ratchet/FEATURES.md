@@ -36,7 +36,7 @@ Used in: `params.ts` ASP_DEPTH; `search.ts` think.
 
 ## Attack_Spans
 <!-- used-in -->
-Used in: `pawns.ts` sideValue.
+Used in: `pawns.ts` kingPawnMiss.
 <!-- /used-in -->
 - 2025-04-24, Stash 37 compute_attack_span: the union of the squares on the neighboring files ahead of each own pawn,
   which that pawn could attack as it advances; evaluate_backward calls a pawn backward when its stop square lies outside
@@ -536,7 +536,7 @@ Used in: `eval.ts` cornerDistance, evalWith.
 
 ## KPK
 <!-- used-in -->
-Used in: `eval.ts` header, evalWith; `kpk.ts` header; `params.ts` KPK_WIN.
+Used in: `eval.ts` header, evalBody; `kpk.ts` header; `params.ts` KPK_WIN.
 <!-- /used-in -->
 - 2007-08-04, Glaurung g070804 bitbase.cpp generate_kpk_bitbase: a 24 KB bitbase over all 196,608 configurations of a
   white pawn on files a to d, both kings and the side to move, built by retrograde iteration at startup.

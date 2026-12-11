@@ -15,7 +15,7 @@
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
 import { bb, castling, side } from "../../core/position";
 import { BETWEEN, KING_ATT, KNIGHT_ATT, bishopAttacks, bit, rookAttacks } from "../../core/tables";
-import { DARK, FILE_H, RANK_1, distance, pawnAttacks, relRank } from "./geometry";
+import { DARK, DIST, FILE_H, RANK_1, pawnAttacks, relRank } from "./geometry";
 import {
   BEHIND_BISHOP_EG,
   BEHIND_BISHOP_MG,
@@ -127,7 +127,7 @@ import {
   THREAT_WEAK_PAWN_EG,
   THREAT_WEAK_PAWN_MG,
 } from "./params";
-import { FORWARD, passedOf, safetyOf, spanOf } from "./pawns";
+import { FORWARD, passedAt, safetyAt, spanAt } from "./pawns";
 import { S, egOf, mgOf } from "./score";
 import {
   E_SUB_BASE,
@@ -156,8 +156,6 @@ const ROOK_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
 const LONG_DIAG_CLEAR = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
 /** by (color << 3) | kingFile: squares where a low-mobility rook is hemmed in by its own king */
 const TRAPPED_ROOK_MASK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
-/** Chebyshev king distance between squares a and b, at (a << 6) | b */
-const DIST = changetype<StaticArray<u8>>(memory.data(64 * 64));
 
 /** pre-packed (mg, eg) tables filled by initPieces() for the cached search path */
 const MOB_KNIGHT_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 9));
@@ -247,7 +245,6 @@ export function initPieces(): void {
     }
     KING_AREA[s] = w;
     KING_AREA[64 + s] = b;
-    for (let t = 0; t < 64; t++) DIST[(s << 6) | t] = <u8>distance(s, t);
   }
 }
 
@@ -588,7 +585,7 @@ function kingSafetyAttack(
   const queenChecks = (bishopRays | rookRays) & theirQ;
 
   // the endgame half is the eval's largest packed half; its values' scale keeps it within i16 (README, Packed eval)
-  let sum = zoneWeight[us] + safetyOf[us] + S(SAFETY_OFFSET_MG, SAFETY_OFFSET_EG);
+  let sum = zoneWeight[us] + safetyAt(us) + S(SAFETY_OFFSET_MG, SAFETY_OFFSET_EG);
   sum += S(SAFETY_ATTACK_MG, SAFETY_ATTACK_EG) * zoneAttacks[us];
   sum += S(SAFETY_WEAK_MG, SAFETY_WEAK_EG) * <i32>popcnt(weak & kingArea[us]);
   if (!enemyQueens) sum += S(SAFETY_NO_QUEEN_MG, SAFETY_NO_QUEEN_EG);
@@ -781,8 +778,8 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
   zoneWeight[0] = 0;
   zoneWeight[1] = 0;
 
-  const wOutpost = ((<u64>0xffffff) << 24) & ~spanOf[1];
-  const bOutpost = ((<u64>0xffffff) << 16) & ~spanOf[0];
+  const wOutpost = ((<u64>0xffffff) << 24) & ~spanAt(1);
+  const bOutpost = ((<u64>0xffffff) << 16) & ~spanAt(0);
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_TMP_W_MOB, 0);
     statSet(X_EVAL + E_TMP_B_MOB, 0);
@@ -823,9 +820,9 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
     v += space(0, blockedCap);
     v -= space(1, blockedCap);
   }
-  const wPass = passedOf[0];
+  const wPass = passedAt(0);
   if (wPass) v += cached ? passersCached(0, wPass, occ, bk) : passersScratch(0, wPass, occ, bk);
-  const bPass = passedOf[1];
+  const bPass = passedAt(1);
   if (bPass) v -= cached ? passersCached(1, bPass, occ, wk) : passersScratch(1, bPass, occ, wk);
   v += threats(0, occ);
   v -= threats(1, occ);
