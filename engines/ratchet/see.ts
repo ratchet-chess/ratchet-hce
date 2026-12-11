@@ -16,29 +16,16 @@ import {
   QUEEN,
   ROOK,
   moveFrom,
-  movePromo,
   moveTo,
 } from "../../core/constants";
 import { bb, board, side } from "../../core/position";
 import { KING_ATT, KNIGHT_ATT, PAWN_ATT, bishopAttacks, bit, rookAttacks } from "../../core/tables";
 import { SEE_VALUE } from "./params";
 
-/** every piece of either color attacking square `s`, sliders through occupancy `occ` */
-@inline function attackersTo(s: i32, occ: u64): u64 {
-  const bishops = bb[BISHOP] | bb[8 | BISHOP] | bb[QUEEN] | bb[8 | QUEEN];
-  const rooks = bb[ROOK] | bb[8 | ROOK] | bb[QUEEN] | bb[8 | QUEEN];
-  return (
-    (PAWN_ATT[64 + s] & bb[PAWN]) |
-    (PAWN_ATT[s] & bb[8 | PAWN]) |
-    (KNIGHT_ATT[s] & (bb[KNIGHT] | bb[8 | KNIGHT])) |
-    (KING_ATT[s] & (bb[KING] | bb[8 | KING])) |
-    (bishopAttacks(s, occ) & bishops) |
-    (rookAttacks(s, occ) & rooks)
-  );
-}
+const FLAG_SPECIAL = FLAG_CASTLE | FLAG_EP | (7 << 12);
 
 export function seeGe(m: i32, threshold: i32): bool {
-  if (m & (FLAG_CASTLE | FLAG_EP) || movePromo(m)) return 0 >= threshold;
+  if (m & FLAG_SPECIAL) return threshold <= 0;
   const from = moveFrom(m);
   const to = moveTo(m);
   let swap = SEE_VALUE[<i32>board[to] & 7] - threshold;
@@ -46,19 +33,36 @@ export function seeGe(m: i32, threshold: i32): bool {
   swap = SEE_VALUE[<i32>board[from] & 7] - swap;
   if (swap <= 0) return true;
 
+  const us = side;
+  const them = us ^ 1;
+  const us8 = us << 3;
+  const them8 = them << 3;
+  const themPawn = PAWN_ATT[(us << 6) + to] & bb[them8 | PAWN];
+  if (themPawn && SEE_VALUE[PAWN] - swap < 0) return false;
+  const themKnight = KNIGHT_ATT[to] & bb[them8 | KNIGHT];
+  if (!themPawn && themKnight && SEE_VALUE[KNIGHT] - swap < 0) return false;
+
   let occ = (bb[0] | bb[8]) ^ bit(from) ^ bit(to);
-  let attackers = attackersTo(to, occ);
-  const bishops = bb[BISHOP] | bb[8 | BISHOP] | bb[QUEEN] | bb[8 | QUEEN];
-  const rooks = bb[ROOK] | bb[8 | ROOK] | bb[QUEEN] | bb[8 | QUEEN];
-  let stm = side;
+  const queens = bb[QUEEN] | bb[8 | QUEEN];
+  const bishops = bb[BISHOP] | bb[8 | BISHOP] | queens;
+  const rooks = bb[ROOK] | bb[8 | ROOK] | queens;
+  let attackers =
+    themPawn |
+    themKnight |
+    (PAWN_ATT[(them << 6) + to] & bb[us8 | PAWN]) |
+    (KNIGHT_ATT[to] & bb[us8 | KNIGHT]) |
+    (KING_ATT[to] & (bb[KING] | bb[8 | KING])) |
+    (bishopAttacks(to, occ) & bishops) |
+    (rookAttacks(to, occ) & rooks);
+
+  let c8 = us8;
   let res = 1;
   while (true) {
-    stm ^= 1;
+    c8 ^= 8;
     attackers &= occ;
-    const mine = attackers & bb[stm << 3];
+    const mine = attackers & bb[c8];
     if (!mine) break;
     res ^= 1;
-    const c8 = stm << 3;
     let b: u64;
     if ((b = mine & bb[c8 | PAWN])) {
       if ((swap = SEE_VALUE[PAWN] - swap) < res) break;
