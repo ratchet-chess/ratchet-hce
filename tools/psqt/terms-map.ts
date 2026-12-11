@@ -1,0 +1,322 @@
+/**
+ * Maps the 375 linear eval-term feature pairs (tools/psqt/terms-slots.ts) to the 689 free elements of
+ * engines/ratchet/params.ts (via tools/texel/maps/ratchet.json), reads their present values, folds hierarchical
+ * weights (shelter, storm, and mobility parents) back into the flat params.ts layout, and writes params.ts.
+ */
+import { join } from "node:path";
+import { type LoadedMap, loadMap } from "../texel/map.ts";
+import { writeInPlace } from "../texel/write.ts";
+import * as ts from "./terms-slots.ts";
+
+export interface TermEntry {
+  /** weight slot index in [0, 2 * TERM_PAIRS): 2 * pair for MG, 2 * pair + 1 for EG */
+  slot: number;
+  pair: number;
+  phase: 0 | 1;
+  /** element name in tools/texel/maps/ratchet.json */
+  name: string;
+  /** block name in tools/texel/maps/ratchet.json */
+  block: string;
+  /** index inside the block (-1 for scalars) */
+  index: number;
+  /** current value in engines/ratchet/params.ts */
+  current: number;
+  /** optional parent weight slot added when folding hierarchical weights, or -1 */
+  parentSlot: number;
+}
+
+export interface TermsSpec {
+  map: LoadedMap;
+  entries: TermEntry[];
+  bySlot: Map<number, TermEntry>;
+  /** length 2 * TERM_PAIRS float32 array of current params.ts values (0 for unused/fixed slots) */
+  currentVec: Float32Array;
+}
+
+interface PairBinding {
+  pair: number;
+  mgBlock: string | null;
+  egBlock: string;
+  count: number;
+  indexOffset: number;
+}
+
+const BINDINGS: PairBinding[] = [
+  { pair: ts.F_PAWN_BACKWARD, mgBlock: "PAWN_BACKWARD_MG", egBlock: "PAWN_BACKWARD_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_PAWN_BACKWARD_OPEN,
+    mgBlock: "PAWN_BACKWARD_OPEN_MG",
+    egBlock: "PAWN_BACKWARD_OPEN_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_PAWN_DOUBLED, mgBlock: "PAWN_DOUBLED_MG", egBlock: "PAWN_DOUBLED_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_PAWN_DOUBLED2, mgBlock: "PAWN_DOUBLED2_MG", egBlock: "PAWN_DOUBLED2_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_PAWN_ISOLATED, mgBlock: "PAWN_ISOLATED_MG", egBlock: "PAWN_ISOLATED_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_PAWN_ISOLATED_OPEN,
+    mgBlock: "PAWN_ISOLATED_OPEN_MG",
+    egBlock: "PAWN_ISOLATED_OPEN_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_PAWN_BLOCKED_5, mgBlock: "PAWN_BLOCKED_5_MG", egBlock: "PAWN_BLOCKED_5_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_PAWN_BLOCKED_6, mgBlock: "PAWN_BLOCKED_6_MG", egBlock: "PAWN_BLOCKED_6_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_PAWN_PASSED, mgBlock: "PAWN_PASSED_MG", egBlock: "PAWN_PASSED_EG", count: 6, indexOffset: 1 },
+  { pair: ts.F_PAWN_CANDIDATE, mgBlock: "PAWN_CANDIDATE_MG", egBlock: "PAWN_CANDIDATE_EG", count: 5, indexOffset: 1 },
+  { pair: ts.F_PAWN_PHALANX, mgBlock: "PAWN_PHALANX_MG", egBlock: "PAWN_PHALANX_EG", count: 6, indexOffset: 1 },
+  { pair: ts.F_PAWN_DEFENDER, mgBlock: "PAWN_DEFENDER_MG", egBlock: "PAWN_DEFENDER_EG", count: 5, indexOffset: 1 },
+  {
+    pair: ts.F_PASSED_OUR_KING,
+    mgBlock: "PASSED_OUR_KING_MG",
+    egBlock: "PASSED_OUR_KING_EG",
+    count: 6,
+    indexOffset: 1,
+  },
+  {
+    pair: ts.F_PASSED_THEIR_KING,
+    mgBlock: "PASSED_THEIR_KING_MG",
+    egBlock: "PASSED_THEIR_KING_EG",
+    count: 6,
+    indexOffset: 1,
+  },
+  { pair: ts.F_SHELTER, mgBlock: "SHELTER_MG", egBlock: "SHELTER_EG", count: 128, indexOffset: 0 },
+  { pair: ts.F_STORM, mgBlock: "STORM_MG", egBlock: "STORM_EG", count: 64, indexOffset: 0 },
+  { pair: ts.F_MOB_KNIGHT, mgBlock: "MOB_KNIGHT_MG", egBlock: "MOB_KNIGHT_EG", count: 9, indexOffset: 0 },
+  { pair: ts.F_MOB_BISHOP, mgBlock: "MOB_BISHOP_MG", egBlock: "MOB_BISHOP_EG", count: 14, indexOffset: 0 },
+  { pair: ts.F_MOB_ROOK, mgBlock: "MOB_ROOK_MG", egBlock: "MOB_ROOK_EG", count: 15, indexOffset: 0 },
+  { pair: ts.F_MOB_QUEEN, mgBlock: "MOB_QUEEN_MG", egBlock: "MOB_QUEEN_EG", count: 28, indexOffset: 0 },
+  {
+    pair: ts.F_OUTPOST_KNIGHT,
+    mgBlock: "OUTPOST_KNIGHT_MG",
+    egBlock: "OUTPOST_KNIGHT_EG",
+    count: 4,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_OUTPOST_BISHOP,
+    mgBlock: "OUTPOST_BISHOP_MG",
+    egBlock: "OUTPOST_BISHOP_EG",
+    count: 4,
+    indexOffset: 0,
+  },
+  { pair: ts.F_BEHIND_KNIGHT, mgBlock: "BEHIND_KNIGHT_MG", egBlock: "BEHIND_KNIGHT_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_BEHIND_BISHOP, mgBlock: "BEHIND_BISHOP_MG", egBlock: "BEHIND_BISHOP_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_FAR_KNIGHT, mgBlock: "FAR_KNIGHT_MG", egBlock: "FAR_KNIGHT_EG", count: 4, indexOffset: 0 },
+  { pair: ts.F_BISHOP_PAIR, mgBlock: "BISHOP_PAIR_MG", egBlock: "BISHOP_PAIR_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_BISHOP_LONG, mgBlock: "BISHOP_LONG_MG", egBlock: "BISHOP_LONG_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_BISHOP_PAWNS, mgBlock: "BISHOP_PAWNS_MG", egBlock: "BISHOP_PAWNS_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_BISHOP_RAMMED, mgBlock: "BISHOP_RAMMED_MG", egBlock: "BISHOP_RAMMED_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_BISHOP_BAD_PAWNS,
+    mgBlock: "BISHOP_BAD_PAWNS_MG",
+    egBlock: "BISHOP_BAD_PAWNS_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_BISHOP_XRAY_PAWNS,
+    mgBlock: "BISHOP_XRAY_PAWNS_MG",
+    egBlock: "BISHOP_XRAY_PAWNS_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_BISHOP_KING_RING,
+    mgBlock: "BISHOP_KING_RING_MG",
+    egBlock: "BISHOP_KING_RING_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_ROOK_FILE, mgBlock: "ROOK_FILE_MG", egBlock: "ROOK_FILE_EG", count: 2, indexOffset: 0 },
+  {
+    pair: ts.F_ROOK_QUEEN_FILE,
+    mgBlock: "ROOK_QUEEN_FILE_MG",
+    egBlock: "ROOK_QUEEN_FILE_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_ROOK_TRAPPED, mgBlock: "ROOK_TRAPPED_MG", egBlock: "ROOK_TRAPPED_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_ROOK_BURIED, mgBlock: "ROOK_BURIED_MG", egBlock: "ROOK_BURIED_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_SPACE, mgBlock: "SPACE_MG", egBlock: "SPACE_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_FLANK_ATTACK, mgBlock: "FLANK_ATTACK_MG", egBlock: "FLANK_ATTACK_EG", count: 1, indexOffset: 0 },
+  { pair: ts.F_PASSED_ADVANCE, mgBlock: "PASSED_ADVANCE_MG", egBlock: "PASSED_ADVANCE_EG", count: 32, indexOffset: 0 },
+  {
+    pair: ts.F_PASSED_SAFE_PATH,
+    mgBlock: "PASSED_SAFE_PATH_MG",
+    egBlock: "PASSED_SAFE_PATH_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_ROOK_BEHIND,
+    mgBlock: "PASSED_ROOK_BEHIND_MG",
+    egBlock: "PASSED_ROOK_BEHIND_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_ENEMY_ROOK_BEHIND,
+    mgBlock: "PASSED_ENEMY_ROOK_BEHIND_MG",
+    egBlock: "PASSED_ENEMY_ROOK_BEHIND_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_DEFENDED_STOP,
+    mgBlock: "PASSED_DEFENDED_STOP_MG",
+    egBlock: "PASSED_DEFENDED_STOP_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_PASSED_SQUARE, mgBlock: null, egBlock: "PASSED_SQUARE_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_THREAT_WEAK_PAWN,
+    mgBlock: "THREAT_WEAK_PAWN_MG",
+    egBlock: "THREAT_WEAK_PAWN_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_THREAT_MINOR_BY_PAWN,
+    mgBlock: "THREAT_MINOR_BY_PAWN_MG",
+    egBlock: "THREAT_MINOR_BY_PAWN_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_THREAT_MINOR_BY_MINOR,
+    mgBlock: "THREAT_MINOR_BY_MINOR_MG",
+    egBlock: "THREAT_MINOR_BY_MINOR_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_THREAT_MINOR_BY_MAJOR,
+    mgBlock: "THREAT_MINOR_BY_MAJOR_MG",
+    egBlock: "THREAT_MINOR_BY_MAJOR_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_THREAT_ROOK_BY_LESSER,
+    mgBlock: "THREAT_ROOK_BY_LESSER_MG",
+    egBlock: "THREAT_ROOK_BY_LESSER_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_THREAT_MINOR_BY_KING,
+    mgBlock: "THREAT_MINOR_BY_KING_MG",
+    egBlock: "THREAT_MINOR_BY_KING_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_THREAT_ROOK_BY_KING,
+    mgBlock: "THREAT_ROOK_BY_KING_MG",
+    egBlock: "THREAT_ROOK_BY_KING_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_THREAT_QUEEN, mgBlock: "THREAT_QUEEN_MG", egBlock: "THREAT_QUEEN_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_THREAT_OVERLOADED,
+    mgBlock: "THREAT_OVERLOADED_MG",
+    egBlock: "THREAT_OVERLOADED_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  { pair: ts.F_THREAT_PUSH, mgBlock: "THREAT_PUSH_MG", egBlock: "THREAT_PUSH_EG", count: 1, indexOffset: 0 },
+];
+
+/** parent weight slot for hierarchical eval-term blocks (shelter, storm, mobility), or -1 */
+export function termParentSlot(pair: number, phase: 0 | 1): number {
+  if (pair >= ts.F_SHELTER && pair < ts.F_SHELTER + 128) {
+    const sh = pair - ts.F_SHELTER;
+    const onKing = sh >> 6;
+    const ownDist = sh & 7;
+    return ts.T_SH_PAR_OFF + ((onKing << 3) | ownDist) * 2 + phase;
+  }
+  if (pair >= ts.F_STORM && pair < ts.F_STORM + 64) {
+    const st = pair - ts.F_STORM;
+    const blocked = st >> 5;
+    const theirDist = st & 7;
+    return ts.T_ST_PAR_OFF + ((blocked << 3) | theirDist) * 2 + phase;
+  }
+  if (pair >= ts.F_MOB_KNIGHT && pair < ts.F_MOB_KNIGHT + 9) return ts.T_MOB_PAR_OFF + 0 * 2 + phase;
+  if (pair >= ts.F_MOB_BISHOP && pair < ts.F_MOB_BISHOP + 14) return ts.T_MOB_PAR_OFF + 1 * 2 + phase;
+  if (pair >= ts.F_MOB_ROOK && pair < ts.F_MOB_ROOK + 15) return ts.T_MOB_PAR_OFF + 2 * 2 + phase;
+  if (pair >= ts.F_MOB_QUEEN && pair < ts.F_MOB_QUEEN + 28) return ts.T_MOB_PAR_OFF + 3 * 2 + phase;
+  return -1;
+}
+
+/** loads the eval-term parameter spec against tools/texel/maps/ratchet.json */
+export function loadTermsSpec(): TermsSpec {
+  const map = loadMap(join(import.meta.dirname, "../texel/maps/ratchet.json"));
+  const byName = new Map(map.elements.map((e) => [e.name, e]));
+  const entries: TermEntry[] = [];
+  const bySlot = new Map<number, TermEntry>();
+  const currentVec = new Float32Array(ts.TERM_PAIRS * 2);
+
+  for (const b of BINDINGS) {
+    const isScalar = b.count === 1 && b.indexOffset === 0;
+    for (let i = 0; i < b.count; i++) {
+      const pair = b.pair + i;
+      const idx = b.indexOffset + i;
+      const phases: Array<[0 | 1, string | null]> = [
+        [0, b.mgBlock],
+        [1, b.egBlock],
+      ];
+      for (const [phase, blockName] of phases) {
+        if (!blockName) continue;
+        const name = isScalar ? blockName : `${blockName}[${idx}]`;
+        const el = byName.get(name);
+        if (!el) throw new Error(`terms-map: missing element ${name} in ratchet.json`);
+        if (el.fixed) continue;
+        const slot = pair * 2 + phase;
+        const entry: TermEntry = {
+          slot,
+          pair,
+          phase,
+          name,
+          block: blockName,
+          index: isScalar ? -1 : idx,
+          current: el.default,
+          parentSlot: termParentSlot(pair, phase),
+        };
+        entries.push(entry);
+        bySlot.set(slot, entry);
+        currentVec[slot] = el.default;
+      }
+    }
+  }
+  return { map, entries, bySlot, currentVec };
+}
+
+/** folds hierarchical eval-term weights (in logit units) into flat engine-unit values per slot */
+export function foldTermWeights(
+  spec: TermsSpec,
+  w: Float32Array,
+  unitsPerLogit: number,
+  touches?: Float64Array,
+): { folded: Float32Array; values: Record<string, number> } {
+  const folded = new Float32Array(ts.TERM_PAIRS * 2);
+  const values: Record<string, number> = {};
+  for (const e of spec.entries) {
+    if (touches && touches[e.pair] === 0) {
+      folded[e.slot] = e.current;
+      continue;
+    }
+    const raw = w[e.slot] + (e.parentSlot >= 0 ? w[e.parentSlot] : 0);
+    const rounded = Math.max(-32767, Math.min(32767, Math.round(raw * unitsPerLogit)));
+    folded[e.slot] = rounded;
+    values[e.name] = rounded;
+  }
+  return { folded, values };
+}
+
+/** writes folded eval-term values into engines/ratchet/params.ts via the Texel map */
+export function writeTermValues(spec: TermsSpec, values: Record<string, number>): string[] {
+  return writeInPlace(spec.map, values);
+}

@@ -16,6 +16,7 @@
     "results/",
     "tools/texel/maps/",
     "tools/psqt/kernel.ts",
+    "tools/psqt/terms-kernel.ts",
     "bun.lock"
   ]
 }

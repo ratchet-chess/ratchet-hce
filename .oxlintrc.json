@@ -19,7 +19,8 @@
     "dist/**",
     "tmp/**",
     "node_modules/**",
-    "tools/psqt/kernel.ts"
+    "tools/psqt/kernel.ts",
+    "tools/psqt/terms-kernel.ts"
   ],
   "rules": {
     "eqeqeq": [

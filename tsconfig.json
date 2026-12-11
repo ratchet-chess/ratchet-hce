@@ -15,5 +15,5 @@
     "types": ["node"]
   },
   "include": ["host", "bench", "test", "tools"],
-  "exclude": ["tools/psqt/kernel.ts"]
+  "exclude": ["tools/psqt/kernel.ts", "tools/psqt/terms-kernel.ts"]
 }
