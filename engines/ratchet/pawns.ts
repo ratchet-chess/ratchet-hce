@@ -264,9 +264,10 @@ function sideValue(
   }
 
   // king-wing-mirrored own-own and own-enemy pawn pairs, cached in kpTable (Stash 37 king_pawn_probe) with the
-  // horizontal king-wing mirror of Caissa 1.2 PSQT.cpp. Rejected: adjacent-file-only pairs (pawnpair-local),
-  // pawn-file-mirrored pairs (pawnpair-all), and a king-king table (kingpair), all of which trailed across every
-  // validation slice. Features: Pawn_Structure, Pawn_Hash_Table.
+  // horizontal king-wing mirror of Caissa 1.2 PSQT.cpp; extending the pawn-hash pair tables of Fizbo 814cfb9
+  // pawn.cpp O_PP (same-color pairs) and Nalwald 4cb80e3 pawnRelativePst. Rejected: adjacent-file-only pairs
+  // (pawnpair-local), pawn-file-mirrored pairs (pawnpair-all), and a king-king table (kingpair), all of which
+  // trailed across every validation slice. Features: Pawn_Structure, Pawn_Hash_Table.
   const xor = (us != 0 ? 56 : 0) ^ ((ourKing & 7) >= 4 ? 7 : 0);
   let nOwn = 0;
   b = ours;

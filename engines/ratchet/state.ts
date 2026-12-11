@@ -1,10 +1,11 @@
 /**
  * The search's make and unmake: the core's, with lazy per-king-perspective packed PSQT
- * sums (Lynx 251e2b12 Position.cs IsIncrementalEval) over direct-indexed king-state
- * tables and the correction keys kept beside them. A king bucket change invalidates
- * only that side's perspective, refreshed lazily on eval cache miss; unmake restores
- * what was saved at the ply. Rejected: deferred move-log replay (slower for scalar
- * sums) and on-demand bitboard scans on every eval (Caissa 1.2 Evaluate.cpp).
+ * sums (Lynx 251e2b12 Position.cs IsIncrementalEval) over direct-indexed queen-state
+ * king tables and the correction keys kept beside them. A king move or a queen-presence
+ * transition invalidates only the affected perspective(s), refreshed lazily on eval
+ * cache miss; unmake restores what was saved at the ply. Rejected: deferred move-log
+ * replay (slower for scalar sums) and on-demand bitboard scans on every eval (Caissa 1.2
+ * Evaluate.cpp).
  * Feature: Piece-Square_Tables.
  */
 import {
@@ -26,19 +27,20 @@ import { Z_PIECE } from "../../core/zobrist";
 import {
   KB_B,
   KB_W,
-  KING_B,
-  KING_W,
   MAT_SIGNED,
   STATE_B,
   STATE_W,
+  bQState,
   refreshPsqB,
   refreshPsqW,
   scratchMat,
+  wQState,
 } from "./psq";
+import { KB_QSTATES } from "./psq-tables";
 
-/** signed packed material + king PSQT, White's view */
+/** signed packed material, White's view */
 let mat: i32 = 0;
-/** White's and pre-negated Black's king-perspective sums; wBase/bBase < 0 marks dirty */
+/** White's and pre-negated Black's king-perspective sums (including king PSQT); wBase/bBase < 0 marks dirty */
 let psqW: i32 = 0;
 let psqB: i32 = 0;
 let wBase: i32 = -1;
@@ -77,14 +79,14 @@ const keyStack = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * (KEYS 
 const MINOR_TYPES = (1 << KNIGHT) | (1 << BISHOP) | (1 << KING);
 const MAJOR_TYPES = (1 << ROOK) | (1 << QUEEN) | (1 << KING);
 
-/** returns the packed material + king-bucketed PSQT sum, refreshing any dirty king perspective */
+/** returns the packed material + queen-state king-bucketed PSQT sum, refreshing any dirty perspective */
 export function resolvePsq(wKing: i32, bKing: i32): i32 {
   if (wBase < 0) {
-    wBase = STATE_W[wKing];
+    wBase = STATE_W[wKing] + (wQState() << 16);
     psqW = refreshPsqW(wBase);
   }
   if (bBase < 0) {
-    bBase = STATE_B[bKing];
+    bBase = STATE_B[bKing] + (bQState() << 16);
     psqB = refreshPsqB(bBase);
   }
   return mat + psqW + psqB;
@@ -93,9 +95,9 @@ export function resolvePsq(wKing: i32, bKing: i32): i32 {
 /** sets the accumulators and the keys from the board, at a search's root */
 export function refresh(): void {
   mat = scratchMat();
-  wBase = STATE_W[<i32>ctz(bb[KING])];
+  wBase = STATE_W[<i32>ctz(bb[KING])] + (wQState() << 16);
   psqW = refreshPsqW(wBase);
-  bBase = STATE_B[<i32>ctz(bb[8 | KING])];
+  bBase = STATE_B[<i32>ctz(bb[8 | KING])] + (bQState() << 16);
   psqB = refreshPsqB(bBase);
   pawnKey = scratchPawnKey();
   nonPawnKey[0] = scratchNonPawnKey(0);
@@ -203,6 +205,18 @@ export function scratchNonPawnKey(color: i32): u64 {
   majorKey = keyStack[ki + 4];
 }
 
+/** invalidates perspective(s) whose queen-presence state changes when `color` gains or loses its only queen */
+@inline function invalidateQueen(color: i32): void {
+  if (KB_QSTATES == 4) {
+    wBase = -1;
+    bBase = -1;
+  } else if (color == 0) {
+    bBase = -1;
+  } else {
+    wBase = -1;
+  }
+}
+
 export function doMove(m: i32): void {
   saveState();
   const from = moveFrom(m);
@@ -219,11 +233,9 @@ export function doMove(m: i32): void {
     const pBase = piece << 6;
     const rBase = rook << 6;
     if ((piece & 8) == 0) {
-      mat += KING_W[to] - KING_W[from];
       wBase = -1;
       if (bBase >= 0) psqB += kbB[bBase + rBase + rt] - kbB[bBase + rBase + rf];
     } else {
-      mat += KING_B[to] - KING_B[from];
       bBase = -1;
       if (wBase >= 0) psqW += kbW[wBase + rBase + rt] - kbW[wBase + rBase + rf];
     }
@@ -237,15 +249,17 @@ export function doMove(m: i32): void {
   if ((piece & 7) == KING) {
     const pBase = piece << 6;
     if ((piece & 8) == 0) {
-      mat += KING_W[to] - KING_W[from];
-      if (STATE_W[to] != wBase) wBase = -1;
-      else if (captured) psqW -= kbW[wBase + (captured << 6) + to];
-      if (captured && bBase >= 0) psqB -= kbB[bBase + (captured << 6) + to];
+      wBase = -1;
+      if (captured) {
+        if (KB_QSTATES == 4 && (captured & 7) == QUEEN && bb[captured] == (<u64>1) << <u64>to) bBase = -1;
+        else if (bBase >= 0) psqB -= kbB[bBase + (captured << 6) + to];
+      }
     } else {
-      mat += KING_B[to] - KING_B[from];
-      if (STATE_B[to] != bBase) bBase = -1;
-      else if (captured) psqB -= kbB[bBase + (captured << 6) + to];
-      if (captured && wBase >= 0) psqW -= kbW[wBase + (captured << 6) + to];
+      bBase = -1;
+      if (captured) {
+        if (KB_QSTATES == 4 && (captured & 7) == QUEEN && bb[captured] == (<u64>1) << <u64>to) wBase = -1;
+        else if (wBase >= 0) psqW -= kbW[wBase + (captured << 6) + to];
+      }
     }
     if (captured) {
       mat -= MAT_SIGNED[captured];
@@ -259,6 +273,7 @@ export function doMove(m: i32): void {
   const promo = movePromo(m);
   if (promo) {
     const arrives = (piece & 8) | promo;
+    if (promo == QUEEN && bb[arrives] == 0) invalidateQueen(piece >> 3);
     const pFrom = (piece << 6) + from;
     const pTo = (arrives << 6) + to;
     mat += MAT_SIGNED[arrives] - MAT_SIGNED[piece];
@@ -280,6 +295,7 @@ export function doMove(m: i32): void {
     xorKey(piece, Z_PIECE[pFrom] ^ Z_PIECE[pTo]);
   }
   if (captured) {
+    if ((captured & 7) == QUEEN && bb[captured] == (<u64>1) << <u64>to) invalidateQueen(captured >> 3);
     const cAt = (captured << 6) + to;
     mat -= MAT_SIGNED[captured];
     if (wBase >= 0) psqW -= kbW[wBase + cAt];

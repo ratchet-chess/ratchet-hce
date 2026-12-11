@@ -68,8 +68,91 @@ export const BUCKETS = 32;
 export const CLASSES = 10;
 /** one bucket's entries in one phase */
 export const STRIDE = CLASSES * 64;
-/** the tables' entries: each bucket's two phases, then the king's two flat tables */
+/** the tables' entries for 1-state legacy fits: each bucket's two phases, then the king's two flat tables */
 export const TABLE = BUCKETS * 2 * STRIDE + 128;
+
+/** supported queen-presence bucket counts: 1 (none), 2 (enemy queen), 4 (own x enemy queen) */
+export type QStates = 1 | 2 | 4;
+
+/** whether queen state `qs` under `qstates` can hold an own queen */
+export function hasOwnQueen(qstates: QStates, qs: number): boolean {
+  return qstates === 4 ? ((qs >> 1) & 1) !== 0 : true;
+}
+
+/** whether queen state `qs` under `qstates` can hold an enemy queen */
+export function hasOppQueen(qstates: QStates, qs: number): boolean {
+  return qstates === 1 ? true : (qs & 1) !== 0;
+}
+
+/** view queen-state index (0..qstates-1) from own and opponent queen presence flags (0 or 1) */
+export function qStateOf(qstates: QStates, ownQ: number, oppQ: number): number {
+  if (qstates === 1) return 0;
+  return qstates === 2 ? oppQ : (ownQ << 1) | oppQ;
+}
+
+/** compact per-state layout inside KB_PSQ_MG/EG: pawns omit ranks 1 & 8 (48 sq); dead queen classes omitted */
+export interface CompactLayout {
+  qstates: QStates;
+  stateOff: Int32Array;
+  bucketStride: Int32Array;
+  eneOff: Int32Array;
+  totalEntries: number;
+}
+
+/** computes the compact KB_PSQ_MG/EG layout for `qstates` (legacy 1-state keeps uncompacted 32 * 640) */
+export function compactLayout(qstates: QStates): CompactLayout {
+  const stateOff = new Int32Array(qstates);
+  const bucketStride = new Int32Array(qstates);
+  const eneOff = new Int32Array(qstates);
+  if (qstates === 1) {
+    stateOff[0] = 0;
+    bucketStride[0] = STRIDE;
+    eneOff[0] = 5 * 64;
+    return { qstates, stateOff, bucketStride, eneOff, totalEntries: BUCKETS * STRIDE };
+  }
+  let off = 0;
+  for (let qs = 0; qs < qstates; qs++) {
+    const ownQ = hasOwnQueen(qstates, qs);
+    const oppQ = hasOppQueen(qstates, qs);
+    const eOff = ownQ ? 304 : 240;
+    const stride = eOff + (oppQ ? 304 : 240);
+    stateOff[qs] = off;
+    bucketStride[qs] = stride;
+    eneOff[qs] = eOff;
+    off += BUCKETS * stride;
+  }
+  return { qstates, stateOff, bucketStride, eneOff, totalEntries: off };
+}
+
+/** offset of (class 0..9, square 0..63) within one bucket of state `qs`, or -1 when impossible */
+export function compactEntryOff(layout: CompactLayout, qs: number, cls: number, sq: number): number {
+  if (layout.qstates === 1) return cls * 64 + sq;
+  const isEne = cls >= 5;
+  const type = isEne ? cls - 5 : cls;
+  const base = isEne ? layout.eneOff[qs] : 0;
+  if (type === 0) {
+    const r = sq >> 3;
+    return r === 0 || r === 7 ? -1 : base + sq - 8;
+  }
+  if (type === 4) {
+    if (isEne ? !hasOppQueen(layout.qstates, qs) : !hasOwnQueen(layout.qstates, qs)) return -1;
+    return base + 240 + sq;
+  }
+  return base + 48 + (type - 1) * 64 + sq;
+}
+
+/** returns (whiteHasQueen | (blackHasQueen << 1)) from `pieces` */
+export function queenFlags(pieces: Pieces): number {
+  let wQ = 0;
+  let bQ = 0;
+  for (let k = 0; k < pieces.count; k++) {
+    if (pieces.types[k] === 4) {
+      if (pieces.colors[k] === 0) wQ = 1;
+      else bQ = 1;
+    }
+  }
+  return wQ | (bQ << 1);
+}
 
 /** a position's pieces in square order, with both kings' squares */
 export interface Pieces {
@@ -237,6 +320,53 @@ export function tableSum(pieces: Pieces, mg: ArrayLike<number>, eg: ArrayLike<nu
       const other = pieces.colors[k] === view ? 0 : 5;
       const square = (view ? pieces.squares[k] ^ 56 : pieces.squares[k]) ^ mirror;
       const entry = bucket + (other + type) * 64 + square;
+      viewMg += mg[entry];
+      viewEg += eg[entry];
+    }
+    sumMg += view === 0 ? viewMg : -viewMg;
+    sumEg += view === 0 ? viewEg : -viewEg;
+  }
+  out[0] = sumMg;
+  out[1] = sumEg;
+}
+
+/**
+ * Sums compact queen-state king-bucketed PSQTs (and optional per-state king residuals) for `pieces`:
+ * [middlegame, endgame] from White's view. Works for qstates 1, 2 (oppQ), and 4 (ownQ x oppQ).
+ */
+export function tableSumQ(
+  pieces: Pieces,
+  layout: CompactLayout,
+  mg: ArrayLike<number>,
+  eg: ArrayLike<number>,
+  kingMg: ArrayLike<number> | null,
+  kingEg: ArrayLike<number> | null,
+  out: Float64Array,
+): void {
+  if (layout.qstates === 1) {
+    tableSum(pieces, mg, eg, out);
+    return;
+  }
+  const qf = queenFlags(pieces);
+  const wQ = qf & 1;
+  const bQ = (qf >> 1) & 1;
+  let sumMg = 0;
+  let sumEg = 0;
+  for (let view = 0; view < 2; view++) {
+    const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
+    const mirror = mirrorOf(king);
+    const qs = qStateOf(layout.qstates, view === 0 ? wQ : bQ, view === 0 ? bQ : wQ);
+    const base = layout.stateOff[qs] + bucketOf(king, mirror) * layout.bucketStride[qs];
+    let viewMg = kingMg ? kingMg[qs * 64 + king] : 0;
+    let viewEg = kingEg ? kingEg[qs * 64 + king] : 0;
+    for (let k = 0; k < pieces.count; k++) {
+      const type = pieces.types[k];
+      if (type === 5) continue;
+      const cls = (pieces.colors[k] === view ? 0 : 5) + type;
+      const sq = (view ? pieces.squares[k] ^ 56 : pieces.squares[k]) ^ mirror;
+      const off = compactEntryOff(layout, qs, cls, sq);
+      if (off < 0) continue;
+      const entry = base + off;
       viewMg += mg[entry];
       viewEg += eg[entry];
     }

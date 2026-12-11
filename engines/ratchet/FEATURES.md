@@ -894,6 +894,9 @@ Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, sideValue
   isolated pawn −1, a backward pawn −5 and a doubled pawn −3, weighted 1/20 of material.
 - 1977, Chess 4.6 EVCODE PSEVAL: per side and file, a descriptor of the most advanced pawn, built from the pawns of that
   file and its neighbors and kept in a pawn-structure hash; EVPOSS scores the descriptors.
+- 2019-10-06, Fizbo 814cfb9 pawn.cpp O_PP: same-color pawn-pair table cached in the pawn hash (CPW dates the term to
+  2016-03-23).
+- 2024-12-29, Nalwald 4cb80e3 evalParameters.nim pawnRelativePst: pawn-pawn relative piece-square tables.
 - 2025-04-24, Stash 37 king_pawn_probe: backward, connected, passed, doubled and isolated pawns, and each passer's
   distance to both kings, kept in one entry keyed by the pawns and both kings.
 
@@ -902,8 +905,11 @@ Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, sideValue
 Used in: `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
 <!-- /used-in -->
 - 1978, Sargon 1978 POINTS: piece-square bonuses by piece type and square, including center control and king placement.
+- 2021-07-10, Velvet 478d191 calc_bucket: net input buckets selected by queen and rook presence.
 - 2022-10-24, Caissa 1.2 PSQT.cpp, Evaluate.cpp: 32 horizontally mirrored king buckets times 10 own and enemy non-king
   piece classes, evaluated on demand over bitboards with separate material.
+- 2023-05-24, Caissa 123e8de GetNetworkVariant: net output bucket split by any queen on the board times piece count.
+- 2024-08-01, Starzix 92f84f0 setInputBucket: net input buckets selected by enemy queen presence and square.
 - 2026-11-28, Lynx 251e2b12 PSQT.cs, Position.cs: 23 unmirrored king buckets times 12 own and enemy piece classes,
   precomputed over bucket pairs with lazy invalidation on king moves.
 

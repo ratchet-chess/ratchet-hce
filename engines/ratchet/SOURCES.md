@@ -20,6 +20,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Berserk | fe1363a | https://github.com/jhonnold/berserk | fe1363af6b5b3c2e27b6eb3916a409db49eaccb5 | - |
 | Blitz | 6.9 | Blitz69.zip, Hyatt's OCR of the printed listing, on the Chess Programming Wiki: https://www.chessprogramming.org/File:Blitz69.zip | sha256:98e7cdde7d3fcdd943c6d825235adbe21ac657c33853e289803088690a19b078 | - |
 | Caissa | 1.2 | https://github.com/Witek902/Caissa | 0af71b1dd76ce136c2c524ffd87f5fc2cb6d27e0 | 1.2 |
+| Caissa | 123e8de | https://github.com/Witek902/Caissa | 123e8de7f5f8cbad0d2978403f275aca64b6cb6c | - |
 | Chess | 0.5 | Chess05.pas, Scott A. Moore's transcription of the BYTE 1978 listing, Wayback copy of moorecad.com: https://web.archive.org/web/20250111025101id_/https://www.moorecad.com/standardpascal/Chess05.pas | sha256:a3bdf18ec3b262a2478b5604bd7f8a02896a7dd7a4a5fa2e907719fdc7a93fa6 | - |
 | Chess | 4.6 | Chess 4.6 source listing, Computer History Museum: http://archive.computerhistory.org/projects/chess/related_materials/software/3-3.Chess_4.6_Sourcecode.102645430/chess_4-6.sourcecode.102645430.pdf | sha256:918dca91419fa0d9702544414af239d7d0bf87da0e0bd1070997decdbf4d641d | - |
 | Clockwork | 04f2f0e | https://github.com/official-clockwork/Clockwork | 04f2f0ec556d8bee2929b194ab1d6f35e34a98c2 | - |
@@ -51,6 +52,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Ethereal | df2d953 | https://github.com/AndyGrant/Ethereal | df2d9537fe381d5bafd2f46492be999685eb0788 | - |
 | Ethereal | f71ac47 | https://github.com/AndyGrant/Ethereal | f71ac4769a4c9850782c02b6987f7e0187c0223f | - |
 | Ethereal | fcb6f77 | https://github.com/AndyGrant/Ethereal | fcb6f774674fbe1554a12534a64a2c3353d68a76 | - |
+| Fizbo | 814cfb9 | https://github.com/MoonstoneLight/Fizbo-Chess | 814cfb9e6395b7befe71f116d3026aad87f9fdfd | - |
 | Fruit | 1.0 | fruit_10.zip, Wayback copy of WBEC Ridderkerk: https://web.archive.org/web/20120708151511id_/http://wbec-ridderkerk.nl/html/downloada/fruit/fruit_10.zip | sha256:3720c6959fba13c99f7e46421f13a2f35f33b8768a4e0adc5609b31fe3c98d0d | - |
 | Fruit | 2.0 | fruit_20upd.rar, WBEC's updated distribution, Wayback copy of WBEC Ridderkerk: https://web.archive.org/web/20120710211433id_/http://wbec-ridderkerk.nl/html/downloada/fruit/fruit_20upd.rar | sha256:90f31804694a97245e0ed00223b8f23eaa754b59283af4618198dbc5227b9194 | - |
 | Fruit | 2.1 | fruit_21.zip, WBEC Ridderkerk | sha256:45112b37d0c31db931d9d1c941dfbb9d0f453aec32ed27eb8afbaf3f75b4a7e2 | - |
@@ -71,8 +73,10 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Lynx | 8940a21e | https://github.com/lynx-chess/Lynx | 8940a21eb4cb11c2c97da09853477bc47316fcb9 | - |
 | Lynx | ae1c2768 | https://github.com/lynx-chess/Lynx | ae1c2768e098c2d73fa7cf7a640edd500b6c9605 | - |
 | Lynx | f87f5d5f | https://github.com/lynx-chess/Lynx | f87f5d5f68797b6d682f6bd78e30c9e7845259a2 | - |
+| Nalwald | 4cb80e3 | https://github.com/tsoj/Nalwald | 4cb80e3b203a52b3c096d9831819740714b84992 | - |
 | Phalanx | XII | phalanx_12.orig.tar.gz, Debian snapshot: https://snapshot.debian.org/file/476fdfcdb5a1b45c3f1ba1509541c23088cccfa2 | sha256:16c1727e00265fccdf219afabd34be47425836333d1179e5a478ec686a56ff37 | - |
 | Sargon | 1978 | retro-sargon, Bill Forster's transcription of the 1978 listing: https://github.com/billforsternz/retro-sargon | a0be0d2936a7459970215bc43fbdc59f9682bd66 | - |
+| Starzix | 92f84f0 | https://github.com/zzzzz151/Starzix | 92f84f082f3258d72482ceac828a76bf1e2b82b7 | - |
 | Stash | 007850d | https://github.com/mhouppin/stash-bot | 007850df35d51bdad46a011fcd08f0d1c8687f6f | - |
 | Stash | 079fcba | https://github.com/mhouppin/stash-bot | 079fcbabe9d74851640ee55e7654e0915f846c4b | - |
 | Stash | 13ac9e7 | https://github.com/mhouppin/stash-bot | 13ac9e77bb364684becd2cecb7b09f2aafc89c30 | - |
@@ -157,6 +161,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | fca0a2dd | https://github.com/official-stockfish/Stockfish | fca0a2dd881e6bde0a01d3342dd385600e01730b | - |
 | Tech II | 614 | chess2.614, the PDP-10/its repo at f2d00b83: https://raw.githubusercontent.com/PDP-10/its/f2d00b83d7405c647547eb82e284aa66f3e3da69/src/rg/chess2.614 | sha256:7950713c1c5516899aa509b99cd6923247c209d7a2bbeb09895b0820a3f17c89 | - |
 | Toga II | 1.2.1a | https://github.com/zwegner/toga-mp | 8d2be3a8319266cc88d6bd5b823317675afc92e6 | - |
+| Velvet | 478d191 | https://github.com/mhonert/velvet-chess | 478d1917de74cc8461cf4d57153f821e5a888fd9 | - |
 | Weiss | 073eda5 | https://github.com/TerjeKir/weiss | 073eda51162ee2bdc9b930520d993c516873d02c | - |
 | Weiss | 0d00a00 | https://github.com/TerjeKir/weiss | 0d00a00609309e8348284cb615b4f9a1899a69f0 | - |
 | Weiss | 11a0f72 | https://github.com/TerjeKir/weiss | 11a0f72052eec6d8c02e5a11a99658e42c18bbe4 | - |

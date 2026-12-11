@@ -1,13 +1,15 @@
 /**
- * The fit of the king-bucketed piece-square tables (engines/ratchet/psq-tables.ts) and the king's flat tables: a
- * sparse linear fit on labeled positions, with every other part of the eval held as the stats build gave it
- * (tools/psqt/meta.ts). It runs in Bun worker threads that each run the step of tools/psqt/kernel.ts.
+ * Sparse linear fit of the king-bucketed piece-square tables (engines/ratchet/psq-tables.ts), the king's flat tables
+ * (engines/ratchet/params.ts), and optionally the king-wing-mirrored pawn-pair tables (engines/ratchet/kp-tables.ts),
+ * with every other part of the eval held as the stats build gave it (tools/psqt/meta.ts).
  *
  *   bun tools/psqt/fit.ts <positions-dir> <meta-dir> <out.f32> [options]
  *
  *   <positions-dir>       the folder meta.ts read: train.pos and valid.pos
  *   <meta-dir>            meta.ts's output for this tree's eval
  *   <out.f32>             the fitted tables, for tools/psqt/write.ts
+ *   --qstates <1|2|4>     queen-presence states: 1 (none), 2 (enemy queen), 4 (own x enemy queen; default: engine's)
+ *   --joint-pp            jointly refit pawnpair-kmir (PP_OO_*, PP_OE_*) alongside KB_PSQ and KING
  *   --k <x>               the K the fit holds (default: the K of tools/texel/maps/ratchet.json)
  *   --score-k <x>         the K that turns the main set's search scores into win probabilities (default: --k)
  *   --eg-pos <dir>        optional endgame positions folder to mix into training batches
@@ -16,95 +18,117 @@
  *   --eg-score-k <x>      the K for --eg-pos search scores (default: --score-k)
  *   --blend-score-k <x>   the K for the blend's scored positions (default: --k)
  *   --wdl <x>             the result's weight in a scored position's target (default 0.5)
- *   --l2 <x>              the decay that pulls a bucket toward the shared table (default 0.01)
+ *   --l2 <x>              weight decay on hierarchical residuals (default 0.01)
  *   --scored <x>          the share of a batch from the blend's positions with a score (default 0.05)
  *   --unscored <x>        the share of a batch from the blend's positions without one (default 0.1)
  *   --threads <n>         worker threads (default 24)
  *   --superbatches <n>    superbatches (default 36)
  *   --batches <n>         batches of 16,384 positions per superbatch (default 406)
- *   --check               compares the kernel's gradient with a typed-array step's on one batch, and exits
- *
- * The defaults are the settings the committed tables were fitted with; <artifacts>/runs/hce-reads/kb-psqt/ holds
- * the reads that chose them. Without a blend in <meta-dir>, every batch is from the positions folder.
- *
- * The model. A position's eval is its eval from meta.ts, less the tables' present entries, plus the fitted ones,
- * each tapered and scaled as engines/ratchet/eval.ts does it for that position (records.ts `shares`). So the fit
- * replaces the tables and holds K: no free multiplier stands before the rest of the eval. The fitted weights are a
- * table shared by every bucket, a difference per bucket, and a difference for each of the king's flat squares. The
- * shared table is not decayed, so a bucket with few positions falls back to it. The output folds the shared table
- * into each bucket.
- *
- * The model is linear and the eval is not: a changed table can change the side the endgame scale calls stronger,
- * and the complexity term's bound. So the report is the model's loss. `meta.ts --valid` after a write reads the
- * eval's own.
- *
- * The target of a position with a score is wdl·result + (1 − wdl)·sigmoid(score at K); without a score it is the
- * result. The loss is the squared error of sigmoid(eval at K). The optimizer is AdamW with bias correction, its rate
- * a half cosine over the superbatches, every weight clipped. The weights kept are those of the lowest validation
- * loss, read every sixth superbatch and at the end.
- *
- * A run is exact for a thread count: each batch takes fixed slices of the files in their order, and each weight's
- * gradient is summed in thread order. Workers wait at two barriers a batch, as the net trainer's do.
- *
- * <out.f32> holds, in the engine's unit: [bucket][phase][class][square] for the buckets, then the differences for
- * the king's middlegame and endgame squares. The report beside it scores the rounded tables on the validation sets.
+ *   --check               verifies kernel gradient, fold parity, and color-swap antisymmetry, then exits
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import {
+  PP_OE_LEN,
+  PP_OO_LEN,
+  type PawnPairTables,
+  expandPawnPairs,
+  pawnPairSum,
+  readPawnPairTables,
+} from "./kp-tables.ts";
 import { fitK, lossAt } from "./loss.ts";
 import {
   BUCKETS,
   CHUNK_MASK,
   CHUNK_SHIFT,
+  type CompactLayout,
   EVAL_MAX,
   META,
   type Pieces,
+  type QStates,
   RECORD,
   STRIDE,
-  TABLE,
   UNITS_PER_CP,
   blankMeta,
   blankPieces,
   bucketOf,
+  compactEntryOff,
+  compactLayout,
   loadSharedChunks,
   mirrorOf,
+  qStateOf,
+  queenFlags,
   readMeta,
   readPieces,
   scoreOf,
   shares,
-  tableSum,
+  tableSumQ,
 } from "./records.ts";
-import { readTables } from "./tables.ts";
+import { fitFormatOf, readEngineTables, readQStates } from "./tables.ts";
 
 const BATCH = 16384;
-/** the most features a position gives: 30 pieces, two views, two phases, bucket and shared; then the kings */
-const MAX_FEATURES = 256;
-const BETA1 = 0.9,
-  BETA2 = 0.999,
-  EPS = 1e-8,
-  CLIP = 8;
-/** the rate's low end and its span above it: the rate starts at their sum */
-const RATE_LOW = 0.0002,
-  RATE_SPAN = 0.0078;
-/** seeds of the two shuffles that order the blend's positions */
-const SEED_SCORED = 0x37a10001,
-  SEED_UNSCORED = 0x37a10002;
+const BETA1 = 0.9;
+const BETA2 = 0.999;
+const EPS = 1e-8;
+const CLIP = 8;
+const RATE_LOW = 0.0002;
+const RATE_SPAN = 0.0078;
+const SEED_SCORED = 0x37a10001;
+const SEED_UNSCORED = 0x37a10002;
 const root = join(import.meta.dirname, "../..");
 
-/** one bucket's weights: both phases */
 const BUCKET = 2 * STRIDE;
-/** where the king's weights start: after the shared table and every bucket */
-const KING = (BUCKETS + 1) * BUCKET;
-/** the weights the fit trains */
-const WEIGHTS = KING + 128;
+const PP_ALL_SLOTS = 2304;
+const PP_KMIR_SLOTS = 4608;
 
-/** what a run holds fixed */
+interface WeightLayout {
+  qstates: QStates;
+  jointPp: boolean;
+  flatOff: number;
+  kbOff: number;
+  stateOff: number;
+  leafOff: number;
+  kingBaseOff: number;
+  kingStateOff: number;
+  ppParentOff: number;
+  ppLeafOff: number;
+  weights: number;
+  maxFeatures: number;
+}
+
+function makeLayout(qstates: QStates, jointPp: boolean): WeightLayout {
+  const flatOff = 0;
+  const kbOff = BUCKET;
+  const stateOff = qstates > 1 ? kbOff + BUCKETS * BUCKET : kbOff;
+  const leafOff = qstates > 1 ? stateOff + qstates * BUCKET : kbOff;
+  const kingBaseOff = qstates > 1 ? leafOff + BUCKETS * qstates * BUCKET : kbOff + BUCKETS * BUCKET;
+  const kingStateOff = kingBaseOff + 128;
+  const ppParentOff = kingStateOff + (qstates > 1 ? qstates * 128 : 0);
+  const ppLeafOff = jointPp ? ppParentOff + PP_ALL_SLOTS * 2 : ppParentOff;
+  const weights = jointPp ? ppLeafOff + PP_KMIR_SLOTS * 2 : ppParentOff;
+  const maxFeatures = jointPp ? 1536 : 512;
+  return {
+    qstates,
+    jointPp,
+    flatOff,
+    kbOff,
+    stateOff,
+    leafOff,
+    kingBaseOff,
+    kingStateOff,
+    ppParentOff,
+    ppLeafOff,
+    weights,
+    maxFeatures,
+  };
+}
+
 interface Settings {
-  /** the engine's units in one unit of the sigmoid's input, at the held K */
+  qstates: QStates;
+  jointPp: boolean;
   unitsPerLogit: number;
-  /** logit-per-centipawn multipliers for the main, endgame and blend search-score targets */
   scorePerCp: number;
   egScorePerCp: number;
   blendScorePerCp: number;
@@ -115,26 +139,23 @@ interface Settings {
   egShare: number;
 }
 
-/** a worker's order: play `batches` batches from batch `first` at `rate`, or read the validation set's loss */
 type Order = { kind: "train"; first: number; batches: number; rate: number } | { kind: "valid" };
-
-/** the order of the shared counters in `sync` */
-const ARRIVED = 0,
-  GENERATION = 1;
+const ARRIVED = 0;
+const GENERATION = 1;
 
 // ---------------------------------------------------------------- the kernel and its buffers
 
-/** blocks until all `parties` threads have called it */
 function barrier(sync: Int32Array, parties: number): void {
   const generation = Atomics.load(sync, GENERATION);
   if (Atomics.add(sync, ARRIVED, 1) === parties - 1) {
     Atomics.store(sync, ARRIVED, 0);
     Atomics.add(sync, GENERATION, 1);
     Atomics.notify(sync, GENERATION);
-  } else while (Atomics.load(sync, GENERATION) === generation) Atomics.wait(sync, GENERATION, generation);
+  } else {
+    while (Atomics.load(sync, GENERATION) === generation) Atomics.wait(sync, GENERATION, generation);
+  }
 }
 
-/** the kernel's buffers for one share of a batch, as views of its memory */
 interface Kernel {
   w: Float32Array;
   grad: Float32Array;
@@ -147,8 +168,7 @@ interface Kernel {
   step(positions: number, train: boolean): number;
 }
 
-/** the kernel in its own instance, with buffers for `positions` positions */
-function loadKernel(bytes: Uint8Array<ArrayBuffer>, positions: number): Kernel {
+function loadKernel(bytes: Uint8Array<ArrayBuffer>, layout: WeightLayout, positions: number): Kernel {
   const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
     env: {
       abort: () => {
@@ -162,10 +182,10 @@ function loadKernel(bytes: Uint8Array<ArrayBuffer>, positions: number): Kernel {
     step(...pointers: (number | boolean)[]): number;
   };
   const align = (x: number) => (x + 15) & ~15;
-  const features = positions * MAX_FEATURES;
+  const features = positions * layout.maxFeatures;
   const w = align(wasm.base());
-  const grad = align(w + 4 * WEIGHTS);
-  const index = align(grad + 4 * WEIGHTS);
+  const grad = align(w + 4 * layout.weights);
+  const index = align(grad + 4 * layout.weights);
   const value = align(index + 4 * features);
   const offsets = align(value + 4 * features);
   const bases = align(offsets + 4 * (positions + 1));
@@ -175,29 +195,182 @@ function loadKernel(bytes: Uint8Array<ArrayBuffer>, positions: number): Kernel {
   if (pages > 0) wasm.memory.grow(pages);
   const memory = wasm.memory.buffer;
   return {
-    w: new Float32Array(memory, w, WEIGHTS),
-    grad: new Float32Array(memory, grad, WEIGHTS),
+    w: new Float32Array(memory, w, layout.weights),
+    grad: new Float32Array(memory, grad, layout.weights),
     index: new Uint32Array(memory, index, features),
     value: new Float32Array(memory, value, features),
     offsets: new Uint32Array(memory, offsets, positions + 1),
     bases: new Float32Array(memory, bases, positions),
     targets: new Float32Array(memory, targets, positions),
     sample: new Float32Array(memory, sample, positions),
-    step: (count, train) => wasm.step(w, grad, WEIGHTS, index, value, offsets, bases, targets, sample, count, train),
+    step: (count, train) =>
+      wasm.step(w, grad, layout.weights, index, value, offsets, bases, targets, sample, count, train),
   };
 }
 
-// ---------------------------------------------------------------- a position's base, target and features
+// ---------------------------------------------------------------- feature emission
 
-/** the tables' present entries, which a position's base leaves out: [middlegame, endgame] */
 type Present = (pieces: Pieces, out: Float64Array) => void;
 
-/**
- * Writes positions `start` to `end` of a set into the kernel's buffers from slot `slot` and feature `cursor`: each
- * one's base, target, weight and features. `order` maps a position's place to its record, or is null for the
- * file's order. Returns the next feature.
- */
+function emitPawnPairs(
+  layout: WeightLayout,
+  pieces: Pieces,
+  mg: number,
+  eg: number,
+  idx: Uint32Array,
+  val: Float32Array,
+  cursor: number,
+): number {
+  const wP: number[] = [];
+  const bP: number[] = [];
+  for (let k = 0; k < pieces.count; k++) {
+    if (pieces.types[k] !== 0) continue;
+    if (pieces.colors[k] === 0) wP.push(pieces.squares[k]);
+    else bP.push(pieces.squares[k]);
+  }
+  for (let us = 0; us < 2; us++) {
+    const own = us === 0 ? wP : bP;
+    if (own.length === 0) continue;
+    const ene = us === 0 ? bP : wP;
+    const flip = us === 0 ? 0 : 56;
+    const mirK = mirrorOf(us === 0 ? pieces.whiteKing : pieces.blackKing);
+    const sign = us === 0 ? 1 : -1;
+    for (let i = 0; i < own.length; i++) {
+      const s1 = own[i] ^ flip;
+      const r1 = (s1 >> 3) - 1;
+      if (r1 < 0 || r1 > 5) continue;
+      const mirP = (s1 & 7) >= 4 ? 7 : 0;
+      const p1 = r1 * 4 + ((s1 ^ mirP) & 3);
+      const q1 = r1 * 8 + ((s1 ^ mirK) & 7);
+      for (let j = 0; j < own.length; j++) {
+        if (i === j) continue;
+        const s2 = own[j] ^ flip;
+        const r2 = (s2 >> 3) - 1;
+        if (r2 < 0 || r2 > 5) continue;
+        const p2 = r2 * 8 + ((s2 ^ mirP) & 7);
+        const q2 = r2 * 8 + ((s2 ^ mirK) & 7);
+        const pBase = layout.ppParentOff + (p1 * 48 + p2) * 2;
+        const lBase = layout.ppLeafOff + (q1 * 48 + q2) * 2;
+        if (mg !== 0) {
+          idx[cursor] = pBase;
+          val[cursor++] = sign * 0.5 * mg;
+          idx[cursor] = lBase;
+          val[cursor++] = sign * 0.5 * mg;
+        }
+        if (eg !== 0) {
+          idx[cursor] = pBase + 1;
+          val[cursor++] = sign * 0.5 * eg;
+          idx[cursor] = lBase + 1;
+          val[cursor++] = sign * 0.5 * eg;
+        }
+      }
+      for (let j = 0; j < ene.length; j++) {
+        const s2 = ene[j] ^ flip;
+        const r2 = (s2 >> 3) - 1;
+        if (r2 < 0 || r2 > 5) continue;
+        const p2 = r2 * 8 + ((s2 ^ mirP) & 7);
+        const q2 = r2 * 8 + ((s2 ^ mirK) & 7);
+        const pBase = layout.ppParentOff + (1152 + p1 * 48 + p2) * 2;
+        const lBase = layout.ppLeafOff + (2304 + q1 * 48 + q2) * 2;
+        if (mg !== 0) {
+          idx[cursor] = pBase;
+          val[cursor++] = sign * mg;
+          idx[cursor] = lBase;
+          val[cursor++] = sign * mg;
+        }
+        if (eg !== 0) {
+          idx[cursor] = pBase + 1;
+          val[cursor++] = sign * eg;
+          idx[cursor] = lBase + 1;
+          val[cursor++] = sign * eg;
+        }
+      }
+    }
+  }
+  return cursor;
+}
+
+function emitPosition(
+  layout: WeightLayout,
+  pieces: Pieces,
+  mg: number,
+  eg: number,
+  idx: Uint32Array,
+  val: Float32Array,
+  cursor: number,
+): number {
+  const qf = queenFlags(pieces);
+  const wQ = qf & 1;
+  const bQ = (qf >> 1) & 1;
+  const multi = layout.qstates > 1;
+  for (let view = 0; view < 2; view++) {
+    const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
+    const mirror = mirrorOf(king);
+    const bk = bucketOf(king, mirror);
+    const qs = qStateOf(layout.qstates, view === 0 ? wQ : bQ, view === 0 ? bQ : wQ);
+    const sign = view === 0 ? 1 : -1;
+    const kbBase = layout.kbOff + bk * BUCKET;
+    const stBase = layout.stateOff + qs * BUCKET;
+    const leafBase = layout.leafOff + (bk * layout.qstates + qs) * BUCKET;
+    for (let j = 0; j < pieces.count; j++) {
+      const type = pieces.types[j];
+      if (type === 5) continue;
+      const other = pieces.colors[j] === view ? 0 : 5;
+      const entry = (other + type) * 64 + ((view ? pieces.squares[j] ^ 56 : pieces.squares[j]) ^ mirror);
+      if (mg !== 0) {
+        const v = sign * mg;
+        idx[cursor] = layout.flatOff + entry;
+        val[cursor++] = v;
+        idx[cursor] = kbBase + entry;
+        val[cursor++] = v;
+        if (multi) {
+          idx[cursor] = stBase + entry;
+          val[cursor++] = v;
+          idx[cursor] = leafBase + entry;
+          val[cursor++] = v;
+        }
+      }
+      if (eg !== 0) {
+        const v = sign * eg;
+        const eOff = STRIDE + entry;
+        idx[cursor] = layout.flatOff + eOff;
+        val[cursor++] = v;
+        idx[cursor] = kbBase + eOff;
+        val[cursor++] = v;
+        if (multi) {
+          idx[cursor] = stBase + eOff;
+          val[cursor++] = v;
+          idx[cursor] = leafBase + eOff;
+          val[cursor++] = v;
+        }
+      }
+    }
+    const kStOff = layout.kingStateOff + qs * 128;
+    if (mg !== 0) {
+      const v = sign * mg;
+      idx[cursor] = layout.kingBaseOff + king;
+      val[cursor++] = v;
+      if (multi) {
+        idx[cursor] = kStOff + king;
+        val[cursor++] = v;
+      }
+    }
+    if (eg !== 0) {
+      const v = sign * eg;
+      idx[cursor] = layout.kingBaseOff + 64 + king;
+      val[cursor++] = v;
+      if (multi) {
+        idx[cursor] = kStOff + 64 + king;
+        val[cursor++] = v;
+      }
+    }
+  }
+  if (layout.jointPp) cursor = emitPawnPairs(layout, pieces, mg, eg, idx, val, cursor);
+  return cursor;
+}
+
 function fill(
+  layout: WeightLayout,
   k: Kernel,
   recordChunks: Uint8Array[],
   metaChunks: Int16Array[],
@@ -237,58 +410,25 @@ function fill(
     readPieces(records, at, pieces);
     present(pieces, now);
     k.bases[slot] = (m.eval - (mg * now[0] + eg * now[1])) * perUnit;
-
-    for (let view = 0; view < 2; view++) {
-      const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
-      const mirror = mirrorOf(king);
-      const bucket = (bucketOf(king, mirror) + 1) * BUCKET;
-      const sign = view === 0 ? 1 : -1;
-      for (let j = 0; j < pieces.count; j++) {
-        const type = pieces.types[j];
-        if (type === 5) continue;
-        const other = pieces.colors[j] === view ? 0 : 5;
-        const entry = (other + type) * 64 + ((view ? pieces.squares[j] ^ 56 : pieces.squares[j]) ^ mirror);
-        // the bucket's two phases, then the shared table's
-        if (mg > 0) {
-          k.index[cursor] = bucket + entry;
-          k.value[cursor++] = sign * mg;
-        }
-        if (eg > 0) {
-          k.index[cursor] = bucket + STRIDE + entry;
-          k.value[cursor++] = sign * eg;
-        }
-        if (mg > 0) {
-          k.index[cursor] = entry;
-          k.value[cursor++] = sign * mg;
-        }
-        if (eg > 0) {
-          k.index[cursor] = STRIDE + entry;
-          k.value[cursor++] = sign * eg;
-        }
-      }
-    }
-    // the kings' flat squares: White's less Black's, each from its own side
-    if (mg > 0) {
-      k.index[cursor] = KING + pieces.whiteKing;
-      k.value[cursor++] = mg;
-      k.index[cursor] = KING + (pieces.blackKing ^ 56);
-      k.value[cursor++] = -mg;
-    }
-    if (eg > 0) {
-      k.index[cursor] = KING + 64 + pieces.whiteKing;
-      k.value[cursor++] = eg;
-      k.index[cursor] = KING + 64 + (pieces.blackKing ^ 56);
-      k.value[cursor++] = -eg;
-    }
+    cursor = emitPosition(layout, pieces, mg, eg, k.index, k.value, cursor);
   }
   k.offsets[slot] = cursor;
   return cursor;
 }
 
-/** the engine's present tables as `fill` leaves them out */
-function presentTables(): Present {
-  const [mg, eg] = readTables();
-  return (pieces, out) => tableSum(pieces, mg, eg, out);
+function presentTables(jointPp: boolean): Present {
+  const cur = readEngineTables();
+  const curLayout = compactLayout(cur.qstates);
+  const pp = jointPp ? readPawnPairTables() : null;
+  const ppTmp = new Float64Array(2);
+  return (pieces, out) => {
+    tableSumQ(pieces, curLayout, cur.mg, cur.eg, cur.kingMg, cur.kingEg, out);
+    if (pp) {
+      pawnPairSum(pieces, pp, ppTmp);
+      out[0] += ppTmp[0];
+      out[1] += ppTmp[1];
+    }
+  };
 }
 
 // ---------------------------------------------------------------- the worker
@@ -299,7 +439,6 @@ interface ChunkSet {
   count: number;
 }
 
-/** what the main thread shares with a worker */
 interface Shared {
   kernel: Uint8Array<ArrayBuffer>;
   settings: Settings;
@@ -320,6 +459,7 @@ interface Shared {
 function runWorker(): void {
   const data = workerData as Shared;
   const { thread, threads, settings } = data;
+  const layout = makeLayout(settings.qstates, settings.jointPp);
   const unpack = (s: ChunkSet) =>
     [s.records.map((b) => new Uint8Array(b)), s.meta.map((b) => new Int16Array(b))] as const;
   const [train, valid, blend, egTrain] = [
@@ -331,20 +471,22 @@ function runWorker(): void {
   const orders = [new Int32Array(data.scored), new Int32Array(data.unscored)];
   const sync = new Int32Array(data.sync);
   const w = new Float32Array(data.weights);
-  const m = new Float32Array(data.moments, 0, WEIGHTS);
-  const v = new Float32Array(data.moments, WEIGHTS * 4, WEIGHTS);
-  const grads = Array.from({ length: threads }, (_, t) => new Float32Array(data.grads, t * WEIGHTS * 4, WEIGHTS));
-  const lo = Math.floor((WEIGHTS * thread) / threads);
-  const hi = Math.floor((WEIGHTS * (thread + 1)) / threads);
+  const m = new Float32Array(data.moments, 0, layout.weights);
+  const v = new Float32Array(data.moments, layout.weights * 4, layout.weights);
+  const grads = Array.from(
+    { length: threads },
+    (_, t) => new Float32Array(data.grads, t * layout.weights * 4, layout.weights),
+  );
+  const lo = Math.floor((layout.weights * thread) / threads);
+  const hi = Math.floor((layout.weights * (thread + 1)) / threads);
   const chunk = Math.ceil(BATCH / threads) + 64;
-  const k = loadKernel(data.kernel, chunk);
-  const present = presentTables();
+  const k = loadKernel(data.kernel, layout, chunk);
+  const present = presentTables(settings.jointPp);
   const share = (count: number) => [
     Math.floor((count * thread) / threads),
     Math.floor((count * (thread + 1)) / threads),
   ];
 
-  // a batch's positions by source: main train, blend scored, blend unscored, and optional endgame blend
   const nScored = Math.round(BATCH * settings.scored);
   const nUnscored = Math.round(BATCH * settings.unscored);
   const nEg = data.egTrain.count > 0 ? Math.round(BATCH * settings.egShare) : 0;
@@ -359,13 +501,15 @@ function runWorker(): void {
       k.w.set(w);
       for (let at = from; at < to; at += chunk) {
         const end = Math.min(at + chunk, to);
-        fill(k, valid[0], valid[1], null, at, end, settings, settings.scorePerCp, present, 0, 0);
+        fill(layout, k, valid[0], valid[1], null, at, end, settings, settings.scorePerCp, present, 0, 0);
         loss += k.step(end - at, false);
       }
       parentPort!.postMessage(loss);
       return;
     }
     const keep = 1 - settings.l2 * order.rate;
+    const kbStart = layout.kingBaseOff;
+    const kbEnd = kbStart + 128;
     for (let b = 0; b < order.batches; b++) {
       const batch = order.first + b;
       const rate = (order.rate * Math.sqrt(1 - BETA2 ** (batch + 1))) / (1 - BETA1 ** (batch + 1));
@@ -379,7 +523,7 @@ function runWorker(): void {
         const by = source === 1 ? orders[0] : source === 2 ? orders[1] : null;
         const spc =
           source === 0 ? settings.scorePerCp : source === 3 ? settings.egScorePerCp : settings.blendScorePerCp;
-        cursor = fill(k, records, meta, by, first + from, first + to, settings, spc, present, slot, cursor);
+        cursor = fill(layout, k, records, meta, by, first + from, first + to, settings, spc, present, slot, cursor);
         slot += to - from;
       }
       k.w.set(w);
@@ -392,8 +536,7 @@ function runWorker(): void {
         const g = sum / BATCH;
         m[i] = BETA1 * m[i] + (1 - BETA1) * g;
         v[i] = BETA2 * v[i] + (1 - BETA2) * g * g;
-        // the shared table and the king's squares are not decayed
-        const decay = i < BUCKET || i >= KING ? 1 : keep;
+        const decay = i < BUCKET || (i >= kbStart && i < kbEnd) ? 1 : keep;
         const x = w[i] * decay - (rate * m[i]) / (Math.sqrt(v[i]) + EPS);
         w[i] = x > CLIP ? CLIP : x < -CLIP ? -CLIP : x;
       }
@@ -404,28 +547,137 @@ function runWorker(): void {
   parentPort!.postMessage("ready");
 }
 
-// ---------------------------------------------------------------- the fitted tables and their report
+// ---------------------------------------------------------------- folding and evaluation
 
-/** the fitted weights as the engine's tables hold them: the shared table folded into each bucket, in its unit */
-function fold(w: Float32Array, unitsPerLogit: number): Float32Array {
-  const out = new Float32Array(TABLE);
-  for (let b = 0; b < BUCKETS; b++) {
-    for (let i = 0; i < BUCKET; i++) out[b * BUCKET + i] = (w[(b + 1) * BUCKET + i] + w[i]) * unitsPerLogit;
+/** folds the hierarchical weights into the compact .f32 output layout of tools/psqt/tables.ts */
+function fold(layout: WeightLayout, w: Float32Array, unitsPerLogit: number): Float32Array {
+  const fmt = fitFormatOf(layout.qstates, layout.jointPp);
+  const compact = compactLayout(layout.qstates);
+  const out = new Float32Array(fmt.totalFloats);
+  const multi = layout.qstates > 1;
+  for (let qs = 0; qs < layout.qstates; qs++) {
+    const stOff = compact.stateOff[qs];
+    const bStride = compact.bucketStride[qs];
+    const stW = layout.stateOff + qs * BUCKET;
+    for (let bk = 0; bk < BUCKETS; bk++) {
+      const kbW = layout.kbOff + bk * BUCKET;
+      const lfW = layout.leafOff + (bk * layout.qstates + qs) * BUCKET;
+      const dstBase = stOff + bk * bStride;
+      for (let cls = 0; cls < 10; cls++) {
+        for (let sq = 0; sq < 64; sq++) {
+          const off = compactEntryOff(compact, qs, cls, sq);
+          if (off < 0) continue;
+          const entry = cls * 64 + sq;
+          const mg = w[layout.flatOff + entry] + w[kbW + entry] + (multi ? w[stW + entry] + w[lfW + entry] : 0);
+          const eg =
+            w[layout.flatOff + STRIDE + entry] +
+            w[kbW + STRIDE + entry] +
+            (multi ? w[stW + STRIDE + entry] + w[lfW + STRIDE + entry] : 0);
+          out[dstBase + off] = mg * unitsPerLogit;
+          out[fmt.psqEntries + dstBase + off] = eg * unitsPerLogit;
+        }
+      }
+    }
   }
-  for (let i = 0; i < 128; i++) out[BUCKETS * BUCKET + i] = w[KING + i] * unitsPerLogit;
+  if (!multi) {
+    for (let i = 0; i < 128; i++) out[fmt.kingBaseOff + i] = w[layout.kingBaseOff + i] * unitsPerLogit;
+  } else {
+    for (let ph = 0; ph < 2; ph++) {
+      for (let s = 0; s < 64; s++) {
+        const base = w[layout.kingBaseOff + ph * 64 + s];
+        let sum = 0;
+        for (let qs = 0; qs < layout.qstates; qs++) {
+          sum += base + w[layout.kingStateOff + qs * 128 + ph * 64 + s];
+        }
+        const mean = sum / layout.qstates;
+        out[fmt.kingBaseOff + ph * 64 + s] = mean * unitsPerLogit;
+        for (let qs = 0; qs < layout.qstates; qs++) {
+          const d = base + w[layout.kingStateOff + qs * 128 + ph * 64 + s] - mean;
+          out[fmt.kingStateOff + (ph * fmt.kingStateEntries + qs * 64 + s)] = d * unitsPerLogit;
+        }
+      }
+    }
+  }
+  if (layout.jointPp) {
+    const ooPair = (q1: number, q2: number, ph: number) => {
+      const r1 = q1 >> 3;
+      const f1 = q1 & 7;
+      const mirP = f1 >= 4 ? 7 : 0;
+      const p1 = r1 * 4 + ((f1 ^ mirP) & 3);
+      const p2 = (q2 >> 3) * 8 + ((q2 & 7) ^ mirP);
+      return w[layout.ppParentOff + (p1 * 48 + p2) * 2 + ph] + w[layout.ppLeafOff + (q1 * 48 + q2) * 2 + ph];
+    };
+    let tri = 0;
+    for (let a = 0; a < 48; a++) {
+      for (let b = a + 1; b < 48; b++) {
+        out[fmt.ppOff + tri] = 0.5 * (ooPair(a, b, 0) + ooPair(b, a, 0)) * unitsPerLogit;
+        out[fmt.ppOff + PP_OO_LEN + tri] = 0.5 * (ooPair(a, b, 1) + ooPair(b, a, 1)) * unitsPerLogit;
+        tri++;
+      }
+    }
+    const oeOff = fmt.ppOff + 2 * PP_OO_LEN;
+    for (let q1 = 0; q1 < 48; q1++) {
+      const r1 = q1 >> 3;
+      const f1 = q1 & 7;
+      const mirP = f1 >= 4 ? 7 : 0;
+      const p1 = r1 * 4 + ((f1 ^ mirP) & 3);
+      for (let q2 = 0; q2 < 48; q2++) {
+        const p2 = (q2 >> 3) * 8 + ((q2 & 7) ^ mirP);
+        const pBase = layout.ppParentOff + (1152 + p1 * 48 + p2) * 2;
+        const lBase = layout.ppLeafOff + (2304 + q1 * 48 + q2) * 2;
+        const idx = q1 * 48 + q2;
+        out[oeOff + idx] = (w[pBase] + w[lBase]) * unitsPerLogit;
+        out[oeOff + PP_OE_LEN + idx] = (w[pBase + 1] + w[lBase + 1]) * unitsPerLogit;
+      }
+    }
+  }
   return out;
 }
 
-/** a validation set's evals with `tables` in place of the present ones, rounded as the engine stores them */
-function evalsWith(tables: Float32Array, records: Uint8Array, meta: Int16Array, present: Present) {
-  const stored = Float64Array.from(tables, (x) => Math.max(-32767, Math.min(32767, Math.round(x))));
-  const mgOf = new Float64Array(BUCKETS * STRIDE);
-  const egOf = new Float64Array(BUCKETS * STRIDE);
-  for (let b = 0; b < BUCKETS; b++) {
-    mgOf.set(stored.subarray(b * BUCKET, b * BUCKET + STRIDE), b * STRIDE);
-    egOf.set(stored.subarray(b * BUCKET + STRIDE, (b + 1) * BUCKET), b * STRIDE);
+interface DecodedFit {
+  compact: CompactLayout;
+  mg: Int16Array;
+  eg: Int16Array;
+  kingBase: Int16Array;
+  kingMg: Int16Array | null;
+  kingEg: Int16Array | null;
+  pp: PawnPairTables | null;
+}
+
+function decodeFit(qstates: QStates, jointPp: boolean, tables: Float32Array): DecodedFit {
+  const fmt = fitFormatOf(qstates, jointPp);
+  const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+  const mg = Int16Array.from(tables.subarray(0, fmt.psqEntries), clamp);
+  const eg = Int16Array.from(tables.subarray(fmt.psqEntries, fmt.psqEntries * 2), clamp);
+  const kingBase = Int16Array.from(tables.subarray(fmt.kingBaseOff, fmt.kingBaseOff + 128), clamp);
+  const kingMg =
+    fmt.kingStateEntries > 0
+      ? Int16Array.from(tables.subarray(fmt.kingStateOff, fmt.kingStateOff + fmt.kingStateEntries), clamp)
+      : null;
+  const kingEg =
+    fmt.kingStateEntries > 0
+      ? Int16Array.from(
+          tables.subarray(fmt.kingStateOff + fmt.kingStateEntries, fmt.kingStateOff + fmt.kingStateEntries * 2),
+          clamp,
+        )
+      : null;
+  let pp: PawnPairTables | null = null;
+  if (jointPp) {
+    const o0 = fmt.ppOff;
+    const o1 = o0 + PP_OO_LEN;
+    const o2 = o1 + PP_OO_LEN;
+    const o3 = o2 + PP_OE_LEN;
+    pp = expandPawnPairs(
+      Int16Array.from(tables.subarray(o0, o1), clamp),
+      Int16Array.from(tables.subarray(o1, o2), clamp),
+      Int16Array.from(tables.subarray(o2, o3), clamp),
+      Int16Array.from(tables.subarray(o3, o3 + PP_OE_LEN), clamp),
+    );
   }
-  const king = BUCKETS * BUCKET;
+  return { compact: compactLayout(qstates), mg, eg, kingBase, kingMg, kingEg, pp };
+}
+
+function evalsWith(decoded: DecodedFit, records: Uint8Array, meta: Int16Array, present: Present) {
   const count = records.byteLength / RECORD;
   const evals = new Float64Array(count);
   const m = blankMeta();
@@ -433,47 +685,79 @@ function evalsWith(tables: Float32Array, records: Uint8Array, meta: Int16Array, 
   const share = new Float64Array(2);
   const now = new Float64Array(2);
   const next = new Float64Array(2);
+  const ppNext = new Float64Array(2);
+  let maxView = 0;
+  let maxKp = 0;
   for (let p = 0; p < count; p++) {
     readMeta(meta, p, m);
     if (m.drawn) continue;
     readPieces(records, p * RECORD, pieces);
     present(pieces, now);
-    tableSum(pieces, mgOf, egOf, next);
+    tableSumQ(pieces, decoded.compact, decoded.mg, decoded.eg, decoded.kingMg, decoded.kingEg, next);
     const white = pieces.whiteKing;
     const black = pieces.blackKing ^ 56;
-    const mg = next[0] - now[0] + stored[king + white] - stored[king + black];
-    const eg = next[1] - now[1] + stored[king + 64 + white] - stored[king + 64 + black];
-    shares(m, share);
-    evals[p] = Math.max(-EVAL_MAX, Math.min(EVAL_MAX, m.eval + share[0] * mg + share[1] * eg));
-  }
-  return evals;
-}
-
-/** the largest sum that one view's entries of `tables` reach in a phase, over a set's positions */
-function largestViewSum(tables: Float32Array, records: Uint8Array): number {
-  const stored = Float64Array.from(tables, (x) => Math.max(-32767, Math.min(32767, Math.round(x))));
-  const pieces = blankPieces();
-  let largest = 0;
-  for (let p = 0; p < records.byteLength / RECORD; p++) {
-    readPieces(records, p * RECORD, pieces);
+    let mg = next[0] - now[0] + decoded.kingBase[white] - decoded.kingBase[black];
+    let eg = next[1] - now[1] + decoded.kingBase[64 + white] - decoded.kingBase[64 + black];
+    if (decoded.pp) {
+      pawnPairSum(pieces, decoded.pp, ppNext);
+      mg += ppNext[0];
+      eg += ppNext[1];
+      maxKp = Math.max(maxKp, Math.abs(ppNext[0]), Math.abs(ppNext[1]));
+    }
+    // per-view packed magnitude bound (matches refreshPsqW / refreshPsqB)
+    const qf = queenFlags(pieces);
+    const wQ = qf & 1;
+    const bQ = (qf >> 1) & 1;
     for (let view = 0; view < 2; view++) {
       const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
       const mirror = mirrorOf(king);
-      const bucket = bucketOf(king, mirror) * BUCKET;
-      for (let phase = 0; phase < 2; phase++) {
-        let sum = 0;
-        for (let j = 0; j < pieces.count; j++) {
-          const type = pieces.types[j];
-          if (type === 5) continue;
-          const other = pieces.colors[j] === view ? 0 : 5;
-          const square = (view ? pieces.squares[j] ^ 56 : pieces.squares[j]) ^ mirror;
-          sum += stored[bucket + phase * STRIDE + (other + type) * 64 + square];
-        }
-        largest = Math.max(largest, Math.abs(sum));
+      const qs = qStateOf(decoded.compact.qstates, view === 0 ? wQ : bQ, view === 0 ? bQ : wQ);
+      const base = decoded.compact.stateOff[qs] + bucketOf(king, mirror) * decoded.compact.bucketStride[qs];
+      let vMg = decoded.kingMg ? decoded.kingMg[qs * 64 + king] : 0;
+      let vEg = decoded.kingEg ? decoded.kingEg[qs * 64 + king] : 0;
+      for (let j = 0; j < pieces.count; j++) {
+        const type = pieces.types[j];
+        if (type === 5) continue;
+        const cls = (pieces.colors[j] === view ? 0 : 5) + type;
+        const sq = (view ? pieces.squares[j] ^ 56 : pieces.squares[j]) ^ mirror;
+        const off = compactEntryOff(decoded.compact, qs, cls, sq);
+        if (off < 0) continue;
+        vMg += decoded.mg[base + off];
+        vEg += decoded.eg[base + off];
       }
+      maxView = Math.max(maxView, Math.abs(vMg), Math.abs(vEg));
     }
+    shares(m, share);
+    evals[p] = Math.max(-EVAL_MAX, Math.min(EVAL_MAX, m.eval + share[0] * mg + share[1] * eg));
   }
-  return largest;
+  return { evals, maxView, maxKp };
+}
+
+function subsetLoss(evals: Float64Array, meta: Int16Array, k: number, pred: (p: number) => boolean): number {
+  const scale = (k * Math.LN10) / (400 * UNITS_PER_CP);
+  let sum = 0;
+  let n = 0;
+  for (let p = 0; p < evals.length; p++) {
+    const res = meta[p * META + 3];
+    if (res < 0 || !pred(p)) continue;
+    const diff = 1 / (1 + Math.exp(-evals[p] * scale)) - res / 10000;
+    sum += diff * diff;
+    n++;
+  }
+  return n > 0 ? sum / n : 0;
+}
+
+function colorMirrorPieces(src: Pieces): Pieces {
+  const dst = blankPieces();
+  dst.count = src.count;
+  dst.whiteKing = src.blackKing ^ 56;
+  dst.blackKing = src.whiteKing ^ 56;
+  for (let i = 0; i < src.count; i++) {
+    dst.colors[i] = src.colors[i] ^ 1;
+    dst.types[i] = src.types[i];
+    dst.squares[i] = src.squares[i] ^ 56;
+  }
+  return dst;
 }
 
 // ---------------------------------------------------------------- the run
@@ -481,6 +765,7 @@ function largestViewSum(tables: Float32Array, records: Uint8Array): number {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const names = [
+    "--qstates",
     "--k",
     "--score-k",
     "--eg-pos",
@@ -500,6 +785,12 @@ async function main(): Promise<void> {
   const values = new Set(names.map(opt));
   const [posDir, metaDir, outPath] = args.filter((a) => !a.startsWith("--") && !values.has(a));
   const check = args.includes("--check");
+  const jointPp = args.includes("--joint-pp");
+  const qArg = opt("--qstates");
+  const qstates = (qArg ? Number(qArg) : readQStates()) as QStates;
+  if (qstates !== 1 && qstates !== 2 && qstates !== 4) {
+    throw new Error(`--qstates must be 1, 2, or 4 (got ${qArg})`);
+  }
   if (!posDir || !metaDir || (!outPath && !check)) {
     console.error("usage: bun tools/psqt/fit.ts <positions-dir> <meta-dir> <out.f32> [options]");
     process.exit(1);
@@ -518,6 +809,8 @@ async function main(): Promise<void> {
   const hasBlend = existsSync(join(metaDir, "blend-train.pos"));
   const hasEg = Boolean(egPosDir && egMetaDir);
   const settings: Settings = {
+    qstates,
+    jointPp,
     unitsPerLogit: (400 * UNITS_PER_CP) / (k * Math.LN10),
     scorePerCp: cpToLogit(scoreK),
     egScorePerCp: cpToLogit(egScoreK),
@@ -528,6 +821,7 @@ async function main(): Promise<void> {
     unscored: hasBlend ? Number(opt("--unscored") ?? 0.1) : 0,
     egShare: hasEg ? Number(opt("--eg-share") ?? 0) : 0,
   };
+  const layout = makeLayout(qstates, jointPp);
 
   const build = spawnSync("sh", ["tools/build.sh", "psqt-kernel"], { cwd: root, stdio: "inherit" });
   if (build.status !== 0) throw new Error("the kernel did not build");
@@ -542,18 +836,18 @@ async function main(): Promise<void> {
   const valid = loadSet(join(posDir, "valid.pos"), join(metaDir, "valid.meta"));
   const validRecords = new Uint8Array(valid.records[0]);
   const validMeta = new Int16Array(valid.meta[0]);
-  const present = presentTables();
+  const present = presentTables(jointPp);
 
   if (check) {
     const count = 1024;
-    const kInst = loadKernel(kernel, count);
-    fill(kInst, [validRecords], [validMeta], null, 0, count, settings, settings.scorePerCp, present, 0, 0);
+    const kInst = loadKernel(kernel, layout, count);
+    fill(layout, kInst, [validRecords], [validMeta], null, 0, count, settings, settings.scorePerCp, present, 0, 0);
     let seed = 1;
     const random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
-    const w = Float32Array.from({ length: WEIGHTS }, () => 0.05 * random());
+    const w = Float32Array.from({ length: layout.weights }, () => 0.05 * random());
     kInst.w.set(w);
     const loss = kInst.step(count, true);
-    const grad = new Float64Array(WEIGHTS);
+    const grad = new Float64Array(layout.weights);
     let reference = 0;
     for (let p = 0; p < count; p++) {
       let out = kInst.bases[p];
@@ -566,15 +860,107 @@ async function main(): Promise<void> {
     }
     let worst = 0;
     let largest = 0;
-    for (let i = 0; i < WEIGHTS; i++) {
+    for (let i = 0; i < layout.weights; i++) {
       worst = Math.max(worst, Math.abs(kInst.grad[i] - grad[i]));
       largest = Math.max(largest, Math.abs(grad[i]));
     }
+    // fold parity & color-swap antisymmetry over 256 positions (exact unrounded Float32 comparison)
+    const folded = fold(layout, w, settings.unitsPerLogit);
+    const fmt = fitFormatOf(qstates, jointPp);
+    const compact = compactLayout(qstates);
+    const fMg = folded.subarray(0, fmt.psqEntries);
+    const fEg = folded.subarray(fmt.psqEntries, fmt.psqEntries * 2);
+    const fKingBase = folded.subarray(fmt.kingBaseOff, fmt.kingBaseOff + 128);
+    const fKingMg =
+      fmt.kingStateEntries > 0 ? folded.subarray(fmt.kingStateOff, fmt.kingStateOff + fmt.kingStateEntries) : null;
+    const fKingEg =
+      fmt.kingStateEntries > 0
+        ? folded.subarray(fmt.kingStateOff + fmt.kingStateEntries, fmt.kingStateOff + fmt.kingStateEntries * 2)
+        : null;
+    const fPp = jointPp
+      ? {
+          ooMg: new Float64Array(PP_OE_LEN),
+          ooEg: new Float64Array(PP_OE_LEN),
+          oeMg: folded.subarray(fmt.ppOff + 2 * PP_OO_LEN, fmt.ppOff + 2 * PP_OO_LEN + PP_OE_LEN),
+          oeEg: folded.subarray(fmt.ppOff + 2 * PP_OO_LEN + PP_OE_LEN, fmt.ppOff + 2 * PP_OO_LEN + 2 * PP_OE_LEN),
+        }
+      : null;
+    if (fPp) {
+      let tri = 0;
+      for (let a = 0; a < 48; a++) {
+        for (let b = a + 1; b < 48; b++) {
+          fPp.ooMg[a * 48 + b] = fPp.ooMg[b * 48 + a] = folded[fmt.ppOff + tri];
+          fPp.ooEg[a * 48 + b] = fPp.ooEg[b * 48 + a] = folded[fmt.ppOff + PP_OO_LEN + tri];
+          tri++;
+        }
+      }
+    }
+    const evalFolded = (pieces: Pieces, mg: number, eg: number): number => {
+      const psq = new Float64Array(2);
+      tableSumQ(pieces, compact, fMg, fEg, fKingMg, fKingEg, psq);
+      let sMg = psq[0] + fKingBase[pieces.whiteKing] - fKingBase[pieces.blackKing ^ 56];
+      let sEg = psq[1] + fKingBase[64 + pieces.whiteKing] - fKingBase[64 + (pieces.blackKing ^ 56)];
+      if (fPp) {
+        const wP: number[] = [];
+        const bP: number[] = [];
+        for (let j = 0; j < pieces.count; j++) {
+          if (pieces.types[j] !== 0) continue;
+          if (pieces.colors[j] === 0) wP.push(pieces.squares[j]);
+          else bP.push(pieces.squares[j]);
+        }
+        for (let us = 0; us < 2; us++) {
+          const own = us === 0 ? wP : bP;
+          const ene = us === 0 ? bP : wP;
+          const xor = (us === 0 ? 0 : 56) ^ mirrorOf(us === 0 ? pieces.whiteKing : pieces.blackKing);
+          const sign = us === 0 ? 1 : -1;
+          for (let i = 0; i < own.length; i++) {
+            const q1 = (own[i] ^ xor) - 8;
+            if (q1 < 0 || q1 >= 48) continue;
+            for (let j = i + 1; j < own.length; j++) {
+              const q2 = (own[j] ^ xor) - 8;
+              if (q2 < 0 || q2 >= 48) continue;
+              sMg += sign * fPp.ooMg[q1 * 48 + q2];
+              sEg += sign * fPp.ooEg[q1 * 48 + q2];
+            }
+            for (let j = 0; j < ene.length; j++) {
+              const q2 = (ene[j] ^ xor) - 8;
+              if (q2 < 0 || q2 >= 48) continue;
+              sMg += sign * fPp.oeMg[q1 * 48 + q2];
+              sEg += sign * fPp.oeEg[q1 * 48 + q2];
+            }
+          }
+        }
+      }
+      return mg * sMg + eg * sEg;
+    };
+    const m = blankMeta();
+    const pieces = blankPieces();
+    const sh = new Float64Array(2);
+    let foldErr = 0;
+    let swapErr = 0;
+    for (let p = 0; p < 256; p++) {
+      readMeta(validMeta, p, m);
+      if (m.drawn || m.result < 0) continue;
+      shares(m, sh);
+      if (sh[0] === 0 && sh[1] === 0) continue;
+      readPieces(validRecords, p * RECORD, pieces);
+      let dot = 0;
+      for (let j = kInst.offsets[p]; j < kInst.offsets[p + 1]; j++) dot += w[kInst.index[j]] * kInst.value[j];
+      const linearUnits = dot * settings.unitsPerLogit;
+      const foldedUnits = evalFolded(pieces, sh[0], sh[1]);
+      const mirrorUnits = evalFolded(colorMirrorPieces(pieces), sh[0], sh[1]);
+      foldErr = Math.max(foldErr, Math.abs(linearUnits - foldedUnits));
+      swapErr = Math.max(swapErr, Math.abs(foldedUnits + mirrorUnits));
+    }
     console.log(
-      `loss ${loss.toFixed(6)} against ${reference.toFixed(6)}; ` +
-        `the gradient differs by at most ${worst.toExponential(2)} of ${largest.toExponential(2)}`,
+      `qstates=${qstates} jointPp=${jointPp} weights=${layout.weights}` +
+        ` | loss ${loss.toFixed(6)} vs ${reference.toFixed(6)}` +
+        ` | grad diff ${worst.toExponential(2)}/${largest.toExponential(2)}` +
+        ` | foldErr ${foldErr.toExponential(2)} | swapErr ${swapErr.toExponential(2)}`,
     );
-    if (Math.abs(loss - reference) > 1e-4 || worst / largest > 1e-5) throw new Error("the kernel and the step differ");
+    if (Math.abs(loss - reference) > 1e-4 || worst / largest > 1e-5 || foldErr > 1e-2 || swapErr > 1e-2) {
+      throw new Error("check failed");
+    }
     return;
   }
 
@@ -582,7 +968,6 @@ async function main(): Promise<void> {
   const blend = hasBlend ? loadSet(join(metaDir, "blend-train.pos"), join(metaDir, "blend-train.meta")) : empty;
   const egTrain =
     hasEg && settings.egShare > 0 ? loadSet(join(egPosDir!, "train.pos"), join(egMetaDir!, "train.meta")) : empty;
-  // the blend's positions with a result, by whether they have a score, each list shuffled
   const blendMetaChunks = blend.meta.map((b) => new Int16Array(b));
   const lists: number[][] = [[], []];
   for (let p = 0; p < blend.count; p++) {
@@ -603,12 +988,12 @@ async function main(): Promise<void> {
   });
   const stats = (JSON.parse(readFileSync(join(metaDir, "meta.json"), "utf8")) as { stats: string }).stats;
   console.log(
-    `${train.count} training and ${valid.count} validation positions; ` +
-      `the blend's ${lists[0].length} with a score and ${lists[1].length} without; ` +
-      `K ${k}, ${threads} threads; metadata of stats build ${stats.slice(0, 12)}`,
+    `qstates=${qstates} jointPp=${jointPp} (${layout.weights} weights) | ${train.count} train, ${valid.count} valid,` +
+      ` eg ${egTrain.count} (share ${settings.egShare}), blend ${lists[0].length}/${lists[1].length}` +
+      ` | K ${k}, l2 ${settings.l2}, wdl ${settings.wdl}, ${threads} threads | stats ${stats.slice(0, 12)}`,
   );
 
-  const weights = new SharedArrayBuffer(WEIGHTS * 4);
+  const weights = new SharedArrayBuffer(layout.weights * 4);
   const common = {
     kernel,
     settings,
@@ -619,8 +1004,8 @@ async function main(): Promise<void> {
     scored: orders[0],
     unscored: orders[1],
     weights,
-    moments: new SharedArrayBuffer(WEIGHTS * 8),
-    grads: new SharedArrayBuffer(threads * WEIGHTS * 4),
+    moments: new SharedArrayBuffer(layout.weights * 8),
+    grads: new SharedArrayBuffer(threads * layout.weights * 4),
     sync: new SharedArrayBuffer(16),
     threads,
   };
@@ -644,7 +1029,7 @@ async function main(): Promise<void> {
   const began = performance.now();
   const validCount = valid.count;
   let bestLoss = Infinity;
-  let best = new Float32Array(WEIGHTS);
+  let best = new Float32Array(layout.weights);
   for (let sb = 0; sb < superbatches; sb++) {
     const done = sb / Math.max(1, superbatches - 1);
     const rate = RATE_LOW + RATE_SPAN * 0.5 * (1 + Math.cos(Math.PI * done));
@@ -658,31 +1043,77 @@ async function main(): Promise<void> {
     }
   }
   for (const worker of workers) await worker.terminate();
-  const tables = fold(best, settings.unitsPerLogit);
+  const tables = fold(layout, best, settings.unitsPerLogit);
   writeFileSync(outPath, new Uint8Array(tables.buffer));
   console.log(`${((performance.now() - began) / 1000).toFixed(0)} s; wrote ${outPath}`);
 
-  // the report: the Texel loss of the rounded tables, beside the present ones', on each validation set
+  const decoded = decodeFit(qstates, jointPp, tables);
   const sets: [string, Uint8Array, Int16Array][] = [["valid", validRecords, validMeta]];
+  if (hasEg) {
+    const egVRec = new Uint8Array(readFileSync(join(egPosDir!, "valid.pos")));
+    const egVM = readFileSync(join(egMetaDir!, "valid.meta"));
+    sets.push(["eg valid", egVRec, new Int16Array(egVM.buffer, egVM.byteOffset, egVM.byteLength / 2)]);
+  }
   if (hasBlend) {
     const blendValid = new Uint8Array(readFileSync(join(metaDir, "blend-valid.pos")));
     const file = readFileSync(join(metaDir, "blend-valid.meta"));
     sets.push(["blend valid", blendValid, new Int16Array(file.buffer, file.byteOffset, file.byteLength / 2)]);
   }
+  let maxView = 0;
+  let maxKp = 0;
   for (const [name, records, meta] of sets) {
     const now = Float64Array.from({ length: meta.length / META }, (_, p) => meta[p * META]);
-    const fitted = evalsWith(tables, records, meta, present);
+    const res = evalsWith(decoded, records, meta, present);
+    maxView = Math.max(maxView, res.maxView);
+    maxKp = Math.max(maxKp, res.maxKp);
     const line = (evals: Float64Array) => {
       const bestK = fitK(evals, meta);
       return `loss ${lossAt(evals, meta, k).toFixed(6)} at K ${k}, best K ${bestK.toFixed(4)}`;
     };
-    console.log(`${name}: present tables ${line(now)}; fitted tables ${line(fitted)}`);
+    console.log(`${name}: present ${line(now)}; fitted ${line(res.evals)}`);
+    if (name === "valid") {
+      const neNow = subsetLoss(now, meta, k, (p) => Math.abs(meta[p * META]) <= 400);
+      const neFit = subsetLoss(res.evals, meta, k, (p) => Math.abs(meta[p * META]) <= 400);
+      const ph0Now = subsetLoss(now, meta, k, (p) => (meta[p * META + 2] & 31) === 0);
+      const ph0Fit = subsetLoss(res.evals, meta, k, (p) => (meta[p * META + 2] & 31) === 0);
+      console.log(
+        `  slices: ne<=100 ${neNow.toFixed(6)} -> ${neFit.toFixed(6)}` +
+          ` | ph00 ${ph0Now.toFixed(6)} -> ${ph0Fit.toFixed(6)}`,
+      );
+    } else if (name === "blend valid") {
+      const cw5Now = subsetLoss(now, meta, k, (p) => ((meta[p * META + 2] >> 8) & 1) === 0);
+      const cw5Fit = subsetLoss(res.evals, meta, k, (p) => ((meta[p * META + 2] >> 8) & 1) === 0);
+      const cw5NeNow = subsetLoss(
+        now,
+        meta,
+        k,
+        (p) => ((meta[p * META + 2] >> 8) & 1) === 0 && Math.abs(meta[p * META]) <= 400,
+      );
+      const cw5NeFit = subsetLoss(
+        res.evals,
+        meta,
+        k,
+        (p) => ((meta[p * META + 2] >> 8) & 1) === 0 && Math.abs(meta[p * META]) <= 400,
+      );
+      console.log(
+        `  cw5: ${cw5Now.toFixed(6)} -> ${cw5Fit.toFixed(6)}` +
+          ` | cw5_ne: ${cw5NeNow.toFixed(6)} -> ${cw5NeFit.toFixed(6)}`,
+      );
+    }
   }
-  let largestEntry = 0;
-  for (let i = 0; i < BUCKETS * BUCKET; i++) largestEntry = Math.max(largestEntry, Math.abs(Math.round(tables[i])));
-  const viewSum = Math.max(...sets.map(([, records]) => largestViewSum(tables, records)));
-  console.log(`largest entry ${largestEntry}; largest sum of one view's entries in a phase ${viewSum}`);
-  if (viewSum > 32767) throw new Error("one view's entries pass an i16, which the engine's packed score cannot hold");
+  let maxEntry = 0;
+  for (let i = 0; i < decoded.mg.length; i++) {
+    maxEntry = Math.max(maxEntry, Math.abs(decoded.mg[i]), Math.abs(decoded.eg[i]));
+  }
+  let maxKing = 0;
+  if (decoded.kingMg && decoded.kingEg) {
+    for (let i = 0; i < decoded.kingMg.length; i++) {
+      maxKing = Math.max(maxKing, Math.abs(decoded.kingMg[i]), Math.abs(decoded.kingEg[i]));
+    }
+  }
+  console.log(`maxEntry ${maxEntry}; maxKingState ${maxKing}; maxView ${maxView}; maxKp ${maxKp}`);
+  if (maxView > 32767) throw new Error("one view's entries pass an i16, which the engine's packed score cannot hold");
+  if (maxKp > 32767) throw new Error("pawn-pair entries pass an i16, which the engine's packed score cannot hold");
 }
 
 if (isMainThread) await main();
