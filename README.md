@@ -1,10 +1,10 @@
 # Ratchet HCE
 
-**Ratchet HCE** is a UCI chess engine built for the browser, with a hand-written eval. It is one WebAssembly
+**Ratchet HCE** is a UCI chess engine built for the browser, with a hand-crafted eval. It is one WebAssembly
 module, written in AssemblyScript. The aim is the strongest engine a web page can run, and the CCRL Blitz rating
 is the ruler.
 
-It is the hand-written eval line of Ratchet. It was copied from `ratchet` at version 0.3.15, and it is developed
+It is the hand-crafted eval line of Ratchet. It was copied from `ratchet` at version 0.3.15, and it is developed
 as its own engine. `ratchet` is the line that gets a net.
 
 Ratchet HCE is developed with AI coding agents throughout. The user directs the work. The agents write the code,
@@ -26,7 +26,7 @@ These rules cannot undo that. They govern what an agent reads while it works, an
 
 **The name:** Ratchet started as the strength-building side project of Iterative Deepening, an open edutainment
 incremental game that walks through the history of chess engines. HCE is short for hand-crafted evaluation, the
-field's name for an eval written by hand.
+field's name for an eval of named chess terms, whether their values are set by hand or tuned.
 
 **Play online:** [ratchetchess.com](https://ratchetchess.com/) runs Ratchet HCE and adapted WASI chess engines
 directly in your browser.
@@ -73,7 +73,7 @@ The spec, in [uci-over-wasi](https://github.com/ratchet-chess/uci-over-wasi), st
   continuation history, pawn history and capture history.
 * **Correction history:** search results correct the static eval. The tables are keyed by pawn structure, by
   each side's pieces, by minor and major pieces, and by the last two moves.
-* **Eval:** hand-written and tapered between middlegame and endgame. Its terms are material, horizontally mirrored
+* **Eval:** hand-crafted and tapered between middlegame and endgame. Its terms are material, horizontally mirrored
   king-bucketed piece-square tables, pawn structure, passed pawns, mobility, piece terms, king safety, threats and
   endgame scaling. Texel's method and sparse linear regression tune its values.
 * **Draws:** repetition is seen one move before it happens, by van Kervinck's cuckoo method.

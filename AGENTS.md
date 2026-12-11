@@ -4,7 +4,7 @@
 another text disagrees with this file, one of them is stale; correct it. A user decision newer than this file
 holds until this file records it.
 
-This repo is RatchetHCE, the Ratchet engine's hand-written eval line. It was copied from ratchet at version 0.3.15,
+This repo is RatchetHCE, the Ratchet engine's hand-crafted eval line. It was copied from ratchet at version 0.3.15,
 and ratchet is the line that gets a net.
 
 The user's decisions and the work's state are kept outside this repo. If the session's instructions do not say
