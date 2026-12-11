@@ -13,6 +13,9 @@ export const PAWN_ATT = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() *
 export const BETWEEN = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 4096));
 /** the full edge-to-edge line through a and b when aligned, at a * 64 + b */
 export const LINE = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 4096));
+/** empty-board rook and bishop rays from square s, for filtering before a magic lookup */
+export const ROOK_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
+export const BISHOP_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
 
 /** per-record magic data, 32 bytes each (mask, mul, shift, offset): rooks 0..63, bishops 64..127 */
 const MAGIC = memory.data(32 * 128, 64);
@@ -109,6 +112,8 @@ export function initTables(): void {
         between |= bit(t);
       }
     }
+    ROOK_RAYS[s] = slowAttacks(s, 0, 0);
+    BISHOP_RAYS[s] = slowAttacks(s, 0, 4);
   }
 
   let offset = 0;

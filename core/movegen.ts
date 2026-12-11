@@ -24,7 +24,18 @@ import {
   movePromo,
 } from "./constants";
 import { attackedWith, bb, board, castling, ep, make, side, unmake } from "./position";
-import { BETWEEN, KING_ATT, KNIGHT_ATT, LINE, PAWN_ATT, bishopAttacks, bit, rookAttacks } from "./tables";
+import {
+  BETWEEN,
+  BISHOP_RAYS,
+  KING_ATT,
+  KNIGHT_ATT,
+  LINE,
+  PAWN_ATT,
+  ROOK_RAYS,
+  bishopAttacks,
+  bit,
+  rookAttacks,
+} from "./tables";
 
 @inline function pushPromos(out: StaticArray<i32>, n: i32, base: i32): i32 {
   out[n] = base | (QUEEN << 12);
@@ -37,6 +48,10 @@ import { BETWEEN, KING_ATT, KNIGHT_ATT, LINE, PAWN_ATT, bishopAttacks, bit, rook
 const FILE_H: u64 = FILE_A << 7;
 const RANK_2: u64 = 0xff00;
 const RANK_7: u64 = 0xff000000000000;
+const WK_EMPTY: u64 = 0x60;
+const WQ_EMPTY: u64 = 0x0e;
+const BK_EMPTY: u64 = 0x6000000000000000;
+const BQ_EMPTY: u64 = 0x0e00000000000000;
 
 const GEN_ALL = 0;
 const GEN_NOISY = 1;
@@ -45,8 +60,15 @@ const GEN_QUIETS = 3;
 
 /** Writes legal moves into `out` from index `start`; returns the index past the last move. */
 export function generateMoves(out: StaticArray<i32>, start: i32, quiets: bool): i32 {
-  if (side == 0) return quiets ? generate(out, start, GEN_ALL, 0) : generate(out, start, GEN_NOISY, 0);
-  return quiets ? generate(out, start, GEN_ALL, 1) : generate(out, start, GEN_NOISY, 1);
+  return quiets ? generateAll(out, start) : generateNoisy(out, start);
+}
+
+function generateAll(out: StaticArray<i32>, start: i32): i32 {
+  return side == 0 ? generate(out, start, GEN_ALL, 0) : generate(out, start, GEN_ALL, 1);
+}
+
+function generateNoisy(out: StaticArray<i32>, start: i32): i32 {
+  return side == 0 ? generate(out, start, GEN_NOISY, 0) : generate(out, start, GEN_NOISY, 1);
 }
 
 /** Writes the legal captures, en passant and every promotion of a capture included, from `start`; returns the end. */
@@ -69,65 +91,95 @@ export function generateQuiets(out: StaticArray<i32>, start: i32): i32 {
   const thOcc = bb[th8];
   const occ = usOcc | thOcc;
   const ksq = <i32>ctz(bb[us8 | KING]);
+  const kRow = ksq << 6;
   let n = start;
 
-  // King moves, tested against occupancy without the king.
-  {
-    const o = occ ^ bit(ksq);
-    let t = KING_ATT[ksq] & (mode == GEN_ALL ? ~usOcc : mode == GEN_QUIETS ? ~occ : thOcc);
-    while (t) {
-      const to = <i32>ctz(t);
-      t &= t - 1;
-      if (!attackedWith(to, them, o)) out[n++] = ksq | (to << 6);
-    }
-  }
-
+  const thP = bb[th8 | PAWN];
+  const thN = bb[th8 | KNIGHT];
   const thQ = bb[th8 | QUEEN];
   const thRQ = bb[th8 | ROOK] | thQ;
   const thBQ = bb[th8 | BISHOP] | thQ;
-  const checkers =
-    (PAWN_ATT[(us << 6) + ksq] & bb[th8 | PAWN]) |
-    (KNIGHT_ATT[ksq] & bb[th8 | KNIGHT]) |
-    (rookAttacks(ksq, occ) & thRQ) |
-    (bishopAttacks(ksq, occ) & thBQ);
 
-  let target = ~usOcc;
-  if (checkers) {
-    if (checkers & (checkers - 1)) return n; // double check
-    target = BETWEEN[ksq * 64 + <i32>ctz(checkers)] | checkers;
-  }
-  const pieceTarget = mode == GEN_ALL ? target : mode == GEN_QUIETS ? target & ~occ : target & thOcc;
-
-  // Pinned pieces: enemy sliders that see the king through their own pieces only,
-  // with exactly one of our pieces between.
-  let pinned: u64 = 0;
+  // King moves, tested against occupancy without the king; enemy king and pawn attacks are masked off once.
   {
-    let snipers = (rookAttacks(ksq, thOcc) & thRQ) | (bishopAttacks(ksq, thOcc) & thBQ);
-    while (snipers) {
-      const s = <i32>ctz(snipers);
-      snipers &= snipers - 1;
-      const b = BETWEEN[ksq * 64 + s] & occ;
-      if (b && !(b & (b - 1)) && b & usOcc) pinned |= b;
+    let t = KING_ATT[ksq] & (mode == GEN_ALL ? ~usOcc : mode == GEN_QUIETS ? ~occ : thOcc);
+    if (t) {
+      const thPawnAtt =
+        them == 0
+          ? ((thP & ~FILE_A) << 7) | ((thP & ~FILE_H) << 9)
+          : ((thP & ~FILE_A) >> 9) | ((thP & ~FILE_H) >> 7);
+      t &= ~KING_ATT[<i32>ctz(bb[th8 | KING])] & ~thPawnAtt;
+      if (t) {
+        const o = occ ^ bit(ksq);
+        do {
+          const to = <i32>ctz(t);
+          t &= t - 1;
+          if (KNIGHT_ATT[to] & thN) continue;
+          if (BISHOP_RAYS[to] & thBQ && bishopAttacks(to, o) & thBQ) continue;
+          if (ROOK_RAYS[to] & thRQ && rookAttacks(to, o) & thRQ) continue;
+          out[n++] = ksq | (to << 6);
+        } while (t);
+      }
     }
   }
 
-  // Knights, bishops, rooks, queens.
-  for (let type = KNIGHT; type <= QUEEN; type++) {
-    let pieces = bb[us8 | type];
-    while (pieces) {
-      const from = <i32>ctz(pieces);
-      pieces &= pieces - 1;
-      let a: u64;
-      if (type == KNIGHT) a = KNIGHT_ATT[from];
-      else if (type == BISHOP) a = bishopAttacks(from, occ);
-      else if (type == ROOK) a = rookAttacks(from, occ);
-      else a = bishopAttacks(from, occ) | rookAttacks(from, occ);
-      a &= pieceTarget;
-      if (pinned & bit(from)) a &= LINE[ksq * 64 + from];
+  // Checkers and pinned pieces together from enemy sliders against enemy occupancy alone:
+  // a sniper with 0 friendly pieces between gives check; with exactly 1 pins that piece.
+  let checkers = (PAWN_ATT[(us << 6) + ksq] & thP) | (KNIGHT_ATT[ksq] & thN);
+  let pinned: u64 = 0;
+  {
+    const rqRay = ROOK_RAYS[ksq] & thRQ;
+    const bqRay = BISHOP_RAYS[ksq] & thBQ;
+    let snipers = (rqRay ? rookAttacks(ksq, thOcc) & rqRay : 0) | (bqRay ? bishopAttacks(ksq, thOcc) & bqRay : 0);
+    while (snipers) {
+      const s = <i32>ctz(snipers);
+      snipers &= snipers - 1;
+      const b = BETWEEN[kRow + s] & usOcc;
+      if (!b) checkers |= bit(s);
+      else if (!(b & (b - 1))) pinned |= b;
+    }
+  }
+
+  let target = ~usOcc;
+  const notPinned = ~pinned;
+  let movable = ~(<u64>0);
+  if (checkers) {
+    if (checkers & (checkers - 1)) return n; // double check
+    target = BETWEEN[kRow + <i32>ctz(checkers)] | checkers;
+    movable = notPinned;
+    pinned = 0;
+  }
+  const pieceTarget = mode == GEN_ALL ? target : mode == GEN_QUIETS ? target & ~occ : target & thOcc;
+
+  // Knights (pinned knights cannot move), then bishops, rooks, queens.
+  if (pieceTarget) {
+    let knights = bb[us8 | KNIGHT] & notPinned;
+    while (knights) {
+      const from = <i32>ctz(knights);
+      knights &= knights - 1;
+      let a = KNIGHT_ATT[from] & pieceTarget;
       while (a) {
         const to = <i32>ctz(a);
         a &= a - 1;
         out[n++] = from | (to << 6);
+      }
+    }
+    for (let type = BISHOP; type <= QUEEN; type++) {
+      let pieces = bb[us8 | type] & movable;
+      while (pieces) {
+        const from = <i32>ctz(pieces);
+        pieces &= pieces - 1;
+        let a: u64;
+        if (type == BISHOP) a = bishopAttacks(from, occ);
+        else if (type == ROOK) a = rookAttacks(from, occ);
+        else a = bishopAttacks(from, occ) | rookAttacks(from, occ);
+        a &= pieceTarget;
+        if (pinned & bit(from)) a &= LINE[kRow + from];
+        while (a) {
+          const to = <i32>ctz(a);
+          a &= a - 1;
+          out[n++] = from | (to << 6);
+        }
       }
     }
   }
@@ -136,57 +188,86 @@ export function generateQuiets(out: StaticArray<i32>, start: i32): i32 {
   {
     const fwd = us == 0 ? 8 : -8;
     const startRank = us == 0 ? 1 : 6;
-    let pawns = bb[us8 | PAWN];
-    // Noisy modes skip pawns with nothing to take or promote, keeping square order.
+    let pawns = bb[us8 | PAWN] & movable;
+    // Noisy and quiet modes skip pawns with no candidate move, keeping square order.
     if (!quiets) {
       const reach = us == 0
         ? ((thOcc & ~FILE_H) >> 7) | ((thOcc & ~FILE_A) >> 9)
         : ((thOcc & ~FILE_A) << 7) | ((thOcc & ~FILE_H) << 9);
       let able = reach;
       if (ep != NO_SQ) able |= PAWN_ATT[(them << 6) + ep];
-      if (mode == GEN_NOISY) able |= us == 0 ? RANK_7 : RANK_2;
+      if (mode == GEN_NOISY) able |= us == 0 ? RANK_7 & ~(occ >> 8) : RANK_2 & ~(occ << 8);
       pawns &= able;
     } else if (mode == GEN_QUIETS) {
       pawns &= us == 0 ? ~(occ >> 8) : ~(occ << 8);
     }
-    while (pawns) {
+    const paBase = us << 6;
+    if (mode == GEN_QUIETS && !checkers && !pinned) {
+      while (pawns) {
+        const from = <i32>ctz(pawns);
+        pawns &= pawns - 1;
+        const to = from + fwd;
+        if (us == 0 ? from >= 48 : from < 16) n = pushPromos(out, n, from | (to << 6));
+        else out[n++] = from | (to << 6);
+        if (from >> 3 == startRank) {
+          const to2 = to + fwd;
+          if (!(occ & bit(to2))) out[n++] = from | (to2 << 6) | FLAG_DOUBLE;
+        }
+      }
+    } else
+      while (pawns) {
       const from = <i32>ctz(pawns);
       pawns &= pawns - 1;
       let ok = target;
-      if (pinned & bit(from)) ok &= LINE[ksq * 64 + from];
-      const to = from + fwd;
-      const promo = to >= 56 || to < 8;
-      if (!board[to]) {
+      if (pinned & bit(from)) ok &= LINE[kRow + from];
+      const promo = us == 0 ? from >= 48 : from < 16;
+      if (mode == GEN_QUIETS) {
+        const to = from + fwd;
         if (ok & bit(to)) {
-          if (promo) {
-            if (quiets) n = pushPromos(out, n, from | (to << 6));
-            else if (mode == GEN_NOISY) out[n++] = from | (to << 6) | (QUEEN << 12);
-          } else if (quiets) {
-            out[n++] = from | (to << 6);
+          if (promo) n = pushPromos(out, n, from | (to << 6));
+          else out[n++] = from | (to << 6);
+        }
+        if (from >> 3 == startRank) {
+          const to2 = to + fwd;
+          if (!(occ & bit(to2)) && ok & bit(to2)) out[n++] = from | (to2 << 6) | FLAG_DOUBLE;
+        }
+      } else if (mode == GEN_ALL) {
+        const to = from + fwd;
+        if (!(occ & bit(to))) {
+          if (ok & bit(to)) {
+            if (promo) n = pushPromos(out, n, from | (to << 6));
+            else out[n++] = from | (to << 6);
+          }
+          if (from >> 3 == startRank) {
+            const to2 = to + fwd;
+            if (!(occ & bit(to2)) && ok & bit(to2)) out[n++] = from | (to2 << 6) | FLAG_DOUBLE;
           }
         }
-        const to2 = to + fwd;
-        if (quiets && from >> 3 == startRank && !board[to2] && ok & bit(to2)) {
-          out[n++] = from | (to2 << 6) | FLAG_DOUBLE;
-        }
-      }
-      const pa = PAWN_ATT[(us << 6) + from];
-      let caps = captures ? pa & thOcc & ok : 0;
-      while (caps) {
-        const t = <i32>ctz(caps);
-        caps &= caps - 1;
+      } else if (mode == GEN_NOISY) {
         if (promo) {
-          if (mode != GEN_NOISY) n = pushPromos(out, n, from | (t << 6));
-          else out[n++] = from | (t << 6) | (QUEEN << 12);
-        } else {
-          out[n++] = from | (t << 6);
+          const to = from + fwd;
+          if (!(occ & bit(to)) && ok & bit(to)) out[n++] = from | (to << 6) | (QUEEN << 12);
         }
       }
-      if (captures && ep != NO_SQ && pa & bit(ep)) {
-        const m = from | (ep << 6) | FLAG_EP;
-        make(m);
-        if (!attackedWith(ksq, them, bb[0] | bb[8])) out[n++] = m;
-        unmake(m);
+      if (captures) {
+        const pa = PAWN_ATT[paBase + from];
+        let caps = pa & thOcc & ok;
+        while (caps) {
+          const t = <i32>ctz(caps);
+          caps &= caps - 1;
+          if (promo) {
+            if (mode != GEN_NOISY) n = pushPromos(out, n, from | (t << 6));
+            else out[n++] = from | (t << 6) | (QUEEN << 12);
+          } else {
+            out[n++] = from | (t << 6);
+          }
+        }
+        if (ep != NO_SQ && pa & bit(ep)) {
+          const m = from | (ep << 6) | FLAG_EP;
+          make(m);
+          if (!attackedWith(ksq, them, bb[0] | bb[8])) out[n++] = m;
+          unmake(m);
+        }
       }
     }
   }
@@ -195,24 +276,19 @@ export function generateQuiets(out: StaticArray<i32>, start: i32): i32 {
   if (quiets && !checkers) {
     const cr = castling;
     if (us == 0) {
-      if (cr & 1 && !board[5] && !board[6] && !attackedWith(5, them, occ) && !attackedWith(6, them, occ)) {
-        out[n++] = 4 | (6 << 6) | FLAG_CASTLE;
+      if (cr & 3) {
+        if (cr & 1 && !(occ & WK_EMPTY) && !attackedWith(5, them, occ) && !attackedWith(6, them, occ)) {
+          out[n++] = 4 | (6 << 6) | FLAG_CASTLE;
+        }
+        if (cr & 2 && !(occ & WQ_EMPTY) && !attackedWith(3, them, occ) && !attackedWith(2, them, occ)) {
+          out[n++] = 4 | (2 << 6) | FLAG_CASTLE;
+        }
       }
-      if (cr & 2 && !board[3] && !board[2] && !board[1] && !attackedWith(3, them, occ) && !attackedWith(2, them, occ)) {
-        out[n++] = 4 | (2 << 6) | FLAG_CASTLE;
-      }
-    } else {
-      if (cr & 4 && !board[61] && !board[62] && !attackedWith(61, them, occ) && !attackedWith(62, them, occ)) {
+    } else if (cr & 12) {
+      if (cr & 4 && !(occ & BK_EMPTY) && !attackedWith(61, them, occ) && !attackedWith(62, them, occ)) {
         out[n++] = 60 | (62 << 6) | FLAG_CASTLE;
       }
-      if (
-        cr & 8 &&
-        !board[59] &&
-        !board[58] &&
-        !board[57] &&
-        !attackedWith(59, them, occ) &&
-        !attackedWith(58, them, occ)
-      ) {
+      if (cr & 8 && !(occ & BQ_EMPTY) && !attackedWith(59, them, occ) && !attackedWith(58, them, occ)) {
         out[n++] = 60 | (58 << 6) | FLAG_CASTLE;
       }
     }
@@ -256,13 +332,18 @@ export function isLegal(m: i32): bool {
     }
   } else {
     if (promo || m & (FLAG_EP | FLAG_DOUBLE)) return false;
-    let a: u64;
-    if (type == KNIGHT) a = KNIGHT_ATT[from];
-    else if (type == BISHOP) a = bishopAttacks(from, occ);
-    else if (type == ROOK) a = rookAttacks(from, occ);
-    else if (type == QUEEN) a = bishopAttacks(from, occ) | rookAttacks(from, occ);
-    else a = KING_ATT[from];
-    if (!(a & bit(to))) return false;
+    const toBit = bit(to);
+    if (type == KNIGHT) {
+      if (!(KNIGHT_ATT[from] & toBit)) return false;
+    } else if (type == BISHOP) {
+      if (!(BISHOP_RAYS[from] & toBit) || BETWEEN[(from << 6) + to] & occ) return false;
+    } else if (type == ROOK) {
+      if (!(ROOK_RAYS[from] & toBit) || BETWEEN[(from << 6) + to] & occ) return false;
+    } else if (type == QUEEN) {
+      if (!((BISHOP_RAYS[from] | ROOK_RAYS[from]) & toBit) || BETWEEN[(from << 6) + to] & occ) return false;
+    } else {
+      if (!(KING_ATT[from] & toBit)) return false;
+    }
   }
   if (m & FLAG_EP) {
     make(m);
@@ -279,8 +360,10 @@ export function isLegal(m: i32): bool {
   if (KNIGHT_ATT[ksq] & bb[th8 | KNIGHT] & left) return false;
   if (KING_ATT[ksq] & bb[th8 | KING]) return false;
   const q = bb[th8 | QUEEN];
-  if (bishopAttacks(ksq, after) & (bb[th8 | BISHOP] | q) & left) return false;
-  return (rookAttacks(ksq, after) & (bb[th8 | ROOK] | q) & left) == 0;
+  const bq = (bb[th8 | BISHOP] | q) & left;
+  if (BISHOP_RAYS[ksq] & bq && bishopAttacks(ksq, after) & bq) return false;
+  const rq = (bb[th8 | ROOK] | q) & left;
+  return (ROOK_RAYS[ksq] & rq) == 0 || (rookAttacks(ksq, after) & rq) == 0;
 }
 
 /** whether castling move m is legal: generateMoves()'s castling test */
@@ -290,31 +373,17 @@ function castleLegal(m: i32, occ: u64): bool {
   if (attackedWith(<i32>ctz(bb[(side << 3) | KING]), them, occ)) return false;
   if (side == 0) {
     if (m == (4 | (6 << 6) | FLAG_CASTLE)) {
-      return (cr & 1) != 0 && !board[5] && !board[6] && !attackedWith(5, them, occ) && !attackedWith(6, them, occ);
+      return (cr & 1) != 0 && !(occ & WK_EMPTY) && !attackedWith(5, them, occ) && !attackedWith(6, them, occ);
     }
     if (m == (4 | (2 << 6) | FLAG_CASTLE)) {
-      return (
-        (cr & 2) != 0 &&
-        !board[3] &&
-        !board[2] &&
-        !board[1] &&
-        !attackedWith(3, them, occ) &&
-        !attackedWith(2, them, occ)
-      );
+      return (cr & 2) != 0 && !(occ & WQ_EMPTY) && !attackedWith(3, them, occ) && !attackedWith(2, them, occ);
     }
   } else {
     if (m == (60 | (62 << 6) | FLAG_CASTLE)) {
-      return (cr & 4) != 0 && !board[61] && !board[62] && !attackedWith(61, them, occ) && !attackedWith(62, them, occ);
+      return (cr & 4) != 0 && !(occ & BK_EMPTY) && !attackedWith(61, them, occ) && !attackedWith(62, them, occ);
     }
     if (m == (60 | (58 << 6) | FLAG_CASTLE)) {
-      return (
-        (cr & 8) != 0 &&
-        !board[59] &&
-        !board[58] &&
-        !board[57] &&
-        !attackedWith(59, them, occ) &&
-        !attackedWith(58, them, occ)
-      );
+      return (cr & 8) != 0 && !(occ & BQ_EMPTY) && !attackedWith(59, them, occ) && !attackedWith(58, them, occ);
     }
   }
   return false;

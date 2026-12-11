@@ -31,10 +31,10 @@ import {
   movePromo,
   moveTo,
 } from "./constants";
-import { KING_ATT, KNIGHT_ATT, PAWN_ATT, bishopAttacks, bit, rookAttacks } from "./tables";
+import { BISHOP_RAYS, KING_ATT, KNIGHT_ATT, PAWN_ATT, ROOK_RAYS, bishopAttacks, bit, rookAttacks } from "./tables";
 import { Z_CASTLE, Z_EP, Z_PIECE, Z_SIDE } from "./zobrist";
 
-const FLAG_SPECIAL = FLAG_EP | FLAG_CASTLE;
+const FLAG_RARE = FLAG_EP | FLAG_CASTLE | (7 << 12);
 /** game positions whose hashes are kept for repetition detection */
 const MAX_HISTORY = 1024;
 
@@ -49,9 +49,8 @@ export let halfmove: i32 = 0;
 /** the game's full-move number at the search root; moves in the search do not advance it */
 export let fullmove: i32 = 1;
 
-/** Undo record per ply, UNDO_STRIDE i32s: captured | castling << 8 | ep << 16, then halfmove. */
-const UNDO_STRIDE = 2;
-const undo = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * UNDO_STRIDE));
+/** Undo record per ply, one u64: (captured | castling << 8 | ep << 16) in low 32 bits, halfmove in high 32. */
+const undo = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * MAX_PLY));
 
 /** hash per position: game history first, then the search path; the current one is at gameLen + ply */
 const hashes = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * (MAX_HISTORY + MAX_PLY + 1)));
@@ -90,7 +89,7 @@ export function setState(s: i32, cr: i32, epSq: i32, hm: i32, fm: i32): void {
   hashes[0] = hash;
 }
 
-// Full updates for make(): bitboards, mailbox, hash.
+// Full updates for position setup and make(): bitboards, mailbox, hash.
 
 @inline export function addPiece(p: i32, s: i32): void {
   const b = bit(s);
@@ -100,39 +99,79 @@ export function setState(s: i32, cr: i32, epSq: i32, hm: i32, fm: i32): void {
   hash ^= Z_PIECE[(p << 6) + s];
 }
 
-@inline function removePiece(p: i32, s: i32): void {
-  const b = ~bit(s);
-  bb[p] &= b;
-  bb[p & 8] &= b;
-  board[s] = 0;
-  hash ^= Z_PIECE[(p << 6) + s];
+function makeRare(m: i32, piece: i32, from: i32, to: i32, toBit: u64, h: u64): u64 {
+  if (m & FLAG_EP) {
+    const cs = to ^ 8;
+    const cap = <i32>board[cs];
+    const cb = bit(cs);
+    bb[cap] ^= cb;
+    bb[cap & 8] ^= cb;
+    board[cs] = 0;
+    return h ^ Z_PIECE[(cap << 6) + cs];
+  }
+  if (m & FLAG_CASTLE) {
+    const rf = to > from ? from + 3 : from - 4;
+    const rt = to > from ? from + 1 : from - 1;
+    const rook = (piece & 8) | ROOK;
+    const rb = bit(rf) | bit(rt);
+    bb[rook] ^= rb;
+    bb[rook & 8] ^= rb;
+    board[rf] = 0;
+    board[rt] = <u8>rook;
+    const ri = rook << 6;
+    return h ^ Z_PIECE[ri + rf] ^ Z_PIECE[ri + rt];
+  }
+  const promo = (piece & 8) | movePromo(m);
+  bb[piece] ^= toBit;
+  bb[promo] ^= toBit;
+  board[to] = <u8>promo;
+  return h ^ Z_PIECE[(piece << 6) + to] ^ Z_PIECE[(promo << 6) + to];
 }
 
-@inline function movePiece(p: i32, a: i32, b: i32): void {
-  const m = bit(a) | bit(b);
-  bb[p] ^= m;
-  bb[p & 8] ^= m;
-  board[a] = 0;
-  board[b] = <u8>p;
-  const i = p << 6;
-  hash ^= Z_PIECE[i + a] ^ Z_PIECE[i + b];
-}
-
-// Board-only updates for unmake(); the rest is restored from the undo stack.
-
-@inline function toggle(p: i32, s: i32): void {
-  const b = bit(s);
-  bb[p] ^= b;
-  bb[p & 8] ^= b;
-  board[s] ^= <u8>p;
-}
-
-@inline function shift(p: i32, a: i32, b: i32): void {
-  const m = bit(a) | bit(b);
-  bb[p] ^= m;
-  bb[p & 8] ^= m;
-  board[a] = 0;
-  board[b] = <u8>p;
+function unmakeRare(m: i32, from: i32, to: i32, captured: i32): void {
+  const fromBit = bit(from);
+  const toBit = bit(to);
+  if (m & FLAG_EP) {
+    const piece = <i32>board[to];
+    const moveBits = fromBit | toBit;
+    bb[piece] ^= moveBits;
+    bb[piece & 8] ^= moveBits;
+    board[from] = <u8>piece;
+    board[to] = 0;
+    const cs = to ^ 8;
+    const cb = bit(cs);
+    bb[captured] ^= cb;
+    bb[captured & 8] ^= cb;
+    board[cs] = <u8>captured;
+  } else if (m & FLAG_CASTLE) {
+    const piece = <i32>board[to];
+    const moveBits = fromBit | toBit;
+    bb[piece] ^= moveBits;
+    bb[piece & 8] ^= moveBits;
+    board[from] = <u8>piece;
+    board[to] = 0;
+    const rf = to > from ? from + 3 : from - 4;
+    const rt = to > from ? from + 1 : from - 1;
+    const rook = (piece & 8) | ROOK;
+    const rb = bit(rf) | bit(rt);
+    bb[rook] ^= rb;
+    bb[rook & 8] ^= rb;
+    board[rt] = 0;
+    board[rf] = <u8>rook;
+  } else {
+    const promo = <i32>board[to];
+    const color = promo & 8;
+    const pawn = color | PAWN;
+    bb[promo] ^= toBit;
+    bb[pawn] ^= fromBit;
+    bb[color] ^= fromBit | toBit;
+    board[from] = <u8>pawn;
+    board[to] = <u8>captured;
+    if (captured) {
+      bb[captured] ^= toBit;
+      bb[captured & 8] ^= toBit;
+    }
+  }
 }
 
 export function make(m: i32): void {
@@ -140,78 +179,78 @@ export function make(m: i32): void {
   const to = moveTo(m);
   const piece = <i32>board[from];
   let captured = <i32>board[to];
+  const prevCr = castling;
+  const prevEp = ep;
 
-  const u = ply * UNDO_STRIDE;
-  undo[u + 1] = halfmove;
-  const prevState = (castling << 8) | (ep << 16);
+  let h = hash ^ Z_SIDE ^ Z_EP[prevEp];
 
-  hash ^= Z_SIDE ^ Z_EP[ep] ^ Z_CASTLE[castling];
+  const toBit = bit(to);
+  const moveBits = bit(from) | toBit;
+  if (captured) {
+    bb[captured] ^= toBit;
+    bb[captured & 8] ^= toBit;
+    h ^= Z_PIECE[(captured << 6) + to];
+  }
+  bb[piece] ^= moveBits;
+  bb[piece & 8] ^= moveBits;
+  board[from] = 0;
+  board[to] = <u8>piece;
+  const pi = piece << 6;
+  h ^= Z_PIECE[pi + from] ^ Z_PIECE[pi + to];
 
-  if (captured) removePiece(captured, to);
-  movePiece(piece, from, to);
+  if (m & FLAG_RARE) {
+    if (m & FLAG_EP) captured = <i32>board[to ^ 8];
+    h = makeRare(m, piece, from, to, toBit, h);
+  }
 
-  if (m & FLAG_SPECIAL) {
-    if (m & FLAG_EP) {
-      const cs = to ^ 8;
-      captured = <i32>board[cs];
-      removePiece(captured, cs);
-    } else {
-      const rf = to > from ? from + 3 : from - 4;
-      const rt = to > from ? from + 1 : from - 1;
-      movePiece(<i32>board[rf], rf, rt);
+  undo[ply] = <u64><u32>(captured | (prevCr << 8) | (prevEp << 16)) | (<u64><u32>halfmove << 32);
+  if (prevCr) {
+    const nextCr = prevCr & <i32>(CASTLE_MASK[from] & CASTLE_MASK[to]);
+    if (nextCr != prevCr) {
+      h ^= Z_CASTLE[prevCr] ^ Z_CASTLE[nextCr];
+      castling = nextCr;
     }
   }
-
-  const promo = movePromo(m);
-  if (promo) {
-    removePiece(piece, to);
-    addPiece((piece & 8) | promo, to);
-  }
-
-  undo[u] = captured | prevState;
-  castling &= <i32>(CASTLE_MASK[from] & CASTLE_MASK[to]);
-  ep = m & FLAG_DOUBLE ? (from + to) >> 1 : NO_SQ;
+  const nextEp = m & FLAG_DOUBLE ? (from + to) >> 1 : NO_SQ;
+  ep = nextEp;
   halfmove = captured || (piece & 7) == PAWN ? 0 : halfmove + 1;
-  hash ^= Z_EP[ep] ^ Z_CASTLE[castling];
+  h ^= Z_EP[nextEp];
+  hash = h;
   side ^= 1;
   ply++;
-  hashes[gameLen + ply] = hash;
+  hashes[gameLen + ply] = h;
 }
 
 export function unmake(m: i32): void {
   const from = moveFrom(m);
   const to = moveTo(m);
-  ply--;
+  const p = ply - 1;
+  ply = p;
   side ^= 1;
-  const u = ply * UNDO_STRIDE;
-  const state = undo[u];
+  const u = undo[p];
+  const state = <i32>u;
   const captured = state & 0xff;
 
-  const promo = movePromo(m);
-  if (promo) {
-    const p = <i32>board[to];
-    toggle(p, to);
-    toggle((p & 8) | PAWN, to);
-  }
-
-  shift(<i32>board[to], to, from);
-
-  if (m & FLAG_SPECIAL) {
-    if (m & FLAG_EP) {
-      toggle(captured, to ^ 8);
-    } else {
-      const rf = to > from ? from + 3 : from - 4;
-      const rt = to > from ? from + 1 : from - 1;
-      shift(<i32>board[rt], rt, rf);
+  if (!(m & FLAG_RARE)) {
+    const piece = <i32>board[to];
+    const toBit = bit(to);
+    const moveBits = bit(from) | toBit;
+    bb[piece] ^= moveBits;
+    bb[piece & 8] ^= moveBits;
+    board[from] = <u8>piece;
+    board[to] = <u8>captured;
+    if (captured) {
+      bb[captured] ^= toBit;
+      bb[captured & 8] ^= toBit;
     }
-  } else if (captured) {
-    toggle(captured, to);
+  } else {
+    unmakeRare(m, from, to, captured);
   }
 
   castling = (state >> 8) & 0xff;
   ep = state >> 16;
-  halfmove = undo[u + 1];
-  hash = hashes[gameLen + ply];
+  halfmove = <i32>(u >> 32);
+  hash = hashes[gameLen + p];
 }
 
 /**
@@ -221,24 +260,28 @@ export function unmake(m: i32): void {
  * is the core's choice; Crafty 10.18, for one, counted the pass as a move.
  */
 export function makeNull(): void {
-  const u = ply * UNDO_STRIDE;
-  undo[u] = (castling << 8) | (ep << 16);
-  undo[u + 1] = halfmove;
-  hash ^= Z_SIDE ^ Z_EP[ep];
-  ep = NO_SQ;
+  const prevEp = ep;
+  undo[ply] = <u64><u32>((castling << 8) | (prevEp << 16)) | (<u64><u32>halfmove << 32);
+  let h = hash ^ Z_SIDE;
+  if (prevEp != NO_SQ) {
+    h ^= Z_EP[prevEp];
+    ep = NO_SQ;
+  }
+  hash = h;
   halfmove = 0;
   side ^= 1;
   ply++;
-  hashes[gameLen + ply] = hash;
+  hashes[gameLen + ply] = h;
 }
 
 export function unmakeNull(): void {
-  ply--;
+  const p = ply - 1;
+  ply = p;
   side ^= 1;
-  const u = ply * UNDO_STRIDE;
-  ep = undo[u] >> 16;
-  halfmove = undo[u + 1];
-  hash = hashes[gameLen + ply];
+  const u = undo[p];
+  ep = <i32>u >> 16;
+  halfmove = <i32>(u >> 32);
+  hash = hashes[gameLen + p];
 }
 
 /** applies a game move and makes the result the new search root */
@@ -291,8 +334,10 @@ export function attackedWith(s: i32, by: i32, occ: u64): bool {
   if (KNIGHT_ATT[s] & bb[by8 | KNIGHT]) return true;
   if (KING_ATT[s] & bb[by8 | KING]) return true;
   const q = bb[by8 | QUEEN];
-  if (bishopAttacks(s, occ) & (bb[by8 | BISHOP] | q)) return true;
-  return (rookAttacks(s, occ) & (bb[by8 | ROOK] | q)) != 0;
+  const bq = bb[by8 | BISHOP] | q;
+  if (BISHOP_RAYS[s] & bq && bishopAttacks(s, occ) & bq) return true;
+  const rq = bb[by8 | ROOK] | q;
+  return (ROOK_RAYS[s] & rq) != 0 && (rookAttacks(s, occ) & rq) != 0;
 }
 
 export function inCheck(): bool {
