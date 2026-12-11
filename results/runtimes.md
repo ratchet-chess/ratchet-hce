@@ -14,6 +14,6 @@ workload and by engine, so every engine is measured under Bun, Node and Deno.
 
 | engine | runtime | depth | node signature | knodes/s | protocol | commit | date |
 |---|---|---|---|---|---|---|---|
-| ratchet | bun 1.4.4 | 12 | 15048273 | 2257 | bench/positions.txt, a fresh go(depth) per position, median of 3 timed passes after a warm-up; quiet desktop | 958d6c0 | 2026-11-27 |
-| ratchet | deno 2.9.8 | 12 | 15048273 | 2106 | bench/positions.txt, a fresh go(depth) per position, median of 3 timed passes after a warm-up; quiet desktop | 958d6c0 | 2026-11-27 |
-| ratchet | node 26.12.1 | 12 | 15048273 | 2322 | bench/positions.txt, a fresh go(depth) per position, median of 3 timed passes after a warm-up; quiet desktop | 958d6c0 | 2026-11-27 |
+| ratchet | bun 1.4.4 | 12 | 11143825 | 2257 | bench/positions.txt, a fresh go(depth) per position, median of 3 timed passes after a warm-up; quiet desktop | 8fbbad7 | 2026-12-11 |
+| ratchet | deno 2.9.8 | 12 | 11143825 | 2138 | bench/positions.txt, a fresh go(depth) per position, median of 3 timed passes after a warm-up; quiet desktop | 8fbbad7 | 2026-12-11 |
+| ratchet | node 26.12.1 | 12 | 11143825 | 2378 | bench/positions.txt, a fresh go(depth) per position, median of 3 timed passes after a warm-up; quiet desktop | 8fbbad7 | 2026-12-11 |

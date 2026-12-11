@@ -19,8 +19,8 @@ searches.
 
 | browser | isolated | SIMD | relaxed SIMD | threads | tail calls | memory64 | largest memory, MB | clock step, us | commit | date |
 |---|---|---|---|---|---|---|---|---|---|---|
-| chrome 156.0.0.0 | yes | yes | yes | yes | yes | yes | 3840 | 5 | 958d6c0 | 2026-11-27 |
-| firefox 159.0 | yes | yes | yes | yes | yes | yes | 3840 | 20 | 958d6c0 | 2026-11-27 |
+| chrome 156.0.0.0 | yes | yes | yes | yes | yes | yes | 3840 | 5 | 8fbbad7 | 2026-12-11 |
+| firefox 159.0 | yes | yes | yes | yes | yes | yes | 3840 | 20 | 8fbbad7 | 2026-12-11 |
 
 | engine | runtime | passes | hash, MB | depth | node signature | knodes/s | range | cold knodes/s | first searches, cold over warm | protocol | commit | date |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -52,3 +52,7 @@ searches.
 | RatchetHCE 0.4.0 | chrome 156.0.0.0 | bench | default |  | 15048273 | 1446 | 1443 to 1449 | 1434 |  | UCI over WASI, bench `bench`, repeat 3, rounds 2 | 958d6c0 | 2026-11-27 |
 | RatchetHCE 0.4.0 | firefox 159.0 | bench | default |  | 15048273 | 1414 | 1413 to 1416 | 1387 |  | UCI over WASI, bench `bench`, repeat 3, rounds 2 | 958d6c0 | 2026-11-27 |
 | RatchetHCE 0.4.0 | node 24.21.0 | bench | default |  | 15048273 | 1441 | 1438 to 1444 | 1441 |  | UCI over WASI, bench `bench`, repeat 3, rounds 2 | 958d6c0 | 2026-11-27 |
+| RatchetHCE 0.5.0 | bun 1.4.2 | bench | default |  | 11143825 | 1467 | 1466 to 1469 | 1460 |  | worker3, UCI over WASI, bench `bench`, repeat 3, rounds 2 | 8fbbad7 | 2026-12-11 |
+| RatchetHCE 0.5.0 | chrome 156.0.0.0 | bench | default |  | 11143825 | 1463 | 1451 to 1475 | 1453 |  | worker3, UCI over WASI, bench `bench`, repeat 3, rounds 2 | 8fbbad7 | 2026-12-11 |
+| RatchetHCE 0.5.0 | firefox 159.0 | bench | default |  | 11143825 | 1406 | 1403 to 1408 | 1358 |  | worker3, UCI over WASI, bench `bench`, repeat 3, rounds 2 | 8fbbad7 | 2026-12-11 |
+| RatchetHCE 0.5.0 | node 24.21.0 | bench | default |  | 11143825 | 1479 | 1472 to 1486 | 1474 |  | worker3, UCI over WASI, bench `bench`, repeat 3, rounds 2 | 8fbbad7 | 2026-12-11 |
