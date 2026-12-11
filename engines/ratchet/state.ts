@@ -38,6 +38,8 @@ import {
 } from "./psq";
 import { KB_QSTATES } from "./psq-tables";
 
+const FLAG_RARE = FLAG_CASTLE | FLAG_EP | (7 << 12);
+
 /** signed packed material, White's view */
 let mat: i32 = 0;
 /** White's and pre-negated Black's king-perspective sums (including king PSQT); wBase/bBase < 0 marks dirty */
@@ -45,9 +47,6 @@ let psqW: i32 = 0;
 let psqB: i32 = 0;
 let wBase: i32 = -1;
 let bBase: i32 = -1;
-
-const PSQ_WORDS = 5;
-const psqStack = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * PSQ_WORDS * (MAX_PLY + 1)));
 
 /**
  * The pawns of both colors, hashed with the core's piece keys (Stockfish 15
@@ -71,9 +70,10 @@ export let minorKey: u64 = 0;
  * likewise). Feature: Static_Evaluation_Correction_History.
  */
 export let majorKey: u64 = 0;
-/** the pawn key, the two non-pawn keys, the minor and the major key, saved per ply */
-const KEYS = 5;
-const keyStack = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * (KEYS * (MAX_PLY + 1))));
+/** per-ply saved state, one 64-byte cache line per ply (5 u64 keys in slots 0..4, 5 i32 words in slots 10..14) */
+const stateMem = memory.data(64 * (MAX_PLY + 1), 64);
+const stateU64 = changetype<StaticArray<u64>>(stateMem);
+const stateI32 = changetype<StaticArray<i32>>(stateMem);
 
 /** piece-type bits: knights, bishops and kings; rooks, queens and kings */
 const MINOR_TYPES = (1 << KNIGHT) | (1 << BISHOP) | (1 << KING);
@@ -161,48 +161,45 @@ export function scratchNonPawnKey(color: i32): u64 {
   return k;
 }
 
-/** applies Zobrist delta `z` for piece `p` to each key that holds it */
-@inline function xorKey(p: i32, z: u64): void {
-  const t = p & 7;
-  if (t == PAWN) pawnKey ^= z;
-  else if (t != KING) nonPawnKey[p >> 3] ^= z;
-  if ((MINOR_TYPES >> t) & 1) minorKey ^= z;
-  if ((MAJOR_TYPES >> t) & 1) majorKey ^= z;
-}
-
-/** adds or removes piece `p` on square `s` in each key that holds it */
-@inline function toggleKey(p: i32, s: i32): void {
-  xorKey(p, Z_PIECE[(p << 6) + s]);
+/** applies Zobrist delta `z` for non-king piece `p` (with type `t = p & 7`) branchlessly to each key that holds it */
+@inline function xorNonKing(p: i32, t: i32, z: u64): void {
+  const pMask = <u64>(<i64>(t - KNIGHT) >> 63);
+  const npZ = z & ~pMask;
+  const mMask = <u64>(<i64>(t - ROOK) >> 63);
+  pawnKey ^= z & pMask;
+  nonPawnKey[p >> 3] ^= npZ;
+  minorKey ^= npZ & mMask;
+  majorKey ^= npZ & ~mMask;
 }
 
 @inline function saveState(): void {
-  const pi = ply * PSQ_WORDS;
-  psqStack[pi] = mat;
-  psqStack[pi + 1] = psqW;
-  psqStack[pi + 2] = psqB;
-  psqStack[pi + 3] = wBase;
-  psqStack[pi + 4] = bBase;
-  const ki = ply * KEYS;
-  keyStack[ki] = pawnKey;
-  keyStack[ki + 1] = nonPawnKey[0];
-  keyStack[ki + 2] = nonPawnKey[1];
-  keyStack[ki + 3] = minorKey;
-  keyStack[ki + 4] = majorKey;
+  const k = ply << 3;
+  stateU64[k] = pawnKey;
+  stateU64[k + 1] = nonPawnKey[0];
+  stateU64[k + 2] = nonPawnKey[1];
+  stateU64[k + 3] = minorKey;
+  stateU64[k + 4] = majorKey;
+  const p = ply << 4;
+  stateI32[p + 10] = mat;
+  stateI32[p + 11] = psqW;
+  stateI32[p + 12] = psqB;
+  stateI32[p + 13] = wBase;
+  stateI32[p + 14] = bBase;
 }
 
 @inline function restoreState(): void {
-  const pi = ply * PSQ_WORDS;
-  mat = psqStack[pi];
-  psqW = psqStack[pi + 1];
-  psqB = psqStack[pi + 2];
-  wBase = psqStack[pi + 3];
-  bBase = psqStack[pi + 4];
-  const ki = ply * KEYS;
-  pawnKey = keyStack[ki];
-  nonPawnKey[0] = keyStack[ki + 1];
-  nonPawnKey[1] = keyStack[ki + 2];
-  minorKey = keyStack[ki + 3];
-  majorKey = keyStack[ki + 4];
+  const k = ply << 3;
+  pawnKey = stateU64[k];
+  nonPawnKey[0] = stateU64[k + 1];
+  nonPawnKey[1] = stateU64[k + 2];
+  minorKey = stateU64[k + 3];
+  majorKey = stateU64[k + 4];
+  const p = ply << 4;
+  mat = stateI32[p + 10];
+  psqW = stateI32[p + 11];
+  psqB = stateI32[p + 12];
+  wBase = stateI32[p + 13];
+  bBase = stateI32[p + 14];
 }
 
 /** invalidates perspective(s) whose queen-presence state changes when `color` gains or loses its only queen */
@@ -217,30 +214,26 @@ export function scratchNonPawnKey(color: i32): u64 {
   }
 }
 
-export function doMove(m: i32): void {
-  saveState();
-  const from = moveFrom(m);
-  const to = moveTo(m);
-  const piece = <i32>board[from];
-  const kbW = KB_W;
-  const kbB = KB_B;
-
+function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
   if (m & FLAG_CASTLE) {
     // the core's castling (core/position.ts make): the rook from the corner to the square the king crossed
     const rf = to > from ? from + 3 : from - 4;
     const rt = to > from ? from + 1 : from - 1;
-    const rook = <i32>board[rf];
+    const rook = (piece & 8) | ROOK;
     const pBase = piece << 6;
     const rBase = rook << 6;
     if ((piece & 8) == 0) {
       wBase = -1;
-      if (bBase >= 0) psqB += kbB[bBase + rBase + rt] - kbB[bBase + rBase + rf];
+      if (bBase >= 0) psqB += KB_B[bBase + rBase + rt] - KB_B[bBase + rBase + rf];
     } else {
       bBase = -1;
-      if (wBase >= 0) psqW += kbW[wBase + rBase + rt] - kbW[wBase + rBase + rf];
+      if (wBase >= 0) psqW += KB_W[wBase + rBase + rt] - KB_W[wBase + rBase + rf];
     }
-    xorKey(piece, Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to]);
-    xorKey(rook, Z_PIECE[rBase + rf] ^ Z_PIECE[rBase + rt]);
+    const kz = Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to];
+    const rz = Z_PIECE[rBase + rf] ^ Z_PIECE[rBase + rt];
+    minorKey ^= kz;
+    majorKey ^= kz ^ rz;
+    nonPawnKey[piece >> 3] ^= rz;
     make(m);
     return;
   }
@@ -252,20 +245,22 @@ export function doMove(m: i32): void {
       wBase = -1;
       if (captured) {
         if (KB_QSTATES == 4 && (captured & 7) == QUEEN && bb[captured] == (<u64>1) << <u64>to) bBase = -1;
-        else if (bBase >= 0) psqB -= kbB[bBase + (captured << 6) + to];
+        else if (bBase >= 0) psqB -= KB_B[bBase + (captured << 6) + to];
       }
     } else {
       bBase = -1;
       if (captured) {
         if (KB_QSTATES == 4 && (captured & 7) == QUEEN && bb[captured] == (<u64>1) << <u64>to) wBase = -1;
-        else if (wBase >= 0) psqW -= kbW[wBase + (captured << 6) + to];
+        else if (wBase >= 0) psqW -= KB_W[wBase + (captured << 6) + to];
       }
     }
     if (captured) {
       mat -= MAT_SIGNED[captured];
-      toggleKey(captured, to);
+      xorNonKing(captured, captured & 7, Z_PIECE[(captured << 6) + to]);
     }
-    xorKey(piece, Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to]);
+    const kz = Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to];
+    minorKey ^= kz;
+    majorKey ^= kz;
     make(m);
     return;
   }
@@ -277,39 +272,72 @@ export function doMove(m: i32): void {
     const pFrom = (piece << 6) + from;
     const pTo = (arrives << 6) + to;
     mat += MAT_SIGNED[arrives] - MAT_SIGNED[piece];
-    if (wBase >= 0) psqW += kbW[wBase + pTo] - kbW[wBase + pFrom];
-    if (bBase >= 0) psqB += kbB[bBase + pTo] - kbB[bBase + pFrom];
-    toggleKey(piece, from);
-    toggleKey(arrives, to);
-  } else {
-    const pBase = piece << 6;
-    const pFrom = pBase + from;
-    const pTo = pBase + to;
-    if ((wBase | bBase) >= 0) {
-      psqW += kbW[wBase + pTo] - kbW[wBase + pFrom];
-      psqB += kbB[bBase + pTo] - kbB[bBase + pFrom];
-    } else {
-      if (wBase >= 0) psqW += kbW[wBase + pTo] - kbW[wBase + pFrom];
-      if (bBase >= 0) psqB += kbB[bBase + pTo] - kbB[bBase + pFrom];
+    if (wBase >= 0) psqW += KB_W[wBase + pTo] - KB_W[wBase + pFrom];
+    if (bBase >= 0) psqB += KB_B[bBase + pTo] - KB_B[bBase + pFrom];
+    pawnKey ^= Z_PIECE[pFrom];
+    const az = Z_PIECE[pTo];
+    nonPawnKey[piece >> 3] ^= az;
+    if (promo <= BISHOP) minorKey ^= az;
+    else majorKey ^= az;
+    if (captured) {
+      const ct = captured & 7;
+      if (ct == QUEEN && bb[captured] == (<u64>1) << <u64>to) invalidateQueen(captured >> 3);
+      const cAt = (captured << 6) + to;
+      mat -= MAT_SIGNED[captured];
+      if (wBase >= 0) psqW -= KB_W[wBase + cAt];
+      if (bBase >= 0) psqB -= KB_B[bBase + cAt];
+      xorNonKing(captured, ct, Z_PIECE[cAt]);
     }
-    xorKey(piece, Z_PIECE[pFrom] ^ Z_PIECE[pTo]);
+    make(m);
+    return;
   }
+
+  // En passant: pawn moves from -> to and captures enemy pawn on to ^ 8.
+  const pBase = piece << 6;
+  const pFrom = pBase + from;
+  const pTo = pBase + to;
+  const cs = to ^ 8;
+  const victim = piece ^ 8;
+  const vAt = (victim << 6) + cs;
+  mat -= MAT_SIGNED[victim];
+  if (wBase >= 0) psqW += KB_W[wBase + pTo] - KB_W[wBase + pFrom] - KB_W[wBase + vAt];
+  if (bBase >= 0) psqB += KB_B[bBase + pTo] - KB_B[bBase + pFrom] - KB_B[bBase + vAt];
+  pawnKey ^= Z_PIECE[pFrom] ^ Z_PIECE[pTo] ^ Z_PIECE[vAt];
+  make(m);
+}
+
+export function doMove(m: i32): void {
+  saveState();
+  const from = moveFrom(m);
+  const to = moveTo(m);
+  const piece = <i32>board[from];
+  const t = piece & 7;
+  if ((m & FLAG_RARE) != 0 || t == KING) {
+    doMoveRare(m, piece, from, to);
+    return;
+  }
+  const captured = <i32>board[to];
+  const pBase = piece << 6;
+  const pFrom = pBase + from;
+  const pTo = pBase + to;
+  const wb = wBase;
+  const bb_ = bBase;
+  if ((wb | bb_) >= 0) {
+    psqW += KB_W[wb + pTo] - KB_W[wb + pFrom];
+    psqB += KB_B[bb_ + pTo] - KB_B[bb_ + pFrom];
+  } else {
+    if (wb >= 0) psqW += KB_W[wb + pTo] - KB_W[wb + pFrom];
+    if (bb_ >= 0) psqB += KB_B[bb_ + pTo] - KB_B[bb_ + pFrom];
+  }
+  xorNonKing(piece, t, Z_PIECE[pFrom] ^ Z_PIECE[pTo]);
   if (captured) {
-    if ((captured & 7) == QUEEN && bb[captured] == (<u64>1) << <u64>to) invalidateQueen(captured >> 3);
+    const ct = captured & 7;
+    if (ct == QUEEN && bb[captured] == (<u64>1) << <u64>to) invalidateQueen(captured >> 3);
     const cAt = (captured << 6) + to;
     mat -= MAT_SIGNED[captured];
-    if (wBase >= 0) psqW -= kbW[wBase + cAt];
-    if (bBase >= 0) psqB -= kbB[bBase + cAt];
-    toggleKey(captured, to);
-  }
-  if (m & FLAG_EP) {
-    const cs = to ^ 8;
-    const victim = <i32>board[cs];
-    const vAt = (victim << 6) + cs;
-    mat -= MAT_SIGNED[victim];
-    if (wBase >= 0) psqW -= kbW[wBase + vAt];
-    if (bBase >= 0) psqB -= kbB[bBase + vAt];
-    toggleKey(victim, cs);
+    if (wBase >= 0) psqW -= KB_W[wBase + cAt];
+    if (bBase >= 0) psqB -= KB_B[bBase + cAt];
+    xorNonKing(captured, ct, Z_PIECE[cAt]);
   }
   make(m);
 }
