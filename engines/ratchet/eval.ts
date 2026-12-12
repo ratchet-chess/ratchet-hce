@@ -117,7 +117,7 @@ export function initEval(): void {
  * Syzygy tables: no won position called a draw against a bare king.
  * Feature: Wrong_Color_Bishop_and_Rook_Pawn.
  */
-function wrongBishop(strong: i32, wKing: i32, bKing: i32): bool {
+export function wrongBishop(strong: i32, wKing: i32, bKing: i32): bool {
   const o = strong << 3;
   const x = o ^ 8;
   const pawns = bb[o | PAWN];
@@ -299,7 +299,7 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
  * other position, is the form not taken for these.
  * Feature: Draw_Evaluation.
  */
-function minorPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
+@inline export function minorPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
   const o = strong << 3;
   const pawn = <i32>ctz(bb[o | PAWN]);
   const king = strong == 0 ? bKing : wKing;
@@ -324,7 +324,7 @@ function minorPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
  * Texel set's positions: the tables call nearly every position in the span drawn.
  * Feature: Draw_Evaluation.
  */
-function rookPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
+@inline export function rookPawnDraw(strong: i32, wKing: i32, bKing: i32): i32 {
   const o = strong << 3;
   const pawn = <i32>ctz(bb[o | PAWN]);
   const king = strong == 0 ? bKing : wKing;

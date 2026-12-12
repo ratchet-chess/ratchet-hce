@@ -9,7 +9,8 @@
  * - goWindow() is one windowed search from every table empty, for the window gate.
  */
 export { initCore, clear, put, setState, playMove, legalMoves, rootMove, perft, checkedWalk } from "../../core/index";
-export { nodesSearched } from "./search";
+export { explain, explainPtr } from "./explain";
+export { addSearchMove, beginSearchMoves, clearSearchMoves, nodesSearched, setMultiPv } from "./search";
 export { setNodeLimit, timeTrace } from "./time";
 import { KING, MAX_MOVES } from "../../core/constants";
 import { initCore, legalMoves } from "../../core/index";
@@ -23,12 +24,14 @@ import { clearPawns } from "./pawns";
 import { clearHistory } from "./history";
 import {
   MAX_DEPTH,
+  activePvLength,
+  activePvLineIndex,
   bestScore,
+  clearSearchMoves,
   completedDepth,
   hostScore,
   initSearch,
   pvAt,
-  rootPvLen,
   searchWindow,
   think,
 } from "./search";
@@ -98,6 +101,7 @@ export function version(): i32 {
 /** the best move from a fresh search to `depth`, or 0 when the position has no legal move */
 export function go(depth: i32): i32 {
   clearTables();
+  clearSearchMoves();
   noClock();
   refresh();
   return think(min(depth, MAX_DEPTH));
@@ -114,6 +118,7 @@ export function goClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: f64
   startClock(timeMs, incMs, movesToGo, moveTimeMs, legalMoves());
   const best = think(depth > 0 ? min(depth, MAX_DEPTH) : MAX_DEPTH);
   setNodeLimit(-1);
+  clearSearchMoves();
   return best;
 }
 
@@ -124,6 +129,7 @@ export function goClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: f64
  */
 export function goWindow(alpha: i32, beta: i32, depth: i32, table: i32): i32 {
   clearTables();
+  clearSearchMoves();
   noClock();
   refresh();
   ttEnable(table != 0);
@@ -155,11 +161,15 @@ export function hashfull(): i32 {
 }
 
 export function pvLength(): i32 {
-  return rootPvLen;
+  return activePvLength();
 }
 
 export function pvMove(i: i32): i32 {
   return pvAt(i);
+}
+
+export function pvLine(): i32 {
+  return activePvLineIndex();
 }
 
 /** the static eval of the core's position for the side to move, in centipawns, from params.ts */

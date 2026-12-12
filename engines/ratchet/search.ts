@@ -379,6 +379,102 @@ let rootBefore: u64 = 0;
 /** the line of a root move that failed high in the iteration in progress, for think */
 const highPv = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
 
+// ---------------------------------------------------------------- MultiPV and searchmoves
+
+/** requested PV lines (UCI MultiPV option, 1..MAX_MOVES) */
+let multiPvCount = 1;
+/** 0-based index of the PV line currently exposed via pvLength()/pvAt(); 0 outside MultiPV emission */
+let activePvLine = 0;
+/** how many MultiPV moves in curMoves[0..mpvExcludeCount-1] are skipped at ply 0 */
+let mpvExcludeCount = 0;
+/** previous iteration's move for the MultiPV line currently searching, or 0 */
+let mpvSeedMove = 0;
+/** true when the active `go` command passed `searchmoves` */
+let searchMovesActive = false;
+let searchMoveCount = 0;
+/**
+ * Per-line buffers for MultiPV and `searchmoves`, lazily heap-allocated on first use so unrestricted single-PV play
+ * keeps the exact static memory layout of normal builds.
+ */
+let mpvBlock: usize = 0;
+let searchMoves = changetype<StaticArray<i32>>(0);
+let curMoves = changetype<StaticArray<i32>>(0);
+let curScores = changetype<StaticArray<i32>>(0);
+let curPvLens = changetype<StaticArray<i32>>(0);
+let curPvLines = changetype<StaticArray<i32>>(0);
+let mpvPrevMoves = changetype<StaticArray<i32>>(0);
+let mpvPrevScores = changetype<StaticArray<i32>>(0);
+let mpvScores = changetype<StaticArray<i32>>(0);
+let mpvPvLens = changetype<StaticArray<i32>>(0);
+let mpvPvLines = changetype<StaticArray<i32>>(0);
+let mpvOrder = changetype<StaticArray<i32>>(0);
+
+function ensureMpv(): void {
+  if (mpvBlock != 0) return;
+  const rowBytes = <usize>(sizeof<i32>() * MAX_MOVES);
+  const pvBytes = <usize>(sizeof<i32>() * MAX_MOVES * MAX_PLY);
+  const total = rowBytes * 9 + pvBytes * 2;
+  mpvBlock = heap.alloc(total);
+  memory.fill(mpvBlock, 0, total);
+  let p = mpvBlock;
+  searchMoves = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  curMoves = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  curScores = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  curPvLens = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  mpvPrevMoves = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  mpvPrevScores = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  mpvScores = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  mpvPvLens = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  mpvOrder = changetype<StaticArray<i32>>(p);
+  p += rowBytes;
+  curPvLines = changetype<StaticArray<i32>>(p);
+  p += pvBytes;
+  mpvPvLines = changetype<StaticArray<i32>>(p);
+}
+
+/** sets the requested number of PV lines (UCI MultiPV, 1..MAX_MOVES) */
+export function setMultiPv(n: i32): void {
+  multiPvCount = min(max(n, 1), MAX_MOVES);
+}
+
+/** starts a `go ... searchmoves` root-move allowlist for the next search */
+export function beginSearchMoves(): void {
+  ensureMpv();
+  searchMovesActive = true;
+  searchMoveCount = 0;
+}
+
+/** clears any `go ... searchmoves` filter */
+export function clearSearchMoves(): void {
+  searchMovesActive = false;
+  searchMoveCount = 0;
+}
+
+/** adds one legal move to the active `searchmoves` allowlist, ignoring duplicates */
+export function addSearchMove(m: i32): void {
+  if (!searchMovesActive || m == 0 || searchMoveCount >= MAX_MOVES) return;
+  for (let i = 0; i < searchMoveCount; i++) if (searchMoves[i] == m) return;
+  searchMoves[searchMoveCount++] = m;
+}
+
+/** whether root move `m` is skipped by MultiPV exclusions or an active `searchmoves` filter */
+function isRootSkipped(m: i32): bool {
+  for (let i = 0; i < mpvExcludeCount; i++) if (curMoves[i] == m) return true;
+  if (searchMovesActive) {
+    for (let i = 0; i < searchMoveCount; i++) if (searchMoves[i] == m) return false;
+    return true;
+  }
+  return false;
+}
+
 export function initSearch(): void {
   for (let i = 1; i < 64; i++) LN[i] = <i32>Math.round(Math.log(<f64>i) * 1024);
   for (let d = 0; d < 64; d++) {
@@ -408,8 +504,17 @@ export function completedDepth(): i32 {
   return completed;
 }
 
+export function activePvLength(): i32 {
+  return activePvLine == 0 ? rootPvLen : mpvPvLens[activePvLine];
+}
+
+export function activePvLineIndex(): i32 {
+  return activePvLine + 1;
+}
+
 export function pvAt(i: i32): i32 {
-  return i < rootPvLen ? rootPv[i] : 0;
+  if (activePvLine == 0) return i < rootPvLen ? rootPv[i] : 0;
+  return i < mpvPvLens[activePvLine] ? mpvPvLines[activePvLine * MAX_PLY + i] : 0;
 }
 
 /** a score in the host's terms: centipawns, or a mate score unchanged */
@@ -2028,6 +2133,9 @@ export function startSearch(): void {
   for (let i = 0; i < MAX_PLY + 2; i++) ssFailHigh[i] = 0;
   rootCount = generateMoves(rootMoves, 0, true);
   for (let i = 0; i < rootCount; i++) rootNodes[i] = 0;
+  activePvLine = 0;
+  mpvExcludeCount = 0;
+  mpvSeedMove = 0;
 }
 
 /**
@@ -2054,9 +2162,293 @@ export function searchWindow(alpha: i32, beta: i32, depth: i32): i32 {
  * nothing, and `completed` stays the last finished depth.
  * Feature: Iterative_Deepening.
  */
+/**
+ * Filtered ply-0 root search used only when MultiPV exclusions or `go ... searchmoves` are active, keeping the hot
+ * `search()` function completely untouched in single-PV unrestricted games (Ethereal 12.75 search root filtering;
+ * rejected: Stash 37 RootMoveList replacing ply-0 picking unconditionally). Feature: Principal_Variation#MultiPV.
+ */
+function searchRoot(alpha: i32, beta: i32, depth: i32): i32 {
+  pvLen[0] = 0;
+  nodeCount++;
+  if ((nodeCount & 1023) == 0) {
+    if (completed >= 1 && mustStop(<f64>nodeCount)) {
+      stopped = true;
+      return 0;
+    }
+  }
+  const check = inCheck();
+  const tt = ttProbe(hash);
+  let tMove = mpvSeedMove;
+  if (tMove == 0 && tt != 0) {
+    const rawM = ttEntryMove(tt);
+    if (rawM) {
+      const m = ttMoveOf(rawM);
+      if (m != 0 && !isRootSkipped(m)) tMove = m;
+    }
+  }
+  let staticEval = EVAL_NONE;
+  let raw = EVAL_NONE;
+  const improving = !check;
+  if (!check) {
+    const te = tt != 0 ? ttEntryEval(tt) : EVAL_NONE;
+    raw = te != EVAL_NONE ? te : evalCached();
+    staticEval = raw + correction(side, contSlot(-1, -1));
+    if (halfmove > 12) {
+      const d = staticEval * (256 - halfmove);
+      staticEval = (d + ((d >> 31) & 255)) >> 8;
+    }
+  }
+  ssStatic[SS] = staticEval;
+  if (isDefined(STATS)) ssRaw[SS] = raw;
+  if (depth >= IIR_DEPTH && !tMove) depth--;
+
+  initPicker(0, tMove, killers[0], -1, -1, -1, -1);
+  const tNoisy = tMove != 0 && isNoisy(tMove);
+  ssFailHigh[1] = 0;
+  let best = -INF;
+  let bestMove = 0;
+  let played = 0;
+  let raises = 0;
+  let quiets = 0;
+  let captures = 0;
+  let m = 0;
+  while ((m = nextMove(0, false)) != 0) {
+    if (isRootSkipped(m)) continue;
+    const picked = pickedStage;
+    const noisy =
+      picked == STAGE_QUIET
+        ? (m & (7 << 12)) != 0
+        : picked == STAGE_KILLER
+          ? false
+          : picked != STAGE_TT || tNoisy;
+    const pt = pieceTo(m);
+    let hist = 0;
+    if (played != 0) {
+      if (noisy) {
+        if (depth >= LMR_NOISY_MIN_DEPTH) hist = <i32>captureHist[captureIndex(m, captureThreatsAt(0))];
+      } else {
+        hist = <i32>butterfly[butterflyIndex(m, threatsAt(0))];
+      }
+    }
+    ssMove[SS] = m;
+    ssCont[SS] = pt << 10;
+    const before = nodeCount;
+    doMove(m);
+    played++;
+    ssQuietNumber[SS] = noisy ? 0 : played;
+    let newDepth = depth - 1;
+    let v = 0;
+    if (played == 1) {
+      v = -search(-beta, -alpha, newDepth, false);
+    } else {
+      let full = true;
+      if (depth >= (noisy ? LMR_NOISY_MIN_DEPTH : LMR_MIN_DEPTH)) {
+        const lmrIdx = (min(depth, 63) << 6) | min(played, 63);
+        let sum = 0;
+        if (noisy) {
+          sum = <i32>LMR_NOISY_TBL[lmrIdx];
+          sum -= LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_NOISY_HISTORY_DIV));
+        } else {
+          sum = <i32>LMR_QUIET_TBL[lmrIdx];
+          if (picked < STAGE_QUIET) sum -= LMR_EARLY_STAGE;
+          if (tNoisy) sum += LMR_TT_NOISY;
+          const histCap = LMR_HISTORY_STEP * LMR_HISTORY_MAX;
+          sum -= max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) / LMR_HISTORY_DIV));
+        }
+        if (!improving) sum += LMR_NOT_IMPROVING;
+        if (ssFailHigh[1] > LMR_FAIL_HIGH_COUNT) sum += LMR_FAIL_HIGH;
+        sum += raises * LMR_ALPHA_RAISE;
+        const r = min(depth - 2, max(sum >> 10, 0));
+        if (r > 0) {
+          const reduced = newDepth - r;
+          v = -search(-alpha - 1, -alpha, reduced, true);
+          full = v > alpha;
+          if (full) {
+            if (v > best + LMR_DEEPER) newDepth++;
+            else if (newDepth > 1 && v < best + LMR_SHALLOWER * newDepth) newDepth--;
+            full = reduced < newDepth;
+          }
+        }
+      }
+      if (full) v = -search(-alpha - 1, -alpha, newDepth, true);
+      if (v > alpha && v < beta) v = -search(-beta, -alpha, newDepth, false);
+    }
+    undoMove(m);
+    if (stopped) return 0;
+
+    for (let i = 0; i < rootCount; i++) {
+      if (rootMoves[i] == m) {
+        rootNodes[i] += <f64>(nodeCount - before);
+        break;
+      }
+    }
+    if (noisy) {
+      if (captures < CAPTURES_MAX && (m & (7 << 12)) == 0) capturesTried[captures++] = m;
+    } else if (quiets < QUIETS_MAX) quietsTried[quiets++] = m;
+
+    if (v > best) {
+      best = v;
+      if (v > alpha) {
+        bestMove = m;
+        updatePv(0, m);
+        rootRaise = v;
+        if (v >= beta) {
+          ssFailHigh[0]++;
+          break;
+        }
+        alpha = v;
+        raises++;
+      }
+    }
+  }
+  if (played == 0) return check ? -MATE : 0;
+  if (best >= beta) {
+    updateHistories(bestMove, depth, depth + (best - beta >= HIST_DEEP_MARGIN ? 1 : 0), 0, quiets, captures);
+  } else if (HIST_ALPHA_BONUS != 0 && bestMove && !isNoisy(bestMove) && (depth > 3 || quiets > 1)) {
+    rewardQuietLoop(
+      bestMove,
+      (bonusAt(depth) * HIST_ALPHA_BONUS) >> 10,
+      -((malusAt(depth) * HIST_ALPHA_BONUS) >> 10),
+      0,
+      quiets,
+    );
+  }
+  return best;
+}
+
+/**
+ * MultiPV iterative deepening (CPW "Principal Variation#MultiPV"): searches `kCount` distinct root lines per
+ * iteration, skipping previously selected lines at ply 0 (Ethereal 12.75 search), centering each line's
+ * aspiration window on its own previous score (Stockfish 11 Thread::search; rejected: Ethereal 12.75 using
+ * line 0's score for every PV line, and Stash 37 sorting a full RootMove array even when MultiPV is 1),
+ * sorting completed lines by score descending, and emitting `multipv 1..kCount`.
+ * Feature: Principal_Variation#MultiPV.
+ */
+function thinkMultiPv(maxDepth: i32, kCount: i32): i32 {
+  ensureMpv();
+  let prevCount = 0;
+  let previous = 0;
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    rootDepth = depth;
+    let done = 0;
+    for (let pvIdx = 0; pvIdx < kCount; pvIdx++) {
+      mpvExcludeCount = pvIdx;
+      const filtered = pvIdx != 0 || searchMovesActive;
+      mpvSeedMove = depth > 1 && pvIdx < prevCount && !isRootSkipped(mpvPrevMoves[pvIdx]) ? mpvPrevMoves[pvIdx] : 0;
+      let delta = ASP_DELTA;
+      let alpha = -INF;
+      let beta = INF;
+      if (depth >= ASP_DEPTH && pvIdx < prevCount) {
+        const prevS = mpvPrevScores[pvIdx];
+        alpha = max(prevS - delta, -INF);
+        beta = min(prevS + delta, INF);
+      }
+      let d = depth;
+      let v = 0;
+      let highLen = 0;
+      let highScore = 0;
+      while (true) {
+        v = filtered ? searchRoot(alpha, beta, d) : search(alpha, beta, d, false);
+        if (stopped) break;
+        if (v <= alpha) {
+          beta = (alpha + beta) / 2;
+          alpha = max(v - delta, -INF);
+          d = depth;
+          highLen = 0;
+        } else if (v >= beta) {
+          beta = min(v + delta, INF);
+          if (abs(v) < MATE_IN_MAX) d = max(1, d - 1);
+          highLen = pvLen[0];
+          for (let i = 0; i < highLen; i++) highPv[i] = pvTable[i];
+          highScore = v;
+        } else break;
+        delta += delta / 2;
+      }
+      if (stopped) {
+        if (pvIdx == 0 && completed == 0) {
+          if (pvLen[0] > 0) {
+            rootPvLen = pvLen[0];
+            for (let i = 0; i < rootPvLen; i++) rootPv[i] = pvTable[i];
+            bestScore = rootRaise;
+            activePvLine = 0;
+            hostIteration(depth, hostScore(bestScore), <f64>nodeCount);
+          } else if (highLen > 0) {
+            rootPvLen = highLen;
+            for (let i = 0; i < rootPvLen; i++) rootPv[i] = highPv[i];
+            bestScore = highScore;
+            activePvLine = 0;
+            hostIteration(depth, hostScore(bestScore), <f64>nodeCount);
+          }
+        }
+        break;
+      }
+      if (pvLen[0] == 0) break;
+      curMoves[pvIdx] = pvTable[0];
+      curScores[pvIdx] = v;
+      curPvLens[pvIdx] = pvLen[0];
+      const base = pvIdx * MAX_PLY;
+      for (let i = 0; i < pvLen[0]; i++) curPvLines[base + i] = pvTable[i];
+      done++;
+    }
+
+    if (done > 0) {
+      // stable insertion sort by descending score across the completed lines of this iteration
+      for (let i = 0; i < done; i++) mpvOrder[i] = i;
+      for (let i = 1; i < done; i++) {
+        const idx = mpvOrder[i];
+        const sc = curScores[idx];
+        let j = i - 1;
+        while (j >= 0 && curScores[mpvOrder[j]] < sc) {
+          mpvOrder[j + 1] = mpvOrder[j];
+          j--;
+        }
+        mpvOrder[j + 1] = idx;
+      }
+      for (let k = 0; k < done; k++) {
+        const src = mpvOrder[k];
+        mpvPrevMoves[k] = curMoves[src];
+        mpvPrevScores[k] = curScores[src];
+        mpvScores[k] = curScores[src];
+        const len = curPvLens[src];
+        mpvPvLens[k] = len;
+        const dstBase = k * MAX_PLY;
+        const srcBase = src * MAX_PLY;
+        for (let i = 0; i < len; i++) mpvPvLines[dstBase + i] = curPvLines[srcBase + i];
+      }
+      rootPvLen = mpvPvLens[0];
+      for (let i = 0; i < rootPvLen; i++) rootPv[i] = mpvPvLines[i];
+      bestScore = mpvScores[0];
+      for (let k = 0; k < done; k++) {
+        activePvLine = k;
+        hostIteration(depth, hostScore(mpvScores[k]), <f64>nodeCount);
+      }
+      activePvLine = 0;
+    }
+
+    if (stopped) break;
+    prevCount = done;
+    completed = depth;
+
+    const best = rootPv[0];
+    let share: f64 = 0;
+    for (let i = 0; i < rootCount; i++) if (rootMoves[i] == best) share = rootNodes[i] / max<f64>(1, <f64>nodeCount);
+    const uncertain = depth > 1 && best != previous;
+    previous = best;
+    if (!mayContinue(<f64>nodeCount, share, uncertain, bestScore)) break;
+  }
+  mpvExcludeCount = 0;
+  mpvSeedMove = 0;
+  activePvLine = 0;
+  return rootPvLen ? rootPv[0] : searchMovesActive ? searchMoves[0] : rootMoves[0];
+}
+
 export function think(maxDepth: i32): i32 {
   startSearch();
-  if (rootCount == 0) return 0;
+  const avail = searchMovesActive ? searchMoveCount : rootCount;
+  if (avail == 0) return 0;
+  const kCount = min(multiPvCount, avail);
+  if (kCount > 1) return thinkMultiPv(maxDepth, kCount);
+  const filtered = searchMovesActive;
 
   let score = 0;
   let previous = 0;
@@ -2079,7 +2471,7 @@ export function think(maxDepth: i32): i32 {
     let highLen = 0;
     let highScore = 0;
     while (true) {
-      v = search(alpha, beta, d, false);
+      v = filtered ? searchRoot(alpha, beta, d) : search(alpha, beta, d, false);
       if (stopped) break;
       if (v <= alpha) {
         beta = (alpha + beta) / 2;
@@ -2126,6 +2518,6 @@ export function think(maxDepth: i32): i32 {
     previous = best;
     if (!mayContinue(<f64>nodeCount, share, uncertain, v)) break;
   }
-  return rootPvLen ? rootPv[0] : rootMoves[0];
+  return rootPvLen ? rootPv[0] : searchMovesActive ? searchMoves[0] : rootMoves[0];
 }
 

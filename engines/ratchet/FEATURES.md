@@ -222,7 +222,7 @@ Used in: `params.ts` PAWN_DOUBLED_MG, PAWN_DOUBLED2_MG; `pawns.ts` sideValue.
 
 ## Draw_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, evalWith; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
+Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, evalWith; `explain-trace.ts` header; `explain.ts` header; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVCODE MBTAB; EVMINI MINI1–MINI5: below a material threshold a table scores simple endings by
   material alone, a lone minor as a draw, and bare kings are a draw.
@@ -253,6 +253,16 @@ Used in: `params.ts` DRAW_JITTER; `search.ts` drawScore.
 - 2022-01-26, Stash 767fdb1 draw_score: a draw by repetition or by the fifty-move rule scores one unit above or below
   zero by the second bit of the node count.
 - 2026-10-26, Stash f91e750 worker_draw_score: the same score.
+
+## Evaluation
+<!-- used-in -->
+Used in: `explain-pieces.ts` header; `explain-trace.ts` header; `explain.ts` header, formatDetail.
+<!-- /used-in -->
+- 2020-01-18, Stockfish 11 Eval::trace: prints a term-by-term table of White, Black and Total middlegame and endgame
+  contributions in pawns (White's view) ending with `Total evaluation`.
+- 2022-04-18, Stockfish 15 Eval::trace: adds boxed column rules (`Contributing terms for the classical eval`) and
+  `Final evaluation ... (white side)`, alongside leave-one-out NNUE piece values.
+- 2026-09-05, Stockfish 19 Eval::trace: keeps NNUE layer-stack buckets after classical eval removal.
 
 ## Evaluation_Hash_Table
 <!-- used-in -->
@@ -476,7 +486,7 @@ Used in: `params.ts` RFP_DEPTH, LMP_DEPTH, FUT_DEPTH, HIST_PRUNE_DEPTH, LMR_MIN_
 
 ## Initiative
 <!-- used-in -->
-Used in: `eval.ts` header, complexity; `params.ts` COMPLEXITY_PAWNS.
+Used in: `eval.ts` header, complexity; `explain-trace.ts` header; `params.ts` COMPLEXITY_PAWNS.
 <!-- /used-in -->
 - 2019-10-10, Ethereal 05c2457 complexity: the endgame half moves toward or away from zero, never past it, by a sum
   of passed pawns, all pawns, pawns on both wings, a pawn-only ending and a negative offset. The commit names
@@ -512,7 +522,7 @@ Used in: `params.ts` PAWN_ISOLATED_MG, PAWN_ISOLATED_OPEN_MG; `pawns.ts` sideVal
 
 ## Iterative_Deepening
 <!-- used-in -->
-Used in: `search.ts` think.
+Used in: `search.ts` searchWindow.
 <!-- /used-in -->
 - 1969, Scott's program Lancaster, as Marsland, *Computer Chess and Search*, 1991, p. 12, reports it (secondary): an
   iterated search.
@@ -536,7 +546,7 @@ Used in: `eval.ts` cornerDistance, evalWith.
 
 ## KPK
 <!-- used-in -->
-Used in: `eval.ts` header, evalBody; `kpk.ts` header; `params.ts` KPK_WIN.
+Used in: `eval.ts` header, evalBody; `explain-trace.ts` header; `kpk.ts` header; `params.ts` KPK_WIN.
 <!-- /used-in -->
 - 2007-08-04, Glaurung g070804 bitbase.cpp generate_kpk_bitbase: a 24 KB bitbase over all 196,608 configurations of a
   white pawn on files a to d, both kings and the side to move, built by retrograde iteration at startup.
@@ -578,7 +588,7 @@ Used in: `params.ts` PASSED_OUR_KING_MG; `pawns.ts` header, sideValue.
 
 ## King_Safety#Attacking_King_Zone
 <!-- used-in -->
-Used in: `params.ts` (file), SAFETY_ATTACK_MG, SAFETY_UNSAFE_MG; `pieces.ts` KING_AREA, KS_DIV_MG, record, knights, bishops, rooks, queens, kingSafety.
+Used in: `explain-pieces.ts` header; `params.ts` (file), SAFETY_ATTACK_MG, SAFETY_UNSAFE_MG; `pieces.ts` KING_AREA, KS_DIV_MG, record, knights, bishops, rooks, queens, kingSafety.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: attacks on the squares near the king are one of his
   king-safety factors.
@@ -731,7 +741,7 @@ Used in: `params.ts` BEHIND_KNIGHT_MG; `pieces.ts` knights, bishops.
 
 ## Mobility
 <!-- used-in -->
-Used in: `params.ts` MOB_KNIGHT_MG; `pieces.ts` knights, bishops, rooks, queens, pieceTermsBody.
+Used in: `explain-pieces.ts` header; `params.ts` MOB_KNIGHT_MG; `pieces.ts` knights, bishops, rooks, queens, pieceTermsBody.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: mobility, the count of legal moves, as a term of the
   eval.
@@ -746,7 +756,7 @@ Used in: `params.ts` MOB_KNIGHT_MG; `pieces.ts` knights, bishops, rooks, queens,
 
 ## Mop-up_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, evalWith.
+Used in: `eval.ts` header, evalWith; `explain-trace.ts` header.
 <!-- /used-in -->
 - 1976, Hayes & Levy, *The World Computer Chess Championship, Stockholm 1974*: in the authors' notes on CHESS 4.0
   (1974), separate endgame heuristics drive the opponent's king to a corner when one side is far ahead.
@@ -810,7 +820,7 @@ Used in: `params.ts` NMP_CUT_NODE, NMP_EVAL_MARGIN, NMP_STATIC; `search.ts` sear
 
 ## Outposts
 <!-- used-in -->
-Used in: `params.ts` OUTPOST_KNIGHT_MG; `pieces.ts` outpost, knights, bishops.
+Used in: `explain-pieces.ts` header; `params.ts` OUTPOST_KNIGHT_MG; `pieces.ts` outpost, knights, bishops.
 <!-- /used-in -->
 - 1976, Hayes & Levy, *The World Computer Chess Championship, Stockholm 1974*: Kaissa's eval, read from its 1970
   description, rewards a minor piece on a hole, a square in the opponent's camp that the opponent's pawns can never
@@ -837,7 +847,7 @@ Used in: `params.ts` THREAT_WEAK_PAWN_MG; `pieces.ts` threats.
 
 ## Passed_Pawn
 <!-- used-in -->
-Used in: `params.ts` PAWN_PASSED_MG, (file), PASSED_ADVANCE_MG, PASSED_SAFE_PATH_MG; `pawns.ts` header, sideValue; `pieces.ts` passers.
+Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, (file), PASSED_ADVANCE_MG, PASSED_SAFE_PATH_MG; `pawns.ts` header, sideValue; `pieces.ts` passers.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: passed pawns are one of the positional factors his
   evaluation weighs.
@@ -913,6 +923,16 @@ Used in: `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
 - 2026-11-28, Lynx 251e2b12 PSQT.cs, Position.cs: 23 unmirrored king buckets times 12 own and enemy piece classes,
   precomputed over bucket pairs with lazy invalidation on king moves.
 
+## Principal_Variation#MultiPV
+<!-- used-in -->
+Used in: `search.ts` searchRoot, thinkMultiPv.
+<!-- /used-in -->
+- 2020-01-18, Stockfish 11 Thread::search: loops `pvIdx` over `0..multiPV-1` each iteration, centers each line's
+  aspiration window on its own previous score, stably sorts root moves, and emits `multipv` lines.
+- 2020-10-09, Ethereal 12.75 iterativeDeepening, search: loops `multiPV` over requested lines and skips previously
+  selected lines and moves outside `searchmoves` inside ply 0 of `search`.
+- 2025-04-24, Stash 37 worker_search_pv_line: partitions and sorts a `RootMove` array in place for every line.
+
 ## ProbCut
 <!-- used-in -->
 Used in: `params.ts` PROBCUT_DEPTH; `search.ts` search.
@@ -931,7 +951,7 @@ Used in: `params.ts` PROBCUT_DEPTH; `search.ts` search.
 
 ## Quiescence_Search
 <!-- used-in -->
-Used in: `params.ts` QS_DELTA; `search.ts` qsearch.
+Used in: `explain.ts` header, explainQsearch; `params.ts` QS_DELTA; `search.ts` qsearch.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: the evaluation is applied at quiescent positions.
 - 1967, Greenblatt, Eastlake & Crocker, *The Greenblatt Chess Program*, AFIPS FJCC 31: past a fixed number of plies,
@@ -1044,7 +1064,7 @@ Used in: `params.ts` SE_DEPTH, SE_SEARCH_ADD, SE_DOUBLE_MARGIN, SE_TRIPLE_MARGIN
 
 ## Space
 <!-- used-in -->
-Used in: `params.ts` SPACE_MG; `pieces.ts` space.
+Used in: `explain-pieces.ts` header; `params.ts` SPACE_MG; `pieces.ts` space.
 <!-- /used-in -->
 - 2008-12-21, Stockfish 31d4f0b7 evaluate_space: in the middlegame, the safe squares on files c to f of the own
   second to fourth ranks, counted again when up to three squares behind an own pawn, weighted by the minor pieces on
@@ -1124,7 +1144,7 @@ Used in: `search.ts` ttAdjustedEval.
 
 ## Tapered_Eval
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, evalWith; `score.ts` header.
+Used in: `eval.ts` header, cannotWin, evalWith; `explain-trace.ts` header; `explain.ts` header; `score.ts` header.
 <!-- /used-in -->
 - 1987, Stanback, *GNU Chess*, comp.sources.games v03i038–041 (posted 1988-01-12): UpdateWeights sets a stage from 0
   to 10 by both sides' piece material, pawns and kings out, and BlendBoard interpolates the king's opening and ending
@@ -1154,7 +1174,7 @@ Used in: `params.ts` PASSED_ROOK_BEHIND_MG; `pieces.ts` passers.
 
 ## Tempo
 <!-- used-in -->
-Used in: `eval.ts` header, evalWith; `params.ts` TEMPO_MG.
+Used in: `eval.ts` header, evalWith; `explain-trace.ts` header; `params.ts` TEMPO_MG.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVPOSS: a bonus to the side to move, in the regular eval.
 - 2006-01-13 ⚠, Glaurung 1.0.2 eval.c evaluate: TEMPO_BONUS_MIDGAME 40 and TEMPO_BONUS_ENDGAME 10 for the side to
@@ -1335,7 +1355,7 @@ Used in: `cycle.ts` header, upcomingRepetition; `params.ts` UPCOMING_REP; `searc
 
 ## Wrong_Color_Bishop_and_Rook_Pawn
 <!-- used-in -->
-Used in: `eval.ts` header, wrongBishop, cannotWin, evalWith.
+Used in: `eval.ts` header, wrongBishop, cannotWin, evalWith; `explain-trace.ts` header.
 <!-- /used-in -->
 - 1996-09-10, Crafty 10.18 evaluate.c EvaluateDraws: a bishop and rook pawns against no enemy piece are a draw when
   the bishop misses the queening square's color and the defending king, with the side to move counted, stands inside

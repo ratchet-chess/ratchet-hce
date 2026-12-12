@@ -12,4 +12,5 @@ export interface GoLimits {
   depth?: number;
   nodes?: number;
   infinite?: boolean;
+  searchmoves?: string[];
 }

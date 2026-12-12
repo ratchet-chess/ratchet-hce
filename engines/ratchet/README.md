@@ -46,3 +46,8 @@ invariants that span files.
   and only `stats.ts` (and `shadow.ts` over it) imports `core/stat.ts`. A hook writes only that store, so the stats
   and shadow builds search as the normal one does (`test/stats-signature.ts`). Read-only counterfactual probes stay
   behind `isDefined(SHADOW)` in `tools/build.sh`'s shadow mode (`shadow.ts`).
+- **Analysis and explain.** `MultiPV` above 1 and `go ... searchmoves` dispatch through `searchRoot` in `search.ts`,
+  leaving `search()` untouched for unrestricted single-PV play. `explain.ts`, `explain-trace.ts` and
+  `explain-pieces.ts` run only on UCI `eval detail` and `eval json` (including `quiet` leaf resolution), lazily
+  heap-allocate their scratch and output buffers on first use so normal play keeps the exact static memory layout of
+  a plain build, and are pinned to `evaluateUnits()` and color symmetry by `test/eval-explain.ts`.

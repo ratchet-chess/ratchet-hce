@@ -82,6 +82,21 @@ function parsePosition(tokens: string[]): WorkerCommand {
   return { cmd: "position", fen, moves };
 }
 
+const GO_KEYWORDS = new Set([
+  "wtime",
+  "btime",
+  "winc",
+  "binc",
+  "movestogo",
+  "movetime",
+  "depth",
+  "nodes",
+  "infinite",
+  "ponder",
+  "mate",
+  "searchmoves",
+]);
+
 function parseGo(tokens: string[]): GoLimits {
   const l: GoLimits = {};
   for (let i = 0; i < tokens.length; i++) {
@@ -102,6 +117,12 @@ function parseGo(tokens: string[]): GoLimits {
       case "infinite":
         l.infinite = true;
         break;
+      case "searchmoves": {
+        const moves: string[] = [];
+        while (i + 1 < tokens.length && !GO_KEYWORDS.has(tokens[i + 1])) moves.push(tokens[++i]);
+        l.searchmoves = moves;
+        break;
+      }
     }
   }
   return l;
@@ -125,6 +146,7 @@ for await (const raw of rl) {
       out("id author the Ratchet contributors");
       out(`option name Hash type spin default ${HASH_MB} min 1 max 1024`);
       out("option name Threads type spin default 1 min 1 max 1");
+      out("option name MultiPV type spin default 1 min 1 max 256");
       if (timeRecord) out("option name TimeRecord type check default false");
       for (const t of tunables) out(`option name ${t.name} type spin default ${t.value} min ${t.min} max ${t.max}`);
       out("uciok");
@@ -148,6 +170,7 @@ for await (const raw of rl) {
       if (value === undefined) break;
       const num = Number(value);
       if (name === "hash" && !Number.isNaN(num)) send({ cmd: "hash", mb: num });
+      if (name === "multipv" && !Number.isNaN(num)) send({ cmd: "multipv", n: num });
       if (name === "timerecord" && timeRecord) send({ cmd: "timerecord", on: value === "true" });
       const t = tunables.find((x) => x.name.toLowerCase() === name);
       if (t && !Number.isNaN(num)) send({ cmd: "tune", id: t.id, value: num });
@@ -160,9 +183,13 @@ for await (const raw of rl) {
       Atomics.store(stop, 0, 0);
       send({ cmd: "go", limits: parseGo(tokens.slice(1)) });
       break;
-    case "eval":
-      send({ cmd: "eval" });
+    case "eval": {
+      const rest = tokens.slice(1);
+      const hasSub = rest.some((t) => t === "detail" || t === "json" || t === "quiet");
+      if (!hasSub) send({ cmd: "eval" });
+      else send({ cmd: "eval", json: rest.includes("json"), quiet: rest.includes("quiet"), detail: true });
       break;
+    }
     case "stop":
       Atomics.store(stop, 0, 1);
       Atomics.notify(stop, 0);

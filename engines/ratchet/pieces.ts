@@ -150,12 +150,12 @@ const CENTER: u64 = 0x0000001818000000;
 const CENTRAL_FILES: u64 = (FILE_A << 2) | (FILE_A << 3) | (FILE_A << 4) | (FILE_A << 5);
 const LONG_DIAGONALS: u64 = 0x8142241818244281;
 /** by square: empty-board bishop and rook rays, for x-ray counts and ray guards without slider lookups */
-const BISHOP_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
-const ROOK_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
+export const BISHOP_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
+export const ROOK_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
 /** for each square on LONG_DIAGONALS & ~CENTER: squares strictly between it and the farther center square */
-const LONG_DIAG_CLEAR = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
+export const LONG_DIAG_CLEAR = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
 /** by (color << 3) | kingFile: squares where a low-mobility rook is hemmed in by its own king */
-const TRAPPED_ROOK_MASK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
+export const TRAPPED_ROOK_MASK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 
 /** pre-packed (mg, eg) tables filled by initPieces() for the cached search path */
 const MOB_KNIGHT_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 9));
@@ -174,13 +174,13 @@ const PASSED_ADVANCE_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() 
  * its square and the rank ahead, a file wider on the edge.
  * Feature: King_Safety#Attacking_King_Zone.
  */
-const KING_AREA = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 128));
+export const KING_AREA = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 128));
 /**
  * by color and its king's file: the king's flank, files a to d, c to f or e to h, on the color's first five ranks
  * (Clockwork 641d9f5 king_flank). Not taken: Stockfish 11 KingFlank, three files wide for a king on
  * an edge file. Feature: King_Safety#Square_Control.
  */
-const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
+export const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 
 /**
  * The safety sum's divisors, Ethereal 12.75 evaluateKings's 720 and 20: the
@@ -189,8 +189,8 @@ const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16))
  * are a quarter of that scale: the penalty is the same, and the packed sum's
  * endgame half stays within i16. Feature: King_Safety#Attacking_King_Zone.
  */
-const KS_DIV_MG = 3512;
-const KS_DIV_EG = 5;
+export const KS_DIV_MG = 3512;
+export const KS_DIV_EG = 5;
 
 export function initPieces(): void {
   for (let i = 0; i < 9; i++) MOB_KNIGHT_S[i] = S(MOB_KNIGHT_MG[i], MOB_KNIGHT_EG[i]);

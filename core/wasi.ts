@@ -105,18 +105,23 @@ export function putInt(v: i64): void {
   putByte(<i32>(v % 10) + 48);
 }
 
-/** ends the line and writes it to `fd`: 1 for stdout, 2 for stderr */
-export function endLine(fd: u32 = 1): void {
-  putByte(10);
+/** writes `len` raw bytes from `ptr` directly to `fd`: 1 for stdout, 2 for stderr */
+export function writeBytes(ptr: usize, len: i32, fd: u32 = 1): void {
   let at: i32 = 0;
-  while (at < outLen) {
-    store<u32>(io, <u32>(OUT + <usize>at));
-    store<u32>(io, <u32>(outLen - at), 4);
+  while (at < len) {
+    store<u32>(io, <u32>(ptr + <usize>at));
+    store<u32>(io, <u32>(len - at), 4);
     if (fd_write(fd, io, 1, io + 8) != 0) break;
     const n = <i32>load<u32>(io, 8);
     if (n == 0) break;
     at += n;
   }
+}
+
+/** ends the line and writes it to `fd`: 1 for stdout, 2 for stderr */
+export function endLine(fd: u32 = 1): void {
+  putByte(10);
+  writeBytes(OUT, outLen, fd);
   outLen = 0;
 }
 

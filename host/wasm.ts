@@ -43,13 +43,20 @@ export interface CorePosition {
 interface Search {
   go(depth: number): number;
   setHash(mb: number): void;
+  setMultiPv?(n: number): void;
+  beginSearchMoves?(): void;
+  clearSearchMoves?(): void;
+  addSearchMove?(m: number): void;
   newGame(): void;
   pvLength(): number;
   pvMove(i: number): number;
+  pvLine?(): number;
   nodesSearched(): number;
   searchScore(): number;
   searchDepth(): number;
   evaluate(): number;
+  explain?(mode: number): number;
+  explainPtr?(): number;
   /** present only in a tuning build */
   tuneSet?(id: number, value: number): void;
   /** the Ratchet engine's version, major << 16 | minor << 8 | patch */
@@ -370,6 +377,33 @@ export class Engine {
     this.search.setHash(mb);
   }
 
+  /** sets the number of principal variations to search and report (UCI MultiPV, 1..256) */
+  setMultiPv(n: number): void {
+    this.search.setMultiPv?.(n);
+  }
+
+  /** restricts the next search to `moves` (UCI move strings); empty list rejects all moves when active */
+  setSearchMoves(moves: string[]): void {
+    const s = this.search;
+    if (!s.beginSearchMoves || !s.addSearchMove) return;
+    s.beginSearchMoves();
+    const legal = this.legalMoves();
+    for (const uci of moves) {
+      const m = legal.find((x) => moveToUci(x) === uci);
+      if (m !== undefined) s.addSearchMove(m);
+    }
+  }
+
+  /** clears any active `searchmoves` filter */
+  clearSearchMoves(): void {
+    this.search.clearSearchMoves?.();
+  }
+
+  /** 1-based MultiPV line index currently exposed by pv() */
+  pvLine(): number {
+    return this.search.pvLine?.() ?? 1;
+  }
+
   /** empties every table a search fills */
   newGame(): void {
     this.search.newGame();
@@ -416,6 +450,15 @@ export class Engine {
 
   evaluate(): number {
     return this.search.evaluate();
+  }
+
+  /** formatted HCE breakdown (`detail` or `json`, static or quiet leaf); undefined for builds without explain */
+  explain(opts?: { json?: boolean; quiet?: boolean }): string {
+    const s = this.search;
+    if (!s.explain || !s.explainPtr || !this.memory) throw new Error("this build has no explain");
+    const mode = (opts?.json ? 1 : 0) | (opts?.quiet ? 2 : 0);
+    const len = s.explain(mode);
+    return new TextDecoder().decode(new Uint8Array(this.memory.buffer, s.explainPtr() >>> 0, len));
   }
 
   /** the static eval in the engine's own unit; the Ratchet engine only */

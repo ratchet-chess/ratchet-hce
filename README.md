@@ -89,7 +89,13 @@ The spec, in [uci-over-wasi](https://github.com/ratchet-chess/uci-over-wasi), st
 |---|---|---|
 | `Hash` | 128 | Transposition table size in MB (1-1024). `bench` runs at 16. |
 | `Threads` | 1 | Search threads. Only 1 is accepted. |
+| `MultiPV` | 1 | Principal variations to search and report (1-256). |
 | `TimeRecord` | false | Developer option: print the engine's record of its time use after each search. |
+
+`go` also accepts `searchmoves <moves...>`. Beyond standard UCI, `eval` prints `eval cp <n>` for the side to move.
+`eval detail [quiet]` prints a Stockfish-style HCE table and active motifs. `eval json [quiet]` prints a single-line
+JSON trace of terms, motifs, squares and per-piece attribution. Passing `quiet` resolves captures and checks to a
+quiet leaf first.
 
 A tuning build also takes its tuned values as options. No packaged file is a tuning build.
 

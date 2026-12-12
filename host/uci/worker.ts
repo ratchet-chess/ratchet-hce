@@ -13,8 +13,9 @@ export type WorkerCommand =
   | { cmd: "go"; limits: GoLimits }
   | { cmd: "newgame" }
   | { cmd: "hash"; mb: number }
+  | { cmd: "multipv"; n: number }
   | { cmd: "tune"; id: number; value: number }
-  | { cmd: "eval" }
+  | { cmd: "eval"; detail?: boolean; json?: boolean; quiet?: boolean }
   | { cmd: "timerecord"; on: boolean };
 
 interface WorkerInit {
@@ -77,6 +78,8 @@ function go(limits: GoLimits): void {
     if (engine.nodeLimited) engine.setNodeLimit(Math.max(0, limits.nodes));
     else port.postMessage("info string this build takes no node limit; this one is ignored");
   }
+  if (limits.searchmoves !== undefined) engine.setSearchMoves(limits.searchmoves);
+  else engine.clearSearchMoves();
   if (nodesTime) limits = ownClock(limits);
   const given = (ms: number | undefined) => (ms === undefined ? undefined : Math.max(0, ms));
   const t0 = performance.now();
@@ -84,8 +87,11 @@ function go(limits: GoLimits): void {
   let lastScore = 0;
   let lastNodes = 0;
   const emitInfo = (depth: number, score: number, nodes: number): void => {
-    lastDepth = depth;
-    lastScore = score;
+    const line = engine.pvLine();
+    if (line === 1) {
+      lastDepth = depth;
+      lastScore = score;
+    }
     lastNodes = nodes;
     const ms = performance.now() - t0;
     const nps = Math.round((nodes * 1000) / Math.max(ms, 1));
@@ -93,7 +99,7 @@ function go(limits: GoLimits): void {
     const full = engine.hashfull();
     const hashfull = full === undefined ? "" : ` hashfull ${full}`;
     port.postMessage(
-      `info depth ${depth} score ${scoreText(score)} nodes ${nodes} nps ${nps}${hashfull}` +
+      `info depth ${depth} multipv ${line} score ${scoreText(score)} nodes ${nodes} nps ${nps}${hashfull}` +
         ` time ${Math.round(ms)} pv ${pv}`,
     );
   };
@@ -147,11 +153,15 @@ port.on("message", (c: WorkerCommand) => {
     case "hash":
       engine.setHash(c.mb);
       break;
+    case "multipv":
+      engine.setMultiPv(c.n);
+      break;
     case "tune":
       engine.tune(c.id, c.value);
       break;
     case "eval":
-      port.postMessage(`eval cp ${engine.evaluate()}`);
+      if (c.detail) port.postMessage(engine.explain({ json: c.json, quiet: c.quiet }).replace(/\n$/, ""));
+      else port.postMessage(`eval cp ${engine.evaluate()}`);
       break;
     case "timerecord":
       timeRecord = c.on;

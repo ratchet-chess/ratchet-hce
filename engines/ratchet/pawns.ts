@@ -81,8 +81,8 @@ const SAFETY_STORM_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 
  * Stride 64 with row 0 and column 0 zeroed so biased byte offsets (((q + 1) << 2), 4..192) index row = byte << 6
  * directly and unrolled 2-byte loads read 0 on an odd trailing zero byte.
  */
-const PP_OO = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 49 * 64));
-const PP_OE = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 49 * 64));
+export const PP_OO = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 49 * 64));
+export const PP_OE = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 49 * 64));
 
 export function initPawns(): void {
   for (let s = 0; s < 64; s++) {
