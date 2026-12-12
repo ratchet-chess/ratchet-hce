@@ -175,14 +175,21 @@ const QUEENSIDE: u64 = ~KINGSIDE;
  * endgame half alone, with no floor.
  * Features: Draw_Evaluation, Wrong_Color_Bishop_and_Rook_Pawn, Tapered_Eval.
  */
-function cannotWin(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
-  const strong = eg > 0 ? 0 : 1;
+function cannotWin(mg: i32, eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
+  // When complexity clamps eg to 0, only mg is scaled, so pick the side mg favors to stay color-symmetric.
+  const strong = eg > 0 || (eg == 0 && mg > 0) ? 0 : 1;
   const weak = strong ^ 1;
   // no pawns, and at most a minor ahead. Stash 37 draws the line at its bishop's middlegame value, which its values
   // make the greater minor; the line here is the greater of the two tuned minors, so a tune that puts the knight
   // above the bishop cannot carry a lone knight past it. It is drawn at the endgame values: the tuned middlegame
   // values put a queen, or two rooks, within a minor of two minors, endings the Syzygy tables call won, and at the
-  // endgame values those leave the line while a knight pair against a bishop, which the tables call drawn, enters it
+  // endgame values those leave the line while a knight pair against a bishop, which the tables call drawn, enters it.
+  // When the stronger side holds a major-piece advantage (exchange up or queen against rooks/minors: R + 3*Q > weak),
+  // Stash 37's graded scale collapses won pawnless endings (KRvKN, KRRvKRN, KRNvKNN, KQvKRN, KQBvKRR) to 2-6/256;
+  // those take Stockfish 11 material.cpp and Clockwork 641d9f5 apply_eg_scale's split of 16/256 (4/64) at
+  // wMat <= minor and 56/256 (14/64) above it (Laser 1.7 PAWNLESS_SCALING uses 24/256 and 56/256). Applying that
+  // split to minor-up classes (KRNvKR, KRBvKR, KBNvKB) is the form not taken: Syzygy tables call those ~95% drawn,
+  // where Stash 37's graded scale stays near optimal.
   // Feature: Draw_Evaluation.
   if (!bb[(strong << 3) | PAWN]) {
     const minor = max(MAT_EG[KNIGHT], MAT_EG[BISHOP]);
@@ -190,7 +197,15 @@ function cannotWin(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
     const wMat = materialEg(weak);
     if (sMat - wMat <= minor) {
       if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, sMat <= minor ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED);
-      return sMat <= minor ? 0 : max(((sMat - wMat) * 8) / minor, 0);
+      if (sMat <= minor) return 0;
+      if (sMat > wMat) {
+        const sO = strong << 3;
+        const wO = weak << 3;
+        const sMaj = <i32>popcnt(bb[sO | ROOK]) + 3 * <i32>popcnt(bb[sO | QUEEN]);
+        const wMaj = <i32>popcnt(bb[wO | ROOK]) + 3 * <i32>popcnt(bb[wO | QUEEN]);
+        if (sMaj > wMaj) return wMat <= minor ? 16 : 56;
+      }
+      return max(((sMat - wMat) * 8) / minor, 0);
     }
   }
   // its material is at most phase 2, which spares most positions the test
@@ -433,7 +448,7 @@ function evalScratch(): i32 {
   if (phase < PHASE_MAX) {
     let eg = egOf(s) + kingSafetyEg;
     eg += complexity(eg, pawns);
-    let scale = cannotWin(eg, wKing, bKing, phase);
+    let scale = cannotWin(v, eg, wKing, bKing, phase);
     const whole = scale >= 0;
     if (!whole) scale = endgameScale(eg, wKing, bKing, phase);
     if (isDefined(STATS)) {
