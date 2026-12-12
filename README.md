@@ -93,9 +93,9 @@ The spec, in [uci-over-wasi](https://github.com/ratchet-chess/uci-over-wasi), st
 | `TimeRecord` | false | Developer option: print the engine's record of its time use after each search. |
 
 `go` also accepts `searchmoves <moves...>`. Beyond standard UCI, `eval` prints `eval cp <n>` for the side to move.
-`eval detail [quiet]` prints a Stockfish-style HCE table and active motifs. `eval json [quiet]` prints a single-line
-JSON trace of terms, motifs, squares and per-piece attribution. Passing `quiet` resolves captures and checks to a
-quiet leaf first.
+`eval detail [quiet]` prints a Stockfish-style HCE table and active motifs, and `eval json [quiet]` prints a
+single-line JSON trace of terms, motifs, squares and per-piece attribution. See [docs/uci-eval.md](docs/uci-eval.md)
+for the subcommands, quiet-leaf mode and JSON schema.
 
 A tuning build also takes its tuned values as options. No packaged file is a tuning build.
 

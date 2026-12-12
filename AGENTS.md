@@ -43,6 +43,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 - `bench/`: the perft, search and eval benchmarks, the read runner (`read.ts`) and its readers (`log.ts`, `counts.ts`), the multi-ref counter bleed check (`compare.ts`), the SPSA step-size probe (`c-probe.ts`), and the oracle probe (`oracle.ts`).
 - `tools/`: the build, the tree's build, the packages, the Texel tuner and its reads of the eval by bucket (`tools/texel/`), the fit of the king-bucketed piece-square tables (`tools/psqt/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
+- `docs/`: public reference documentation (`uci-eval.md`).
 
 ```sh
 bun install
