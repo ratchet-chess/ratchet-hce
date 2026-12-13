@@ -71,6 +71,7 @@ import {
   J_LEAF_OFF,
   J_PNP_BSHADE_OFF,
   J_PNP_LEAF_OFF,
+  J_PPREL_LEAF_OFF,
   J_PP_LEAF_OFF,
   J_PP_PAR_OFF,
   J_STATE_OFF,
@@ -99,6 +100,11 @@ const TRAPPED_ROOK_MASK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>()
 const KING_AREA = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 128));
 const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 const DIST = changetype<StaticArray<u8>>(memory.data(64 * 64));
+const DIFF_OO_IDX = changetype<StaticArray<i8>>(memory.data(16));
+const PP_OO_SAME_OFF = 0;
+const PP_OO_DIFF_OFF = 256;
+const PP_OE_DIFF_OFF = 976;
+const PP_OE_SAME_OFF = 2416;
 
 // ---------------------------------------------------------------- per-position scratch
 
@@ -128,8 +134,8 @@ const tPair = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_T_ACT
 const tMg = changetype<StaticArray<f32>>(memory.data(sizeof<f32>() * MAX_T_ACTIVE));
 const tEg = changetype<StaticArray<f32>>(memory.data(sizeof<f32>() * MAX_T_ACTIVE));
 
-/** per-position flat emitted (weightIndex, value) list in L1 cache */
-const MAX_FEATS = 3072;
+/** per-position flat emitted (weightIndex, value) list */
+const MAX_FEATS = 8192;
 const fIdx = changetype<StaticArray<u32>>(memory.data(sizeof<u32>() * MAX_FEATS));
 const fVal = changetype<StaticArray<f32>>(memory.data(sizeof<f32>() * MAX_FEATS));
 
@@ -198,6 +204,10 @@ export function init(): void {
     KING_AREA[s] = wa;
     KING_AREA[64 + s] = ba;
     for (let t = 0; t < 64; t++) DIST[(s << 6) | t] = <u8>distance(s, t);
+  }
+  let kOo = 0;
+  for (let a = 0; a < 4; a++) {
+    for (let b = 0; b < 4; b++) DIFF_OO_IDX[a * 4 + b] = <i8>(a < b ? kOo++ : -1);
   }
   for (let f = 0; f < 8; f++) {
     const first = f <= 2 ? 0 : f <= 4 ? 2 : 4;
@@ -833,7 +843,7 @@ export function extractFeatures(
   return nf;
 }
 
-/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir features and adds present sums into curOut[0..1] */
+/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + pp-rel features and adds present sums into curOut[0..1] */
 function emitJointTables(
   nf: i32,
   mg: f32,
@@ -848,6 +858,8 @@ function emitJointTables(
   curPpOeEgPtr: usize,
   curPnpMgPtr: usize,
   curPnpEgPtr: usize,
+  curPpRelMgPtr: usize,
+  curPpRelEgPtr: usize,
   curOut: usize,
 ): i32 {
   const wQ = unchecked(bb[QUEEN]) != 0 ? 1 : 0;
@@ -1093,6 +1105,96 @@ function emitJointTables(
     }
   }
 
+  // Piece x Piece relative-offset (pp-rel)
+  for (let us = 0; us < 2; us++) {
+    const o = us << 3;
+    const t = o ^ 8;
+    const vflip = us == 0 ? 0 : 56;
+    const sign: f32 = us == 0 ? 1.0 : -1.0;
+    const smg = sign * mg;
+    const seg = sign * eg;
+    let prMg: i32 = 0;
+    let prEg: i32 = 0;
+    for (let t1 = 0; t1 < 4; t1++) {
+      let m1 = unchecked(bb[o | (t1 + KNIGHT)]);
+      while (m1) {
+        const s1 = <i32>ctz(m1) ^ vflip;
+        m1 &= m1 - 1;
+        const r1 = s1 >> 3;
+        const f1 = s1 & 7;
+        const ownHalf = r1 >= 4 ? 1 : 0;
+
+        let ms = m1;
+        while (ms) {
+          const s2 = <i32>ctz(ms) ^ vflip;
+          ms &= ms - 1;
+          const slot = PP_OO_SAME_OFF + t1 * 64 + abs((s2 >> 3) - r1) * 8 + abs((s2 & 7) - f1);
+          prMg += <i32>load<i16>(curPpRelMgPtr + (<usize>slot << 1));
+          prEg += <i32>load<i16>(curPpRelEgPtr + (<usize>slot << 1));
+          const wBase = J_PPREL_LEAF_OFF + slot * 2;
+          if (hasMg) {
+            unchecked((fIdx[nf] = <u32>wBase));
+            unchecked((fVal[nf++] = smg));
+          }
+          if (hasEg) {
+            unchecked((fIdx[nf] = <u32>(wBase + 1)));
+            unchecked((fVal[nf++] = seg));
+          }
+        }
+        for (let t2 = t1 + 1; t2 < 4; t2++) {
+          let m2 = unchecked(bb[o | (t2 + KNIGHT)]);
+          const pOff = PP_OO_DIFF_OFF + (<i32>unchecked(DIFF_OO_IDX[t1 * 4 + t2])) * 120;
+          while (m2) {
+            const s2 = <i32>ctz(m2) ^ vflip;
+            m2 &= m2 - 1;
+            const slot = pOff + ((s2 >> 3) - r1 + 7) * 8 + abs((s2 & 7) - f1);
+            prMg += <i32>load<i16>(curPpRelMgPtr + (<usize>slot << 1));
+            prEg += <i32>load<i16>(curPpRelEgPtr + (<usize>slot << 1));
+            const wBase = J_PPREL_LEAF_OFF + slot * 2;
+            if (hasMg) {
+              unchecked((fIdx[nf] = <u32>wBase));
+              unchecked((fVal[nf++] = smg));
+            }
+            if (hasEg) {
+              unchecked((fIdx[nf] = <u32>(wBase + 1)));
+              unchecked((fVal[nf++] = seg));
+            }
+          }
+        }
+        for (let t2 = 0; t2 < 4; t2++) {
+          let m2 = unchecked(bb[t | (t2 + KNIGHT)]);
+          const pOff =
+            t1 != t2
+              ? PP_OE_DIFF_OFF + (t1 * 3 + (t2 > t1 ? t2 - 1 : t2)) * 120
+              : PP_OE_SAME_OFF + (t1 * 2 + ownHalf) * 120;
+          while (m2) {
+            const s2 = <i32>ctz(m2) ^ vflip;
+            m2 &= m2 - 1;
+            const slot = pOff + ((s2 >> 3) - r1 + 7) * 8 + abs((s2 & 7) - f1);
+            prMg += <i32>load<i16>(curPpRelMgPtr + (<usize>slot << 1));
+            prEg += <i32>load<i16>(curPpRelEgPtr + (<usize>slot << 1));
+            const wBase = J_PPREL_LEAF_OFF + slot * 2;
+            if (hasMg) {
+              unchecked((fIdx[nf] = <u32>wBase));
+              unchecked((fVal[nf++] = smg));
+            }
+            if (hasEg) {
+              unchecked((fIdx[nf] = <u32>(wBase + 1)));
+              unchecked((fVal[nf++] = seg));
+            }
+          }
+        }
+      }
+    }
+    if (us == 0) {
+      sumMg += <f32>prMg;
+      sumEg += <f32>prEg;
+    } else {
+      sumMg -= <f32>prMg;
+      sumEg -= <f32>prEg;
+    }
+  }
+
   store<f32>(curOut, load<f32>(curOut) + sumMg);
   store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
   return nf;
@@ -1130,6 +1232,8 @@ export function stepBatch(
   curPpOeEgPtr: usize,
   curPnpMgPtr: usize,
   curPnpEgPtr: usize,
+  curPpRelMgPtr: usize,
+  curPpRelEgPtr: usize,
   touchPtr: usize,
   evalOutPtr: usize,
 ): f64 {
@@ -1201,6 +1305,8 @@ export function stepBatch(
         curPpOeEgPtr,
         curPnpMgPtr,
         curPnpEgPtr,
+        curPpRelMgPtr,
+        curPpRelEgPtr,
         curSumBuf,
       );
     }

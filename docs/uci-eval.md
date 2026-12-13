@@ -130,7 +130,7 @@ One entry per piece on the evaluated leaf board (ordered `a1`..`h8`):
 | `piece` | `string` | FEN piece letter (`P`, `N`, `B`, `R`, `Q`, `K`, `p`, `n`, `b`, `r`, `q`, `k`) |
 | `side` | `"w" \| "b"` | Piece color |
 | `material` | `{ mg, eg }` | Base material plus king-bucketed PSQT base offset for this piece |
-| `psqt` | `{ mg, eg }` | Piece-ownership sum of both king perspectives plus piece-pawn placement for this piece |
+| `psqt` | `{ mg, eg }` | Piece-ownership sum of both king perspectives plus piece-pawn and piece-piece placement for this piece |
 | `mobility` | `{ mg, eg, count }` | Mobility score and safe-square count (`0` for pawns and kings) |
 | `terms` | `{ mg, eg }` | Piece-specific bonus/penalty attributed directly to this square (knights, bishops, rooks, passed pawns) |
 

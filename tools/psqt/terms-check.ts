@@ -11,6 +11,7 @@ import { Engine } from "../../host/wasm.ts";
 import { buildTuning } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, type PawnPairTables, pawnPairSum } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables } from "./pnp-tables.ts";
+import { PP_REL_LEN, type PpRelTables } from "./pprel-tables.ts";
 import {
   BUCKETS,
   META,
@@ -84,6 +85,7 @@ export async function runTermsCheck(
   psq: EnginePsqTables,
   pp: PawnPairTables,
   pnp: PnpTables,
+  pprel: PpRelTables,
   posDir: string,
   metaDir: string,
   egPosDir: string | undefined,
@@ -127,7 +129,13 @@ export async function runTermsCheck(
   }
 
   const N = sampleRecs.length;
-  const kernel = deps.loadTermsKernel(kernelBytes, ts.JOINT_WEIGHTS, N, { terms: spec.currentVec, psq, pp, pnp });
+  const kernel = deps.loadTermsKernel(kernelBytes, ts.JOINT_WEIGHTS, N, {
+    terms: spec.currentVec,
+    psq,
+    pp,
+    pnp,
+    pprel,
+  });
   const board = new Uint8Array(64);
   const pieces = blankPieces();
 
@@ -331,7 +339,7 @@ export async function runTermsCheck(
     unroundedFlat[e.slot] = wRand[e.slot] + (e.parentSlot >= 0 ? wRand[e.parentSlot] : 0);
   }
   const tblFold = deps.foldJointTables(wRand, unitsPerLogit);
-  const fmt = fitFormatOf(2, true, true);
+  const fmt = fitFormatOf(2, true, true, true);
   const compact = compactLayout(2);
   const inv = 1 / unitsPerLogit;
   for (let qs = 0; qs < 2; qs++) {
@@ -382,6 +390,10 @@ export async function runTermsCheck(
   for (let i = 0; i < PNP_LEN; i++) {
     unroundedFlat[ts.J_PNP_LEAF_OFF + i * 2] = tblFold[fmt.pnpOff + i] * inv;
     unroundedFlat[ts.J_PNP_LEAF_OFF + i * 2 + 1] = tblFold[fmt.pnpOff + PNP_LEN + i] * inv;
+  }
+  for (let i = 0; i < PP_REL_LEN; i++) {
+    unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2] = tblFold[fmt.ppRelOff + i] * inv;
+    unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = tblFold[fmt.ppRelOff + PP_REL_LEN + i] * inv;
   }
 
   kernel.w.set(wRand);

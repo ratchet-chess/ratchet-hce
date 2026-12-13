@@ -24,9 +24,10 @@ invariants that span files.
   `evaluateScratch`.
 - **Incremental state.** `state.ts` keeps signed material and each king perspective's packed queen-state PSQT sum
   (including its king value) beside the core's make and unmake, lazily invalidating the affected perspective(s) when a
-  king moves or queen presence transitions and refreshing on an eval cache miss. `pnp.ts` lazily updates the piece-pawn
-  sum (`pnp-tables.ts`) from packed per-ply moves and co-stores it in `evalCache`. `evaluate` and the tuner recompute
-  from `params.ts`, `psq-tables.ts` and `pnp-tables.ts`. `test/eval-mirror.ts`
+  king moves or queen presence transitions and refreshing on an eval cache miss. `pnp.ts` and `pprel.ts` lazily update
+  the piece-pawn (`pnp-tables.ts`) and piece-piece (`pprel-tables.ts`) sums from packed per-ply moves and co-store both
+  in `evalCache`. `evaluate` and the tuner recompute from `params.ts`, `psq-tables.ts`, `pnp-tables.ts` and
+  `pprel-tables.ts`. `test/eval-mirror.ts`
   checks that the two agree at every node and that the eval is color-symmetric.
 - **TT entry.** Eight bytes, three to a 32-byte bucket, behind one word that holds their three
   21-bit key fragments. An entry holds the move, the score, the raw eval, the depth, and a flags byte

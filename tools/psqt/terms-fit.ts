@@ -1,16 +1,17 @@
 /**
  * Multi-threaded sparse linear fit of the 689 linear eval terms in engines/ratchet/params.ts (holding
  * MAT_*, TEMPO_*, SCALE_*, COMPLEXITY_*, and SAFETY_* fixed), either standalone or jointly with kb32-oppq PSQTs
- * (engines/ratchet/psq-tables.ts, KING_MG/EG), pawnpair-kmir (engines/ratchet/kp-tables.ts), and pnp-pmir
- * (engines/ratchet/pnp-tables.ts).
+ * (engines/ratchet/psq-tables.ts, KING_MG/EG), pawnpair-kmir (engines/ratchet/kp-tables.ts), pnp-pmir
+ * (engines/ratchet/pnp-tables.ts), and pp-rel (engines/ratchet/pprel-tables.ts).
  *
  *   bun tools/psqt/terms-fit.ts <positions-dir> <meta-dir> <out-prefix> [options]
  *
  *   <positions-dir>       the folder meta.ts read: train.pos and valid.pos
  *   <meta-dir>            meta.ts's output for this tree's eval
  *   <out-prefix>          writes <out-prefix>.json (eval terms) and <out-prefix>.f32 (when --joint-tables)
- *   --joint-tables        jointly refit kb32-oppq PSQT + KING + pawnpair-kmir + pnp-pmir alongside params.ts terms
+ *   --joint-tables        jointly refit kb32-oppq PSQT + KING + pawnpair-kmir + pnp-pmir + pp-rel alongside terms
  *   --zero-pnp-cur        treat current pnp-pmir tables as zero (when fitting against pre-pnp metadata)
+ *   --zero-pprel-cur      treat current pp-rel tables as zero (when fitting against pre-pprel metadata)
  *   --k <x>               held K (default: K of tools/texel/maps/ratchet.json)
  *   --score-k <x>         K for main set search scores (default: --k)
  *   --eg-pos <dir>        optional endgame positions folder to mix into training batches and report on
@@ -42,6 +43,7 @@ import {
   readPawnPairTables,
 } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables, pnpSum, readPnpTables } from "./pnp-tables.ts";
+import { PP_REL_LEN, type PpRelTables, ppRelSum, readPpRelTables } from "./pprel-tables.ts";
 import { fitK, lossAt } from "./loss.ts";
 import {
   BUCKETS,
@@ -80,6 +82,7 @@ const root = join(import.meta.dirname, "../..");
 interface Settings {
   jointTables: boolean;
   zeroPnpCur: boolean;
+  zeroPpRelCur: boolean;
   weights: number;
   unitsPerLogit: number;
   scorePerCp: number;
@@ -116,6 +119,7 @@ export interface CurrentTables {
   psq: EnginePsqTables;
   pp: PawnPairTables;
   pnp: PnpTables;
+  pprel: PpRelTables;
 }
 
 export interface TermsKernel {
@@ -184,6 +188,8 @@ function loadTermsKernel(
       curPpOeEg: number,
       curPnpMg: number,
       curPnpEg: number,
+      curPpRelMg: number,
+      curPpRelEg: number,
       touchPtr: number,
       evalOutPtr: number,
     ): number;
@@ -216,6 +222,8 @@ function loadTermsKernel(
   const curPpOeEgPtr = alloc(2 * cur.pp.oeEg.length);
   const curPnpMgPtr = alloc(2 * cur.pnp.mg.length);
   const curPnpEgPtr = alloc(2 * cur.pnp.eg.length);
+  const curPpRelMgPtr = alloc(2 * cur.pprel.mg.length);
+  const curPpRelEgPtr = alloc(2 * cur.pprel.eg.length);
 
   const pages = Math.ceil((off - wasm.memory.buffer.byteLength) / 65536) + 1;
   if (pages > 0) wasm.memory.grow(pages);
@@ -232,6 +240,8 @@ function loadTermsKernel(
   new Int16Array(buf, curPpOeEgPtr, cur.pp.oeEg.length).set(cur.pp.oeEg);
   new Int16Array(buf, curPnpMgPtr, cur.pnp.mg.length).set(cur.pnp.mg);
   new Int16Array(buf, curPnpEgPtr, cur.pnp.eg.length).set(cur.pnp.eg);
+  new Int16Array(buf, curPpRelMgPtr, cur.pprel.mg.length).set(cur.pprel.mg);
+  new Int16Array(buf, curPpRelEgPtr, cur.pprel.eg.length).set(cur.pprel.eg);
 
   return {
     w: new Float32Array(buf, wPtr, weights),
@@ -269,6 +279,8 @@ function loadTermsKernel(
         curPpOeEgPtr,
         curPnpMgPtr,
         curPnpEgPtr,
+        curPpRelMgPtr,
+        curPpRelEgPtr,
         recordTouch ? touchPtr : 0,
         writeEval ? evalOutPtr : 0,
       ),
@@ -342,6 +354,9 @@ function runWorker(): void {
   if (psq.qstates !== 2) throw new Error(`terms-fit requires KB_QSTATES=2, got ${psq.qstates}`);
   const pp = readPawnPairTables();
   const pnp = settings.zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
+  const pprel = settings.zeroPpRelCur
+    ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) }
+    : readPpRelTables();
   const unpack = (s: ChunkSet) =>
     [s.records.map((b) => new Uint8Array(b)), s.meta.map((b) => new Int16Array(b))] as const;
   const [train, valid, blend, egTrain] = [
@@ -362,7 +377,7 @@ function runWorker(): void {
   const lo = Math.floor((settings.weights * thread) / threads);
   const hi = Math.floor((settings.weights * (thread + 1)) / threads);
   const chunk = Math.ceil(BATCH / threads) + 64;
-  const k = loadTermsKernel(data.kernel, settings.weights, chunk, { terms: spec.currentVec, psq, pp, pnp });
+  const k = loadTermsKernel(data.kernel, settings.weights, chunk, { terms: spec.currentVec, psq, pp, pnp, pprel });
   const share = (count: number) => [
     Math.floor((count * thread) / threads),
     Math.floor((count * (thread + 1)) / threads),
@@ -462,9 +477,9 @@ function runWorker(): void {
 
 // ---------------------------------------------------------------- folding & evaluation
 
-/** folds joint PSQT (qstates=2) + pawnpair-kmir + pnp-pmir weights into the exact tools/psqt/write.ts .f32 layout */
+/** folds joint PSQT, pawnpair-kmir, pnp-pmir, and pp-rel weights into the tools/psqt/write.ts .f32 layout */
 function foldJointTables(w: Float32Array, unitsPerLogit: number): Float32Array {
-  const fmt = fitFormatOf(2, true, true);
+  const fmt = fitFormatOf(2, true, true, true);
   const compact = compactLayout(2);
   const out = new Float32Array(fmt.totalFloats);
   for (let qs = 0; qs < 2; qs++) {
@@ -558,6 +573,12 @@ function foldJointTables(w: Float32Array, unitsPerLogit: number): Float32Array {
       }
     }
   }
+  const prMgOff = fmt.ppRelOff;
+  const prEgOff = prMgOff + PP_REL_LEN;
+  for (let i = 0; i < PP_REL_LEN; i++) {
+    out[prMgOff + i] = w[ts.J_PPREL_LEAF_OFF + i * 2] * unitsPerLogit;
+    out[prEgOff + i] = w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] * unitsPerLogit;
+  }
   return out;
 }
 
@@ -586,7 +607,7 @@ function evaluateDataset(
 
 /** checks packed i16 table bounds across `records` for folded joint tables */
 function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
-  const fmt = fitFormatOf(2, true, true);
+  const fmt = fitFormatOf(2, true, true, true);
   const compact = compactLayout(2);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   const mg = Int16Array.from(foldedTbl.subarray(0, fmt.psqEntries), clamp);
@@ -610,11 +631,19 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
     mg: Int16Array.from(foldedTbl.subarray(fmt.pnpOff, fmt.pnpOff + PNP_LEN), clamp),
     eg: Int16Array.from(foldedTbl.subarray(fmt.pnpOff + PNP_LEN, fmt.pnpOff + 2 * PNP_LEN), clamp),
   };
+  const ppRelTables: PpRelTables = {
+    mg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff, fmt.ppRelOff + PP_REL_LEN), clamp),
+    eg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff + PP_REL_LEN, fmt.ppRelOff + 2 * PP_REL_LEN), clamp),
+  };
   let maxEntry = 0;
   for (let i = 0; i < mg.length; i++) maxEntry = Math.max(maxEntry, Math.abs(mg[i]), Math.abs(eg[i]));
   let maxPnpEntry = 0;
   for (let i = 0; i < pnpTables.mg.length; i++) {
     maxPnpEntry = Math.max(maxPnpEntry, Math.abs(pnpTables.mg[i]), Math.abs(pnpTables.eg[i]));
+  }
+  let maxPpRelEntry = 0;
+  for (let i = 0; i < ppRelTables.mg.length; i++) {
+    maxPpRelEntry = Math.max(maxPpRelEntry, Math.abs(ppRelTables.mg[i]), Math.abs(ppRelTables.eg[i]));
   }
   let maxKingState = 0;
   for (let i = 0; i < kingMg.length; i++)
@@ -622,9 +651,11 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
   let maxView = 0;
   let maxKp = 0;
   let maxPnp = 0;
+  let maxPpRel = 0;
   const pieces = blankPieces();
   const ppOut = new Float64Array(2);
   const pnpOut = new Float64Array(2);
+  const ppRelOut = new Float64Array(2);
   const count = records.byteLength / RECORD;
   for (let p = 0; p < count; p++) {
     readPieces(records, p * RECORD, pieces);
@@ -654,8 +685,10 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
     maxKp = Math.max(maxKp, Math.abs(ppOut[0]), Math.abs(ppOut[1]));
     pnpSum(pieces, pnpTables, pnpOut);
     maxPnp = Math.max(maxPnp, Math.abs(pnpOut[0]), Math.abs(pnpOut[1]));
+    ppRelSum(pieces, ppRelTables, ppRelOut);
+    maxPpRel = Math.max(maxPpRel, Math.abs(ppRelOut[0]), Math.abs(ppRelOut[1]));
   }
-  return { maxEntry, maxKingState, maxView, maxKp, maxPnpEntry, maxPnp };
+  return { maxEntry, maxKingState, maxView, maxKp, maxPnpEntry, maxPnp, maxPpRelEntry, maxPpRel };
 }
 
 /** packs folded integer-rounded weights back into a flat kernel weight vector for exact rounded-eval checking */
@@ -669,7 +702,7 @@ function packFoldedFlat(
   const inv = 1 / unitsPerLogit;
   for (let i = 0; i < ts.TERM_PAIRS * 2; i++) w[i] = Math.round(foldedTerms[i]) * inv;
   if (!foldedTbl) return w;
-  const fmt = fitFormatOf(2, true, true);
+  const fmt = fitFormatOf(2, true, true, true);
   const compact = compactLayout(2);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   for (let qs = 0; qs < 2; qs++) {
@@ -721,6 +754,10 @@ function packFoldedFlat(
     w[ts.J_PNP_LEAF_OFF + i * 2] = clamp(foldedTbl[fmt.pnpOff + i]) * inv;
     w[ts.J_PNP_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.pnpOff + PNP_LEN + i]) * inv;
   }
+  for (let i = 0; i < PP_REL_LEN; i++) {
+    w[ts.J_PPREL_LEAF_OFF + i * 2] = clamp(foldedTbl[fmt.ppRelOff + i]) * inv;
+    w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.ppRelOff + PP_REL_LEN + i]) * inv;
+  }
   return w;
 }
 
@@ -765,6 +802,7 @@ async function main(): Promise<void> {
   const check = args.includes("--check");
   const jointTables = args.includes("--joint-tables");
   const zeroPnpCur = args.includes("--zero-pnp-cur");
+  const zeroPpRelCur = args.includes("--zero-pprel-cur");
   const warmStart = args.includes("--warm-start");
 
   if (!posDir || !metaDir || (!outPrefix && !check)) {
@@ -777,6 +815,7 @@ async function main(): Promise<void> {
   if (psq.qstates !== 2) throw new Error(`terms-fit requires KB_QSTATES=2, got ${psq.qstates}`);
   const pp = readPawnPairTables();
   const pnp = zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
+  const pprel = zeroPpRelCur ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) } : readPpRelTables();
 
   const mapK = spec.map.map.k ?? 1.022;
   const k = Number(opt("--k") ?? mapK);
@@ -808,6 +847,7 @@ async function main(): Promise<void> {
       psq,
       pp,
       pnp,
+      pprel,
       posDir,
       metaDir,
       egPosDir,
@@ -830,6 +870,7 @@ async function main(): Promise<void> {
   const settings: Settings = {
     jointTables,
     zeroPnpCur,
+    zeroPpRelCur,
     weights: weightsCount,
     unitsPerLogit,
     scorePerCp: (scoreK * Math.LN10) / 400,
@@ -905,7 +946,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `terms-fit: mode=${jointTables ? "joint(terms+kb32-oppq+pp+pnp)" : "terms-only"} ` +
+    `terms-fit: mode=${jointTables ? "joint(terms+kb32-oppq+pp+pnp+pprel)" : "terms-only"} ` +
       `weights=${weightsCount} train=${train.count} valid=${valid.count} ` +
       `eg=${egTrain.count}(share=${settings.egShare}) ` +
       `blend=${blend.count}(s=${scoredIdx.length},u=${unscoredIdx.length}) ` +
@@ -999,6 +1040,7 @@ async function main(): Promise<void> {
     psq,
     pp,
     pnp,
+    pprel,
   });
 
   const vRec = new Uint8Array(valid.records[0]);
@@ -1087,7 +1129,8 @@ async function main(): Promise<void> {
     const bounds = measureTableBounds(foldedTbl, vRec);
     console.log(
       `\nTable bounds on valid.pos: maxEntry=${bounds.maxEntry} maxKingState=${bounds.maxKingState} ` +
-        `maxView=${bounds.maxView} maxKp=${bounds.maxKp} maxPnpEntry=${bounds.maxPnpEntry} maxPnp=${bounds.maxPnp}`,
+        `maxView=${bounds.maxView} maxKp=${bounds.maxKp} maxPnpEntry=${bounds.maxPnpEntry} maxPnp=${bounds.maxPnp} ` +
+        `maxPpRelEntry=${bounds.maxPpRelEntry} maxPpRel=${bounds.maxPpRel}`,
     );
   }
 

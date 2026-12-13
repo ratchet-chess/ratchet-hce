@@ -2,7 +2,7 @@
  * Writes a fit of tools/psqt/terms-fit.ts into the engine:
  * - engines/ratchet/params.ts takes the fitted eval terms from <prefix>.json
  * - when <prefix>.f32 is present (a --joint-tables fit), also writes engines/ratchet/psq-tables.ts, KING_MG/EG,
- *   engines/ratchet/kp-tables.ts, and engines/ratchet/pnp-tables.ts via tools/psqt/write.ts.
+ *   engines/ratchet/kp-tables.ts, engines/ratchet/pnp-tables.ts, and engines/ratchet/pprel-tables.ts via write.ts.
  *
  *   bun tools/psqt/terms-write.ts <fit-prefix-or-json>
  *

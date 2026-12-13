@@ -36,7 +36,7 @@ const PNP_BY_PAWN = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2 *
 const pnpVal = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 1), 64));
 const pnpValid = changetype<StaticArray<u8>>(memory.data(MAX_PLY + 1, 64));
 /** packed move transition from ply k -> k+1: piece(0..3) | from(4..9) | to(10..15) | captured(16..19) | kind(20..22) */
-const pnpMove = changetype<StaticArray<u32>>(memory.data(sizeof<u32>() * (MAX_PLY + 1), 64));
+export const pnpMove = changetype<StaticArray<u32>>(memory.data(sizeof<u32>() * (MAX_PLY + 1), 64));
 
 export const PNP_KIND_NORMAL: u32 = 0;
 export const PNP_KIND_CASTLE: u32 = 1;
@@ -95,19 +95,21 @@ export function refreshPnp(): void {
   unchecked((pnpValid[ply] = 1));
 }
 
-/** packs current ply's validity bit (bit 32) and value (low 32 bits) for evalCache co-storage */
-@inline export function pnpPackCurrent(): u64 {
-  const cur = ply;
-  return unchecked(pnpValid[cur]) != 0 ? (<u64>1 << 32) | <u64><u32>unchecked(pnpVal[cur]) : 0;
+/** returns true when current ply's pnp accumulator is valid */
+@inline export function pnpIsValid(): bool {
+  return unchecked(pnpValid[ply]) != 0;
 }
 
-/** restores the current ply's pnp accumulator on an evalCache hit */
-@inline export function pnpRestore(packed: u64): void {
-  if (packed) {
-    const cur = ply;
-    unchecked((pnpVal[cur] = <i32>packed));
-    unchecked((pnpValid[cur] = 1));
-  }
+/** returns current ply's cached pnp value (caller checks validity) */
+@inline export function pnpCurrentVal(): i32 {
+  return unchecked(pnpVal[ply]);
+}
+
+/** restores current ply's pnp accumulator on an evalCache hit */
+@inline export function pnpRestoreVal(val: i32): void {
+  const cur = ply;
+  unchecked((pnpVal[cur] = val));
+  unchecked((pnpValid[cur] = 1));
 }
 
 /** loads a precomputed packed piece x pawn sum at ply 0, for the eval bench */

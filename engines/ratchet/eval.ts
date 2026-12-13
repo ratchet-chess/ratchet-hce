@@ -42,7 +42,15 @@ import { DARK, FILE_H, distance, initGeometry, pawnAttacks, relRank } from "./ge
 import { initKpk, kpkWins } from "./kpk";
 import { FORWARD, initPawns, kingPawn, kingPawnScratch, passedAt } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
-import { initPnp, pnpEval, pnpPackCurrent, pnpRestore, pnpScratch } from "./pnp";
+import { initPnp, pnpCurrentVal, pnpEval, pnpIsValid, pnpRestoreVal, pnpScratch } from "./pnp";
+import {
+  initPpRel,
+  ppRelCurrentVal,
+  ppRelEval,
+  ppRelIsValid,
+  ppRelRestoreVal,
+  ppRelScratch,
+} from "./pprel";
 import { initPsq, recordPsqParts, scratchPsq } from "./psq";
 import { resolvePsq } from "./state";
 import { S, egOf, mgOf } from "./score";
@@ -94,6 +102,7 @@ export function initEval(): void {
   initPieces();
   initPsq();
   initPnp();
+  initPpRel();
 }
 
 /** the center Manhattan distance of a square, 0 to 6 */
@@ -691,8 +700,9 @@ function evalScratch(): i32 {
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
+  const ppr = cached ? ppRelEval(minors | rooks | queens) : ppRelScratch();
   const pt = cached ? pieceTerms(wKing, bKing, pawns, phase) : pieceTermsScratch(wKing, bKing, pawns, phase);
-  const s = psq + kp + pnp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
+  const s = psq + kp + pnp + ppr + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
@@ -753,9 +763,9 @@ function evalScratch(): i32 {
 // ---------------------------------------------------------------- evaluation cache
 
 /**
- * By low bits of the position's hash: word 0 holds its high 48 bits and its eval in the low 16 (0 when empty,
- * Ethereal 12.75 EvalEntry); word 1 co-stores the packed pnp accumulator and validity bit so hits keep the lazy
- * pnp stack warm. Feature: Evaluation_Hash_Table.
+ * By low bits of the position's hash: word 0 holds its high 47 bits, bit 16 as pair-accumulator validity, and its
+ * eval in the low 16 (0 when empty, Ethereal 12.75 EvalEntry); word 1 co-stores both packed pnp (low 32) and
+ * pp-rel (high 32) accumulators so hits keep both lazy stacks warm. Feature: Evaluation_Hash_Table.
  */
 const EVAL_CACHE_SIZE = 1 << 14;
 const evalCache = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * EVAL_CACHE_SIZE * 2, 64));
@@ -771,13 +781,18 @@ export function clearEvalCache(): void {
 export function evalCached(): i32 {
   const slot = (<i32>hash & (EVAL_CACHE_SIZE - 1)) << 1;
   const entry = evalCache[slot];
-  if ((entry ^ hash) >> 16 == 0 && entry != 0) {
-    pnpRestore(evalCache[slot + 1]);
+  if ((entry ^ hash) >> 17 == 0 && entry != 0) {
+    if (entry & 0x10000) {
+      const w1 = evalCache[slot + 1];
+      pnpRestoreVal(<i32>w1);
+      ppRelRestoreVal(<i32>(w1 >> 32));
+    }
     return <i32><i16>entry;
   }
   const v = evalFast();
-  evalCache[slot] = (hash & ~<u64>0xffff) | <u64><u16>v;
-  evalCache[slot + 1] = pnpPackCurrent();
+  const both = pnpIsValid() && ppRelIsValid();
+  evalCache[slot] = (hash & ~<u64>0x1ffff) | (both ? <u64>0x10000 : 0) | <u64><u16>v;
+  evalCache[slot + 1] = both ? ((<u64>pnpCurrentVal()) & 0xffffffff) | ((<u64>ppRelCurrentVal()) << 32) : 0;
   return v;
 }
 

@@ -32,6 +32,7 @@ import {
   pnpOnNull,
   refreshPnp,
 } from "./pnp";
+import { ppRelOnMove, ppRelOnNull, refreshPpRel } from "./pprel";
 import {
   KB_B,
   KB_W,
@@ -113,6 +114,7 @@ export function refresh(): void {
   minorKey = scratchTypesKey(MINOR_TYPES);
   majorKey = scratchTypesKey(MAJOR_TYPES);
   refreshPnp();
+  refreshPpRel();
 }
 
 /** sets the pawn key to one saved from this position, for the eval bench */
@@ -244,6 +246,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
     majorKey ^= kz ^ rz;
     nonPawnKey[piece >> 3] ^= rz;
     pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (PNP_KIND_CASTLE << 20));
+    ppRelOnMove(ply);
     make(m);
     return;
   }
@@ -272,6 +275,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
     minorKey ^= kz;
     majorKey ^= kz;
     pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (<u32>captured << 16));
+    ppRelOnMove(ply);
     make(m);
     return;
   }
@@ -300,6 +304,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
       xorNonKing(captured, ct, Z_PIECE[cAt]);
     }
     pnpOnMove(ply, PNP_KIND_PROMO << 20);
+    ppRelOnMove(ply);
     make(m);
     return;
   }
@@ -316,6 +321,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
   if (bBase >= 0) psqB += KB_B[bBase + pTo] - KB_B[bBase + pFrom] - KB_B[bBase + vAt];
   pawnKey ^= Z_PIECE[pFrom] ^ Z_PIECE[pTo] ^ Z_PIECE[vAt];
   pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (PNP_KIND_EP << 20));
+  ppRelOnMove(ply);
   make(m);
 }
 
@@ -353,6 +359,7 @@ export function doMove(m: i32): void {
     xorNonKing(captured, ct, Z_PIECE[cAt]);
   }
   pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (<u32>captured << 16));
+  ppRelOnMove(ply);
   make(m);
 }
 
@@ -364,6 +371,7 @@ export function undoMove(m: i32): void {
 /** a null move changes no piece, so the accumulators and the keys stand */
 export function doNull(): void {
   pnpOnNull(ply);
+  ppRelOnNull(ply);
   makeNull();
 }
 

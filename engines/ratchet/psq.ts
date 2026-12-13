@@ -26,6 +26,7 @@ import {
   KB_QSTATES,
 } from "./psq-tables";
 import { pnpSideScratch } from "./pnp";
+import { ppRelSideScratch } from "./pprel";
 import { S, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
@@ -316,8 +317,8 @@ export function recordPsqParts(wKing: i32, bKing: i32): void {
       bEg += matEg + <i32>KB_PSQ_EG[bi];
     }
   }
-  const wPnp = pnpSideScratch(0);
-  const bPnp = pnpSideScratch(1);
+  const wPnp = pnpSideScratch(0) + ppRelSideScratch(0);
+  const bPnp = pnpSideScratch(1) + ppRelSideScratch(1);
   wMg += mgOf(wPnp);
   wEg += egOf(wPnp);
   bMg += mgOf(bPnp);
