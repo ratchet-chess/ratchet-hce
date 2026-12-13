@@ -132,7 +132,7 @@ Used in: `params.ts` BISHOP_KING_RING_MG; `pieces.ts` bishops.
 
 ## Bishops_of_Opposite_Colors
 <!-- used-in -->
-Used in: `eval.ts` endgameScale.
+Used in: `eval.ts` endgameScale, kbppkbDraw.
 <!-- /used-in -->
 - 1996-09-20, Crafty 10.18 evaluate.c Evaluate bishops_opposite_color: with one bishop each on opposite colors and no
   other piece, the whole score, material included, is halved.
@@ -222,7 +222,7 @@ Used in: `params.ts` PAWN_DOUBLED_MG, PAWN_DOUBLED2_MG; `pawns.ts` sideValue.
 
 ## Draw_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, evalWith; `explain-trace.ts` header; `explain.ts` header; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
+Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, kpskDraw, kqkrpFortress, krpkbScale, kbppkbDraw, krppkrpScale, krppkrDoubled, knnkpScore, evalWith, evalBody; `explain-trace.ts` header; `explain.ts` header; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVCODE MBTAB; EVMINI MINI1–MINI5: below a material threshold a table scores simple endings by
   material alone, a lone minor as a draw, and bare kings are a draw.
@@ -238,9 +238,12 @@ Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw,
 - 2020-06-28, Stockfish c7194bd9 Evaluation::winnable: with one queen on the board, scale 37 of 64. Stockfish 69d3be42
   (2020-06-29) adds 3 per minor of the side without the queen.
 - 2021-08-15, Weiss b65b91e ScaleFactor: the strong side's pawn scale loses 20 when all its pawns stand on one wing.
-- 2025-04-24, Stash 37 eval_scale_endgame: the endgame half times a factor of 256. Without strong pawns and at most a
-  bishop ahead, it is a draw or a small factor by the material gap; in other endings it is 177 plus 13 per strong
-  pawn.
+- 2022-04-18, Stockfish 15 Endgame<KNNKP>, Endgame<KPsK>, Endgame<KRPPKRP>: specialized endgame scores and scales for
+  two knights against a pawn, blocked rook pawns against a bare king, and rook-and-two-pawns against rook-and-pawn
+  without passers.
+- 2025-04-24, Stash 37 eval_scale_endgame, eval_knnkp: the endgame half times a factor of 256 (without strong pawns
+  and at most a bishop ahead, a draw or small factor by material gap; otherwise 177 plus 13 per strong pawn), plus a
+  specialized KNNvKP score by weak king edge distance and weak pawn rank.
 - 2025-12-20, Lynx 1d3047b5 StaticEvaluation: a minor against a minor with one pawn on the board is halved.
 
 ## Draw_Score_Randomization
@@ -317,6 +320,17 @@ Used in: `search.ts` search.
 - 2020-06-10, Stockfish 3af083a7 Evaluation::value: the eval is scaled by (100 − count) / 100, in place of a shuffling
   term inside the initiative.
 - 2024-11-22, Weiss a7d7783 CorrectEval: past 12 plies, the corrected eval is scaled by (256 − count) / 256.
+
+## Fortress
+<!-- used-in -->
+Used in: `eval.ts` kqkrpFortress, krpkbScale, kbppkbDraw.
+<!-- /used-in -->
+- 2012, Guid & Bratko, *Detecting Fortresses in Chess*, Elektrotehniški vestnik 79(1–2): formalizes endgame fortress
+  patterns and evaluation scaling toward draw scores.
+- 2020-01-15, Stockfish 11 Endgame<KQKRPs>, Endgame<KRPKB>, Endgame<KBPPKB>: scales recognized queen-vs-rook-and-pawn,
+  rook-and-rook-pawn-vs-bishop, and opposite-colored-bishop two-pawn blockades toward draw.
+- 2022-04-18, Stockfish 15 Endgame<KQKRPs>, Endgame<KRPKB>, Endgame<KBPPKB>: keeps the same fortress recognizers in
+  `endgame.cpp`.
 
 ## Futility_Pruning
 <!-- used-in -->

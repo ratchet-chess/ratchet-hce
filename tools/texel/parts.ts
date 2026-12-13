@@ -131,7 +131,7 @@ export function recombine(p: Parts, i: number, scale = p.scale[i]): number {
 const LETTERS = " PNBRQK";
 
 /** the branches that scale both halves, evalWith's cannotWin */
-const WHOLE = new Set([slots.B_NO_PAWNS_MINOR, slots.B_NO_PAWNS_GRADED, slots.B_WRONG_BISHOP]);
+const WHOLE = new Set([slots.B_NO_PAWNS_MINOR, slots.B_NO_PAWNS_GRADED, slots.B_WRONG_BISHOP, slots.B_FORTRESS]);
 
 /** the stats build, built when missing */
 function statsBuild(): string {

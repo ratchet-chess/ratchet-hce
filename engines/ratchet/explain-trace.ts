@@ -8,7 +8,18 @@
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
 import { bb, board, inCheck, side } from "../../core/position";
 import { KING_ATT, bit } from "../../core/tables";
-import { minorPawnDraw, rookPawnDraw, wrongBishop } from "./eval";
+import {
+  kbppkbDraw,
+  knnkpScore,
+  kpskDraw,
+  kqkrpFortress,
+  krpkbScale,
+  krppkrDoubled,
+  krppkrpScale,
+  minorPawnDraw,
+  rookPawnDraw,
+  wrongBishop,
+} from "./eval";
 import { DARK, DIST, FILE_H, RANK_1, distance, pawnAttacks, pawnAttacks2, relRank } from "./geometry";
 import { kpkWins } from "./kpk";
 import {
@@ -79,7 +90,9 @@ import { S, egOf, mgOf } from "./score";
 import {
   B_BASE,
   B_DRAWN,
+  B_FORTRESS,
   B_FULL_PHASE,
+  B_KNNKP,
   B_KPK,
   B_MINORS_ONE_PAWN,
   B_MINOR_PAWN_DRAW,
@@ -452,6 +465,22 @@ export function checkEarlyEndgame(pawns: u64, rooks: u64, queens: u64, minors: u
     exFinalSide = side == strong ? won : -won;
     return true;
   }
+  if (!(pawns & (pawns - 1)) && popcnt(minors) == 2 && !bb[BISHOP] && !bb[8 | BISHOP]) {
+    const wKnights = <i32>popcnt(bb[KNIGHT]);
+    const strong = wKnights == 2 && bb[8 | PAWN] != 0 ? 0 : wKnights == 0 && bb[PAWN] != 0 ? 1 : -1;
+    if (strong >= 0) {
+      const wKing = <i32>ctz(bb[KING]);
+      const bKing = <i32>ctz(bb[8 | KING]);
+      const sc = knnkpScore(strong ^ 1, wKing, bKing, <i32>ctz(pawns));
+      exBranch = B_KNNKP;
+      exScale = 0;
+      exMopup = strong == 0 ? sc : -sc;
+      exTaperedWhite = exMopup;
+      exFinalWhite = exMopup;
+      exFinalSide = side == strong ? sc : -sc;
+      return true;
+    }
+  }
   return false;
 }
 
@@ -779,11 +808,36 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
         } else {
           scale = max(((sMat - wMat) * 8) / minor, 0);
         }
+      } else if (
+        phase == 3 &&
+        !bb[(cWeak << 3) | PAWN] &&
+        popcnt(bb[(cStrong << 3) | BISHOP]) == 2 &&
+        bb[(cWeak << 3) | KNIGHT] != 0
+      ) {
+        exBranch = B_NO_PAWNS_GRADED;
+        scale = 64;
       }
     }
-    if (scale < 0 && phase <= 2 && wrongBishop(cStrong, wk, bk)) {
-      exBranch = B_WRONG_BISHOP;
-      scale = 0;
+    if (scale < 0 && phase <= 6) {
+      if (phase <= 2 && wrongBishop(cStrong, wk, bk)) {
+        exBranch = B_WRONG_BISHOP;
+        scale = 0;
+      } else if (phase == 0 && kpskDraw(cStrong, wk, bk)) {
+        exBranch = B_FORTRESS;
+        scale = 0;
+      } else if (phase == 2 && kbppkbDraw(cStrong, wk, bk)) {
+        exBranch = B_FORTRESS;
+        scale = 0;
+      } else if (phase == 3) {
+        const held = krpkbScale(cStrong, wk, bk);
+        if (held >= 0) {
+          exBranch = B_FORTRESS;
+          scale = held;
+        }
+      } else if (phase == 6 && kqkrpFortress(cStrong, wk, bk)) {
+        exBranch = B_FORTRESS;
+        scale = 0;
+      }
     }
     const whole = scale >= 0;
     exScaleWhole = whole;
@@ -818,7 +872,8 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
           const wr = bb[ROOK];
           const br = bb[8 | ROOK];
           if (wr && br && !(wr & (wr - 1)) && !(br & (br - 1))) {
-            if (sPawnCount == 1 && !bb[(weak << 3) | PAWN]) {
+            const wPawns = bb[(weak << 3) | PAWN];
+            if (sPawnCount == 1 && !wPawns) {
               const held = rookPawnDraw(strong, wk, bk);
               if (held >= 0) {
                 exBranch = B_ROOK_PAWN_DRAW;
@@ -826,8 +881,23 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
                 doneScale = true;
               }
             }
+            if (!doneScale && sPawnCount == 2) {
+              if (!wPawns) {
+                if (krppkrDoubled(strong, wk, bk)) {
+                  exBranch = B_ROOK_PAWN_DRAW;
+                  scale = 96;
+                  doneScale = true;
+                }
+              } else if ((wPawns & (wPawns - 1)) == 0) {
+                const held = krppkrpScale(strong, wk, bk, exPassed[strong]);
+                if (held >= 0) {
+                  exBranch = B_ROOK_PAWN_DRAW;
+                  scale = held;
+                  doneScale = true;
+                }
+              }
+            }
             if (!doneScale && oneWing) {
-              const wPawns = bb[(weak << 3) | PAWN];
               if (sPawnCount <= <i32>popcnt(wPawns) + 1 && (KING_ATT[weak == 0 ? wk : bk] & wPawns) != 0) {
                 exBranch = B_ROOK_ONE_WING;
                 scale = 130;

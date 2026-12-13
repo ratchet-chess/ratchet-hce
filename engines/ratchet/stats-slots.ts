@@ -266,6 +266,10 @@ export const B_MINOR_PAWN_DRAW = 12;
 export const B_ROOK_PAWN_DRAW = 13;
 /** evalWith, a bitbase-won KPK ending scored in E_MOP */
 export const B_KPK = 14;
+/** evalWith, a KNNvKP ending scored in E_MOP */
+export const B_KNNKP = 15;
+/** cannotWin, a recognized endgame fortress or draw scaling (KQKRPs, KPsK, KRPKB, KBPPKB) */
+export const B_FORTRESS = 16;
 
 // ---- counters: a test's slots are 32 by depth (core/stat.ts statBin), its count reached and its hits fired ----
 

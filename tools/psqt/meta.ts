@@ -47,7 +47,12 @@ interface Share {
 
 /** whether the scale multiplies the middlegame half too, in the eval's branch `branch` */
 function isWhole(branch: number): boolean {
-  return branch === slots.B_NO_PAWNS_MINOR || branch === slots.B_NO_PAWNS_GRADED || branch === slots.B_WRONG_BISHOP;
+  return (
+    branch === slots.B_NO_PAWNS_MINOR ||
+    branch === slots.B_NO_PAWNS_GRADED ||
+    branch === slots.B_WRONG_BISHOP ||
+    branch === slots.B_FORTRESS
+  );
 }
 
 /** writes the share's metadata and returns the count of positions whose rebuilt eval differs from the eval */

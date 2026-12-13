@@ -75,7 +75,7 @@ Sums therefore reconcile with zero rounding error.
 | `mopup` | `number` | KXK / KBNK mop-up or KPK bitbase term in exact quarter-cp (White POV) |
 | `total` | `{ mg, eg }` | Sum of all `terms` in exact quarter-cp (White POV) |
 
-On non-terminal positions outside `drawn` and `kpk`, the integer recombination from `eval.total` reproduces
+On non-terminal positions outside `drawn`, `kpk`, and `knnkp`, the integer recombination from `eval.total` reproduces
 `eval.whiteUnits` exactly:
 
 ```text
@@ -143,6 +143,8 @@ Summing `material`, `psqt`, and `mobility` across `pieces` per color equals `ter
 |---|---|
 | `drawn` | Insufficient material or drawn KPK bitbase |
 | `kpk` | Won KPK bitbase position (`mopup` holds the exact KPK score) |
+| `knnkp` | Specialized KNNvKP score (`mopup` holds the exact KNNvKP score) |
+| `fortress` | Recognized endgame fortress or draw scaling (`KQKRPs` b–g, `KPsK`, `KRPKB`, `KBPPKB`; `scaleWhole: true`) |
 | `full-phase` | Maximum phase (`24/24`); no complexity or endgame scaling applied |
 | `no-pawns-minor` | Stronger side has no pawns and at most one minor (`scale: 0`, `scaleWhole: true`) |
 | `no-pawns-graded` | Stronger side has no pawns and leads by at most a minor (`scaleWhole: true`) |
@@ -151,7 +153,7 @@ Summing `material`, `psqt`, and `mobility` across `pieces` per color equals `ter
 | `ocb-pieces` | Opposite-colored bishops with additional pieces |
 | `minor-pawn-draw` | Drawn minor-and-pawn vs. pawnless minor rule |
 | `minors-one-pawn` | Minor-and-pawn vs. minor general damping |
-| `rook-pawn-draw` | Drawn KRPKR Philidor / back-rank / span rule |
+| `rook-pawn-draw` | Drawn KRPKR Philidor / back-rank / span, KRPPvKRP active-king, or doubled KRPPvKR rule |
 | `rook-one-wing` | One-wing rook endgame with small pawn lead and active defending king |
 | `one-queen` | Single-queen endgame scaled by opponent minor count |
 | `one-wing` | Stronger side's pawns confined to one flank |

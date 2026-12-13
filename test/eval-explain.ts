@@ -126,10 +126,21 @@ const EXTRA_FENS: string[] = [
   // single-queen endgame and one-wing endgame
   "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1",
   "6k1/5ppp/8/8/8/5N2/5PPP/6K1 w - - 0 1",
-  // pawnless minor-only (cannotWin) and pawnless major-up / minor-up
+  // pawnless minor-only (cannotWin) and pawnless major-up / minor-up / KBBvKN
   "8/8/4k3/8/8/4K1B1/7p/8 w - - 0 1",
   "8/8/4k3/8/8/4K3/3R4/5n2 w - - 0 1",
   "8/8/4k3/8/8/4K3/3R2N1/4r3 w - - 0 1",
+  "8/8/4k3/8/3n4/4K3/3BB3/8 w - - 0 1",
+  // KNNvKP specialized score, KQKRPs b..g fortress, KPsK, KRPKB, KBPPKB, KRPPvKRP, KRPPvKR doubled
+  "8/6p1/5k2/8/8/4K3/3NN3/8 w - - 0 1",
+  "6k1/6p1/5r2/8/4K3/3Q4/8/8 w - - 0 1",
+  "1k6/8/8/P7/P7/4K3/8/8 w - - 0 1",
+  "6k1/8/6b1/7P/8/4K3/8/6R1 w - - 0 1",
+  "7k/8/7P/8/4b3/4K3/8/6R1 w - - 0 1",
+  "8/4k3/3p4/2p5/2K1B3/8/5b2/8 b - - 0 1",
+  "8/8/4k3/3PP3/8/2K1B3/6b1/8 w - - 0 1",
+  "4r3/4kp2/8/4PP2/8/4K3/8/4R3 w - - 0 1",
+  "4r3/4k3/8/4P3/4P3/4K3/8/4R3 w - - 0 1",
   // KXK and KBNK mop-up
   "7k/8/5K2/8/8/8/8/6Q1 w - - 0 1",
   "7k/8/5K2/8/8/4BN2/8/8 w - - 0 1",
@@ -165,7 +176,7 @@ function mirror(fen: string): string {
 function recombineUnits(j: ExplainJson): number {
   const e = j.eval;
   if (e.branch === "drawn") return 0;
-  if (e.branch === "kpk") return Math.round(e.mopup * j.unitsPerCp);
+  if (e.branch === "kpk" || e.branch === "knnkp") return Math.round(e.mopup * j.unitsPerCp);
   let v = Math.round(e.total.mg * j.unitsPerCp);
   const phase = e.phase;
   if (phase < e.phaseMax) {
@@ -338,11 +349,11 @@ const stale = JSON.parse(engine.explain({ json: true, quiet: true })) as Explain
 assert(stale.quiet!.terminal === "stalemate" && stale.quiet!.scoreCp === 0, `expected stalemate`);
 
 assert(
-  seenBranches.size === 15,
-  `expected all 15 endgame branches, saw ${seenBranches.size}: ${[...seenBranches].sort().join(",")}`,
+  seenBranches.size === 17,
+  `expected all 17 endgame branches, saw ${seenBranches.size}: ${[...seenBranches].sort().join(",")}`,
 );
 
 console.log(
-  `ok   explain: ${checked} static positions (${seenBranches.size}/15 branches), ` +
+  `ok   explain: ${checked} static positions (${seenBranches.size}/17 branches), ` +
     `${quietChecked} quiet-leaf checks (${quietResolvedMoves} with tactical resolution)`,
 );

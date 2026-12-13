@@ -797,7 +797,10 @@ async function runCheck(
   let subChecked = 0;
 
   const isWhole = (br: number) =>
-    br === slots.B_NO_PAWNS_MINOR || br === slots.B_NO_PAWNS_GRADED || br === slots.B_WRONG_BISHOP;
+    br === slots.B_NO_PAWNS_MINOR ||
+    br === slots.B_NO_PAWNS_GRADED ||
+    br === slots.B_WRONG_BISHOP ||
+    br === slots.B_FORTRESS;
 
   for (let i = 0; i < N; i++) {
     const rec = sampleRecs[i];
@@ -807,7 +810,7 @@ async function runCheck(
     const baseEval = side ? -units : units;
     const word = (e: number) => statsEngine.stats.statScratch(slots.X_EVAL + e);
     const branch = word(slots.E_BRANCH);
-    if (branch === slots.B_DRAWN || branch === slots.B_KPK) continue;
+    if (branch === slots.B_DRAWN || branch === slots.B_KPK || branch === slots.B_KNNKP) continue;
     const phase = word(slots.E_PHASE);
     const scale = word(slots.E_SCALE);
     if (scale === 0) continue;

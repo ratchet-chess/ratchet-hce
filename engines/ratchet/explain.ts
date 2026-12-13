@@ -116,7 +116,9 @@ import { seeGe } from "./see";
 import {
   B_BASE,
   B_DRAWN,
+  B_FORTRESS,
   B_FULL_PHASE,
+  B_KNNKP,
   B_KPK,
   B_MINORS_ONE_PAWN,
   B_MINOR_PAWN_DRAW,
@@ -403,6 +405,8 @@ function branchName(b: i32): string {
     case B_MINOR_PAWN_DRAW: return "minor-pawn-draw";
     case B_ROOK_PAWN_DRAW: return "rook-pawn-draw";
     case B_KPK: return "kpk";
+    case B_KNNKP: return "knnkp";
+    case B_FORTRESS: return "fortress";
     default: return "unknown";
   }
 }
@@ -645,7 +649,7 @@ function formatDetail(quiet: bool, rootSide: i32, rootInCheck: bool, rootSideUni
   const finalWhiteCp = exLeafSide == 0 ? finalSideCp : -finalSideCp;
   putCpAsPawns(finalWhiteCp);
   putStr(" (white side)");
-  if (exBranch == B_DRAWN || exBranch == B_KPK) {
+  if (exBranch == B_DRAWN || exBranch == B_KPK || exBranch == B_KNNKP) {
     putStr(" [");
     putStr(branchName(exBranch));
     putCh(93);
