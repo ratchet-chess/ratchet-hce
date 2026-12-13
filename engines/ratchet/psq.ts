@@ -25,7 +25,8 @@ import {
   KB_PSQ_MG,
   KB_QSTATES,
 } from "./psq-tables";
-import { S } from "./score";
+import { pnpSideScratch } from "./pnp";
+import { S, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
 /** number of expanded (qstate, bucket, flip) states: 64 per queen state */
@@ -315,6 +316,12 @@ export function recordPsqParts(wKing: i32, bKing: i32): void {
       bEg += matEg + <i32>KB_PSQ_EG[bi];
     }
   }
+  const wPnp = pnpSideScratch(0);
+  const bPnp = pnpSideScratch(1);
+  wMg += mgOf(wPnp);
+  wEg += egOf(wPnp);
+  bMg += mgOf(bPnp);
+  bEg += egOf(bPnp);
   const base = X_EVAL + E_SUB_BASE + E_SUB_PSQ * 4;
   statSet(base, wMg);
   statSet(base + 1, wEg);

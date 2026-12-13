@@ -910,7 +910,7 @@ Used in: `params.ts` PAWN_BLOCKED_5_MG; `pawns.ts` sideValue.
 
 ## Pawn_Structure
 <!-- used-in -->
-Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, sideValue.
+Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, sideValue; `pnp-tables.ts` header; `pnp.ts` header.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: doubled, backward and isolated pawns, D, S and I, are terms
   of his evaluation f(P).
@@ -926,14 +926,18 @@ Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, sideValue
 
 ## Piece-Square_Tables
 <!-- used-in -->
-Used in: `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
+Used in: `pnp-tables.ts` header; `pnp.ts` header; `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
 <!-- /used-in -->
 - 1978, Sargon 1978 POINTS: piece-square bonuses by piece type and square, including center control and king placement.
+- 2019-10-06, Fizbo 814cfb9 eval.cpp O_KP: piece-square offsets for each non-pawn piece by each pawn's horizontally
+  mirrored square.
 - 2021-07-10, Velvet 478d191 calc_bucket: net input buckets selected by queen and rook presence.
 - 2022-10-24, Caissa 1.2 PSQT.cpp, Evaluate.cpp: 32 horizontally mirrored king buckets times 10 own and enemy non-king
   piece classes, evaluated on demand over bitboards with separate material.
 - 2023-05-24, Caissa 123e8de GetNetworkVariant: net output bucket split by any queen on the board times piece count.
 - 2024-08-01, Starzix 92f84f0 setInputBucket: net input buckets selected by enemy queen presence and square.
+- 2024-12-29, Nalwald 4cb80e3 evaluation.nim pieceRelativePst: piece-relative piece-square tables summed over own and
+  enemy pieces.
 - 2026-11-28, Lynx 251e2b12 PSQT.cs, Position.cs: 23 unmirrored king buckets times 12 own and enemy piece classes,
   precomputed over bucket pairs with lazy invalidation on king moves.
 

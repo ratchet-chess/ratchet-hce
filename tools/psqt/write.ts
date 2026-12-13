@@ -3,6 +3,7 @@
  * - engines/ratchet/psq-tables.ts takes KB_PSQ_MG/EG (and KB_KING_MG/EG when KB_QSTATES > 1)
  * - engines/ratchet/params.ts takes the fitted KING_MG/EG differences via the Texel map
  * - engines/ratchet/kp-tables.ts takes PP_OO_MG/EG and PP_OE_MG/EG when the fit ran with --joint-pp
+ * - engines/ratchet/pnp-tables.ts takes PNP_MG/EG when the fit included pnp-pmir
  *
  *   bun tools/psqt/write.ts <fit.f32>
  *
@@ -14,6 +15,7 @@ import { join } from "node:path";
 import { loadMap } from "../texel/map.ts";
 import { writeInPlace } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, writePawnPairTables } from "./kp-tables.ts";
+import { PNP_LEN, writePnpTables } from "./pnp-tables.ts";
 import { detectFitFormat, readQStates, writeTables } from "./tables.ts";
 
 const path = process.argv[2];
@@ -69,5 +71,14 @@ if (fmt.jointPp) {
     Int16Array.from(fit.subarray(o3, o3 + PP_OE_LEN), stored),
   );
   extras.push("kp-tables.ts");
+}
+if (fmt.jointPnp) {
+  const o0 = fmt.pnpOff;
+  const o1 = o0 + PNP_LEN;
+  writePnpTables(
+    Int16Array.from(fit.subarray(o0, o1), stored),
+    Int16Array.from(fit.subarray(o1, o1 + PNP_LEN), stored),
+  );
+  extras.push("pnp-tables.ts");
 }
 console.log(`wrote engines/ratchet/psq-tables.ts (qstates=${fmt.qstates})${extras.map((f) => ` and ${f}`).join("")}`);

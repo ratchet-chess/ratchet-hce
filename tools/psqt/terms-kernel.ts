@@ -69,6 +69,8 @@ import {
   J_KING_BASE_OFF,
   J_KING_STATE_OFF,
   J_LEAF_OFF,
+  J_PNP_BSHADE_OFF,
+  J_PNP_LEAF_OFF,
   J_PP_LEAF_OFF,
   J_PP_PAR_OFF,
   J_STATE_OFF,
@@ -127,7 +129,7 @@ const tMg = changetype<StaticArray<f32>>(memory.data(sizeof<f32>() * MAX_T_ACTIV
 const tEg = changetype<StaticArray<f32>>(memory.data(sizeof<f32>() * MAX_T_ACTIVE));
 
 /** per-position flat emitted (weightIndex, value) list in L1 cache */
-const MAX_FEATS = 2048;
+const MAX_FEATS = 3072;
 const fIdx = changetype<StaticArray<u32>>(memory.data(sizeof<u32>() * MAX_FEATS));
 const fVal = changetype<StaticArray<f32>>(memory.data(sizeof<f32>() * MAX_FEATS));
 
@@ -831,7 +833,7 @@ export function extractFeatures(
   return nf;
 }
 
-/** appends kb32-oppq PSQT + pawnpair-kmir features and adds present PSQT + PP sums into curOut[0..1] */
+/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir features and adds present sums into curOut[0..1] */
 function emitJointTables(
   nf: i32,
   mg: f32,
@@ -844,6 +846,8 @@ function emitJointTables(
   curPpOoEgPtr: usize,
   curPpOeMgPtr: usize,
   curPpOeEgPtr: usize,
+  curPnpMgPtr: usize,
+  curPnpEgPtr: usize,
   curOut: usize,
 ): i32 {
   const wQ = unchecked(bb[QUEEN]) != 0 ? 1 : 0;
@@ -1026,6 +1030,69 @@ function emitJointTables(
     }
   }
 
+  // Piece x Pawn (pnp-pmir) with bshade-pawn parent for bishops
+  if (nW + nB > 0) {
+    for (let j = 0; j < pCount; j++) {
+      const type = unchecked(pType[j]);
+      if (type < 1 || type > 4) continue;
+      const us = unchecked(pColor[j]);
+      const t = type - 1;
+      const vflip = us == 0 ? 0 : 56;
+      const sign: f32 = us == 0 ? 1.0 : -1.0;
+      const relS = unchecked(pSq[j]) ^ vflip;
+      const bPar = ((relS >> 3) + (relS & 7)) & 1;
+      const pFlip = (relS & 7) >= 4 ? 7 : 0;
+      const mP = relS ^ pFlip;
+      const pIdx32 = ((mP >> 3) << 2) | (mP & 3);
+      const isB = t == 1;
+      let pnpMg: i32 = 0;
+      let pnpEg: i32 = 0;
+      for (let pIsEne = 0; pIsEne < 2; pIsEne++) {
+        const useW = (us == 0 && pIsEne == 0) || (us == 1 && pIsEne == 1);
+        const pN = useW ? nW : nB;
+        const base32 = ((t * 2 + pIsEne) * 32 + pIdx32) * 48;
+        for (let k = 0; k < pN; k++) {
+          const relP = (useW ? unchecked(wPawns[k]) : unchecked(bPawns[k])) ^ vflip;
+          if (relP < 8 || relP >= 56) continue;
+          const mpP = (relP ^ pFlip) - 8;
+          const idx = base32 + mpP;
+          pnpMg += <i32>load<i16>(curPnpMgPtr + (<usize>idx << 1));
+          pnpEg += <i32>load<i16>(curPnpEgPtr + (<usize>idx << 1));
+          const lBase = J_PNP_LEAF_OFF + idx * 2;
+          if (hasMg) {
+            const v = sign * mg;
+            unchecked((fIdx[nf] = <u32>lBase));
+            unchecked((fVal[nf++] = v));
+          }
+          if (hasEg) {
+            const v = sign * eg;
+            unchecked((fIdx[nf] = <u32>(lBase + 1)));
+            unchecked((fVal[nf++] = v));
+          }
+          if (isB) {
+            const sameShade = (bPar ^ (((relP >> 3) + (relP & 7)) & 1)) == 0 ? 0 : 1;
+            const bBase = J_PNP_BSHADE_OFF + ((sameShade * 2 + pIsEne) * 48 + mpP) * 2;
+            if (hasMg) {
+              unchecked((fIdx[nf] = <u32>bBase));
+              unchecked((fVal[nf++] = sign * mg));
+            }
+            if (hasEg) {
+              unchecked((fIdx[nf] = <u32>(bBase + 1)));
+              unchecked((fVal[nf++] = sign * eg));
+            }
+          }
+        }
+      }
+      if (us == 0) {
+        sumMg += <f32>pnpMg;
+        sumEg += <f32>pnpEg;
+      } else {
+        sumMg -= <f32>pnpMg;
+        sumEg -= <f32>pnpEg;
+      }
+    }
+  }
+
   store<f32>(curOut, load<f32>(curOut) + sumMg);
   store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
   return nf;
@@ -1061,6 +1128,8 @@ export function stepBatch(
   curPpOoEgPtr: usize,
   curPpOeMgPtr: usize,
   curPpOeEgPtr: usize,
+  curPnpMgPtr: usize,
+  curPnpEgPtr: usize,
   touchPtr: usize,
   evalOutPtr: usize,
 ): f64 {
@@ -1130,6 +1199,8 @@ export function stepBatch(
         curPpOoEgPtr,
         curPpOeMgPtr,
         curPpOeEgPtr,
+        curPnpMgPtr,
+        curPnpEgPtr,
         curSumBuf,
       );
     }

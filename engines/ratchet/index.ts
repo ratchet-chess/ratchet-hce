@@ -12,7 +12,7 @@ export { initCore, clear, put, setState, playMove, legalMoves, rootMove, perft, 
 export { explain, explainPtr } from "./explain";
 export { addSearchMove, beginSearchMoves, clearSearchMoves, nodesSearched, setMultiPv } from "./search";
 export { setNodeLimit, timeTrace } from "./time";
-import { KING, MAX_MOVES } from "../../core/constants";
+import { KING, MAX_MOVES, PAWN } from "../../core/constants";
 import { initCore, legalMoves } from "../../core/index";
 import { generateMoves } from "../../core/movegen";
 import { bb, castling, setState, side } from "../../core/position";
@@ -21,6 +21,7 @@ import { scratchPsq } from "./psq";
 import { clearCorrection } from "./correction";
 import { initCycle } from "./cycle";
 import { clearPawns } from "./pawns";
+import { pnpEval, setBenchPnp } from "./pnp";
 import { clearHistory } from "./history";
 import {
   MAX_DEPTH,
@@ -225,8 +226,8 @@ export function evalWalk(depth: i32): i32 {
 
 // ------------------------------------------------------------------ eval bench
 
-/** a position in the eval bench's set: bb, then side, castling and the packed sum, then the pawn key */
-const BENCH_WORDS = 18;
+/** a position in the eval bench's set: bb, side/castling/packed psq, pawn key, and packed pnp sum */
+const BENCH_WORDS = 19;
 /** allocated by evalBenchInit, so a build that plays never holds the set */
 let benchSet = changetype<StaticArray<u64>>(0);
 let benchCount = 0;
@@ -243,8 +244,10 @@ export function evalBenchAdd(): void {
   const at = benchCount++ * BENCH_WORDS;
   for (let i = 0; i < 16; i++) benchSet[at + i] = bb[i];
   const packed = resolvePsq(<i32>ctz(bb[KING]), <i32>ctz(bb[8 | KING]));
+  const pnp = pnpEval(bb[PAWN] | bb[8 | PAWN]);
   benchSet[at + 16] = <u64>side | (<u64>castling << 1) | (<u64><u32>packed << 32);
   benchSet[at + 17] = pawnKey;
+  benchSet[at + 18] = <u64><u32>pnp;
 }
 
 /**
@@ -265,6 +268,7 @@ export function evalBenchRun(reps: i32, withEval: bool): i32 {
       setPawnKey(set[at + 17]);
       const packed = <i32>(state >> 32);
       setBenchPsq(packed);
+      setBenchPnp(<i32>set[at + 18]);
       sum = sum * 31 + (withEval ? evalWith(true) : packed);
     }
   }

@@ -42,6 +42,7 @@ import { DARK, FILE_H, distance, initGeometry, pawnAttacks, relRank } from "./ge
 import { initKpk, kpkWins } from "./kpk";
 import { FORWARD, initPawns, kingPawn, kingPawnScratch, passedAt } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
+import { initPnp, pnpEval, pnpPackCurrent, pnpRestore, pnpScratch } from "./pnp";
 import { initPsq, recordPsqParts, scratchPsq } from "./psq";
 import { resolvePsq } from "./state";
 import { S, egOf, mgOf } from "./score";
@@ -92,6 +93,7 @@ export function initEval(): void {
   initPawns();
   initPieces();
   initPsq();
+  initPnp();
 }
 
 /** the center Manhattan distance of a square, 0 to 6 */
@@ -688,8 +690,9 @@ function evalScratch(): i32 {
   const bKing = <i32>ctz(bb[8 | KING]);
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
+  const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
   const pt = cached ? pieceTerms(wKing, bKing, pawns, phase) : pieceTermsScratch(wKing, bKing, pawns, phase);
-  const s = psq + kp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
+  const s = psq + kp + pnp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
@@ -750,14 +753,15 @@ function evalScratch(): i32 {
 // ---------------------------------------------------------------- evaluation cache
 
 /**
- * By low bits of the position's hash: its high 48 bits and its eval in the low
- * 16, Ethereal 12.75 EvalEntry; 0 when empty. Feature: Evaluation_Hash_Table.
+ * By low bits of the position's hash: word 0 holds its high 48 bits and its eval in the low 16 (0 when empty,
+ * Ethereal 12.75 EvalEntry); word 1 co-stores the packed pnp accumulator and validity bit so hits keep the lazy
+ * pnp stack warm. Feature: Evaluation_Hash_Table.
  */
 const EVAL_CACHE_SIZE = 1 << 14;
-const evalCache = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * EVAL_CACHE_SIZE));
+const evalCache = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * EVAL_CACHE_SIZE * 2, 64));
 
 export function clearEvalCache(): void {
-  for (let i = 0; i < EVAL_CACHE_SIZE; i++) evalCache[i] = 0;
+  for (let i = 0; i < EVAL_CACHE_SIZE; i++) evalCache[i << 1] = 0;
 }
 
 /**
@@ -765,11 +769,15 @@ export function clearEvalCache(): void {
  * getCachedEvaluation and storeCachedEvaluation. Feature: Evaluation_Hash_Table.
  */
 export function evalCached(): i32 {
-  const i = <i32>hash & (EVAL_CACHE_SIZE - 1);
-  const entry = evalCache[i];
-  if ((entry ^ hash) >> 16 == 0 && entry != 0) return <i32><i16>entry;
+  const slot = (<i32>hash & (EVAL_CACHE_SIZE - 1)) << 1;
+  const entry = evalCache[slot];
+  if ((entry ^ hash) >> 16 == 0 && entry != 0) {
+    pnpRestore(evalCache[slot + 1]);
+    return <i32><i16>entry;
+  }
   const v = evalFast();
-  evalCache[i] = (hash & ~<u64>0xffff) | <u64><u16>v;
+  evalCache[slot] = (hash & ~<u64>0xffff) | <u64><u16>v;
+  evalCache[slot + 1] = pnpPackCurrent();
   return v;
 }
 

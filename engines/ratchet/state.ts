@@ -25,6 +25,14 @@ import {
 import { bb, board, make, makeNull, ply, unmake, unmakeNull } from "../../core/position";
 import { Z_PIECE } from "../../core/zobrist";
 import {
+  PNP_KIND_CASTLE,
+  PNP_KIND_EP,
+  PNP_KIND_PROMO,
+  pnpOnMove,
+  pnpOnNull,
+  refreshPnp,
+} from "./pnp";
+import {
   KB_B,
   KB_W,
   MAT_SIGNED,
@@ -104,6 +112,7 @@ export function refresh(): void {
   nonPawnKey[1] = scratchNonPawnKey(1);
   minorKey = scratchTypesKey(MINOR_TYPES);
   majorKey = scratchTypesKey(MAJOR_TYPES);
+  refreshPnp();
 }
 
 /** sets the pawn key to one saved from this position, for the eval bench */
@@ -234,6 +243,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
     minorKey ^= kz;
     majorKey ^= kz ^ rz;
     nonPawnKey[piece >> 3] ^= rz;
+    pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (PNP_KIND_CASTLE << 20));
     make(m);
     return;
   }
@@ -261,6 +271,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
     const kz = Z_PIECE[pBase + from] ^ Z_PIECE[pBase + to];
     minorKey ^= kz;
     majorKey ^= kz;
+    pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (<u32>captured << 16));
     make(m);
     return;
   }
@@ -288,6 +299,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
       if (bBase >= 0) psqB -= KB_B[bBase + cAt];
       xorNonKing(captured, ct, Z_PIECE[cAt]);
     }
+    pnpOnMove(ply, PNP_KIND_PROMO << 20);
     make(m);
     return;
   }
@@ -303,6 +315,7 @@ function doMoveRare(m: i32, piece: i32, from: i32, to: i32): void {
   if (wBase >= 0) psqW += KB_W[wBase + pTo] - KB_W[wBase + pFrom] - KB_W[wBase + vAt];
   if (bBase >= 0) psqB += KB_B[bBase + pTo] - KB_B[bBase + pFrom] - KB_B[bBase + vAt];
   pawnKey ^= Z_PIECE[pFrom] ^ Z_PIECE[pTo] ^ Z_PIECE[vAt];
+  pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (PNP_KIND_EP << 20));
   make(m);
 }
 
@@ -339,6 +352,7 @@ export function doMove(m: i32): void {
     if (bBase >= 0) psqB -= KB_B[bBase + cAt];
     xorNonKing(captured, ct, Z_PIECE[cAt]);
   }
+  pnpOnMove(ply, <u32>piece | (<u32>from << 4) | (<u32>to << 10) | (<u32>captured << 16));
   make(m);
 }
 
@@ -349,6 +363,7 @@ export function undoMove(m: i32): void {
 
 /** a null move changes no piece, so the accumulators and the keys stand */
 export function doNull(): void {
+  pnpOnNull(ply);
   makeNull();
 }
 

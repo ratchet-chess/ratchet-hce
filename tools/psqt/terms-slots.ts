@@ -85,5 +85,7 @@ export const J_KING_BASE_OFF = J_LEAF_OFF + 64 * J_BUCKET;
 export const J_KING_STATE_OFF = J_KING_BASE_OFF + 128;
 export const J_PP_PAR_OFF = J_KING_STATE_OFF + 2 * 128;
 export const J_PP_LEAF_OFF = J_PP_PAR_OFF + 2304 * 2;
-/** total weights in joint terms + kb32-oppq + pawnpair-kmir mode */
-export const JOINT_WEIGHTS = J_PP_LEAF_OFF + 4608 * 2;
+export const J_PNP_BSHADE_OFF = J_PP_LEAF_OFF + 4608 * 2;
+export const J_PNP_LEAF_OFF = J_PNP_BSHADE_OFF + 192 * 2;
+/** total weights in joint terms + kb32-oppq + pawnpair-kmir + pnp-pmir mode */
+export const JOINT_WEIGHTS = J_PNP_LEAF_OFF + 12288 * 2;
