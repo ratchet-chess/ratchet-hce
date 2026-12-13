@@ -8,9 +8,9 @@ invariants that span files.
   The hand-seeded middlegame pawn is 400. The host sees centipawns, `searchScore` and `evaluate`
   divided by the unit, and mate scores unchanged: a mate in n plies is `MATE - n`.
 - **Seeded margins.** A search constant taken from another engine is that engine's value converted
-  by its middlegame pawn. After each eval retune the margins are retuned by SPSA, not reconverted by
-  formula. Every tune holds K at the Texel map's `k`, so a retune does not move the eval's scale. A refit
-  of K is followed by a retest of the margins.
+  by its middlegame pawn. Margins are rebalanced by SPSA checkpoints rather than reconverted by
+  formula. Every eval fit holds `K` at the Texel map's `k`, so linear refits keep the eval's scale. A refit
+  of `K` is followed by a retest of the margins.
 - **Packed eval.** Material and queen-state king-bucketed PSQT sums are one packed i32 per term, the endgame half in the
   high 16 bits (`score.ts` `S`). Signed material stays separate from each king perspective's packed PSQT accumulator
   (including its queen-state king value, `psq-tables.ts`, `psq.ts`), keeping each half well within i16. King safety's

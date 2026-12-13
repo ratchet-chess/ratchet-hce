@@ -1,9 +1,30 @@
 # Tuning
 
-Texel tuning runs (`tools/texel/main.ts tune`), one row per subject and protocol. A run fits K at the
-subject's defaults, then moves its tuned elements by the optimizer the protocol names, rounds them to
-the subject's storage, and scores the result through the subject itself. The testing platform,
-ratchet-bench, writes the row with its `tools/results.ts tuning`.
+Shipped eval fits and shipped SPSA checkpoints for RatchetHCE, recorded manually when each change is admitted to `main`. Auto-writing this file through `tools/results.ts tuning` is retired.
+
+## Linear and table eval fits (`tools/psqt/`)
+
+Sparse linear table fits (`psq-tables.ts`, `kp-tables.ts`) and joint classical eval refits (`params.ts`) trained with pinned `K` (`tools/texel/maps/ratchet.json`) and exact `eval.ts` phase/scaling multipliers. Offline validation loss ranks candidates; admission is proved by two-stage `[0, 5]` nElo Wald SPRT (`6+0.06` HASH 16 then `24+0.24` HASH 32) and the conversion suite.
+
+| fit | entries | K | data & protocol | stage 2 SPRT (`24+0.24` H32) | SPEED | commit | date |
+|---|---:|---:|---|---|---:|---|---|
+| `kb32-10` mirrored PSQTs | 39,040 active (41,088) | 1.022 | 43.1M own self-play + 10% `da2-cw5`; 50/50 WDL/score; `l2 0.01`; hierarchical base | H1: nElo +87.2 ± 21.3, Elo +52.3 ± 13.0 (1,024g) | 0.972 | `af5867f` | 2026-12-06 |
+| `pawnpair-kmir` | 6,864 | 1.022 | 168.4M Gen-3 + 4% Gen-3 endgame + `da2-cw5`; 50/50 WDL/score; per-source `scoreK`; `kpTable` | H1: nElo +45.9 ± 16.0, Elo +24.5 ± 8.6 (1,816g) | 0.976 | `a9f8a09` | 2026-12-10 |
+| `kb32-oppq` + joint `pawnpair-kmir` | 80,848 (73,728 PSQ + 256 king + 6,864 PP) | 1.022 | calibrated Gen-3 + endgame + `da2-cw5` blend; 2-state enemy queen; joint `kp-tables.ts` refit | H1: nElo +33.1 ± 12.5, Elo +18.5 ± 7.0 (2,984g) | 0.997 | `2abae54` | 2026-12-11 |
+| `J3` joint classical refit | 81,527 (679 `params.ts` + 80,848 tables) | 1.022 | calibrated Gen-3 + endgame + `da2-cw5` blend; `terms-fit.ts --joint-tables`; `l2 0.02`, `terms-l2 0.002`; `MAT`/`TEMPO`/`SCALE`/`COMPLEXITY`/`SAFETY` held | H1: nElo +4.4 ± 3.6, Elo +2.2 ± 1.8 (36,640g) | 0.999 | `6d7f3af` | 2026-12-11 |
+
+## SPSA checkpoints (`tools/spsa.ts`)
+
+Shipped full-set real-clock (`MODE=scaled`) SPSA checkpoints for search constants, `TEMPO_*`, and `SAFETY_*_MG` scalars, proved by node-clock SPRT against `main` and the conversion suite.
+
+| checkpoint | modes | games | tune clock & schedule | proof SPRT | SPEED | commit | date |
+|---|---:|---:|---|---|---:|---|---|
+| Checkpoint Tune 1 | 68 | 100,000 | `14.4+0.144` scaled HASH 32 (`noob_4moves.epd`) | `24+0.24` H32: H1, nElo +15.8 ± 11.4, Elo +8.8 ± 6.3 (3,568g) | 1.025 | `a0c4848` | 2026-11-30 |
+| Checkpoint Tune 2 | 81 (12 basis groups) | 81,920 (60k STC + 21.9k LTC) | two-clock EB (`Fam+HT`): `8+0.08` H16 + `40+0.4` H64 scaled (`noob_4moves.epd`, `gamma 0.05`) | `60+0.6` H128: H1, nElo +46.2 ± 14.2, Elo +21.4 ± 6.6 (2,288g) | 0.998 | `35bc36f` | 2026-12-08 |
+
+## Legacy Texel fits (`tools/texel/main.ts`)
+
+Historical runs written by the retired `tools/results.ts tuning` flow on the pre-king-bucket flat-PSQT eval, preserved for source citations in `engines/ratchet/params.ts`.
 
 - **train** and **valid** are the mean squared error of σ(K·score) against the game results, on the
   training positions and on the held-out validation positions (a hash split of the dataset).

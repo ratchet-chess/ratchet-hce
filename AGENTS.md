@@ -41,7 +41,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
 - `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
 - `bench/`: the perft, search and eval benchmarks, the read runner (`read.ts`) and its readers (`log.ts`, `counts.ts`), the multi-ref counter bleed check (`compare.ts`), the SPSA step-size probe (`c-probe.ts`), and the oracle probe (`oracle.ts`).
-- `tools/`: the build, the tree's build, the packages, the Texel tuner and its reads of the eval by bucket (`tools/texel/`), the fit of the king-bucketed piece-square tables (`tools/psqt/`), the citation check and the PGN reader. Each tool's header comment states its options.
+- `tools/`: the build, the tree's build, the packages, the joint linear eval and table fitters (`tools/psqt/`), the parameter maps, bucket diagnostics and endgame scale optimizer (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
 - `docs/`: public reference documentation (`uci-eval.md`).
 
@@ -81,17 +81,20 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 
 ## Tuning
 
+- **Choose the tuning method by parameter class.** Large sparse tables and active linear `params.ts` terms are refitted jointly via `tools/psqt/terms-fit.ts --joint-tables`. Search constants, `TEMPO_*`, and `SAFETY_*_MG` scalars are tuned by two-clock Empirical Bayes SPSA (`MODE=scaled`). High-touch endgame scalers use `tools/texel/scale-opt.ts` and 1D `ROBIN=on` curve races. Rare endgame scalers and fortresses use Syzygy audits and `KIND=fixup` `[-20, 0]` SPRTs.
+- **Jointly refit linear eval terms with the large tables,** using `tools/psqt/terms-fit.ts --joint-tables`, pinned `K` (`tools/texel/maps/ratchet.json`), and per-source `--score-k`. Hold `MAT_*`, `TEMPO_*`, `SCALE_*`, `COMPLEXITY_*`, and `SAFETY_*` fixed during linear refits. Read the eval's metadata again after any eval change.
+- **Piggyback joint linear refits onto structural table changes.** Treat standalone pure refits like long SPSA tunes: run them only for a new dataset generation, measured offline drift, or pre-release polish.
 - **A game tune plays a real clock scaled per host,** `MODE=scaled` of the testing platform's `tools/spsa.ts`. A node clock hides a value that makes a node slower.
-- **A tune's proof is its SPRT against main,** on the node clock.
-- **A game tune runs two-clock Empirical Bayes on `MODE=scaled`,** at 8+0.08 HASH 16 and 40+0.4 HASH 64. Its proof plays on the node clock at 60+0.6 HASH 128.
+- **A search/eval game tune runs two-clock Empirical Bayes on `MODE=scaled`,** at 8+0.08 HASH 16 and 40+0.4 HASH 64. Its proof plays on the node clock at 60+0.6 HASH 128.
+- **Time-management (`TM_*`) tunes require scaled real-clock proofs,** never node-clock proofs. Keep them out of node-clock-proved search tunes.
+- **Evaluate long SPSA checkpoints on hours versus Elo before queuing.** Feature and table work takes priority whenever it delivers more Elo per cluster-hour. Re-evaluate checkpoints before major releases or during worker-idle phases.
 - **A tune keeps one set of values and grows it.** A value leaves the set when a test of that value fails.
 - **Test a new form alone against main first.** Once it is admitted, its values join the next tune's set.
 - **A form that failed alone may go inside a tune of the whole set,** one form per tune. The tune's proof judges it.
 - **Remove a form's avoidable code cost before its test.**
 - **Size a tune by its total games.** A value's resolution follows the total, whatever the count of values.
-- **Write tuned values into the engine itself,** as a commit.
-- **Fit the king-bucketed piece-square tables with `tools/psqt/`,** from labeled positions and this tree's eval. Read the eval's metadata again after any eval change.
 - **A fit's loss ranks fits, and its proof is the SPRT against main,** as for a tune.
+- **Write tuned values into the engine itself,** as a commit. Record shipped fits and shipped SPSA checkpoints manually in `results/tuning.md`; auto-writing `results/tuning.md` is retired.
 - **Agree a tune's map, its game count and its clock with the user before it starts.**
 
 ## Testing a change
