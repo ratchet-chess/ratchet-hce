@@ -119,6 +119,7 @@ import {
   PF_PROBCUT_TRIED,
   PF_RAZOR_DROP,
   PF_RAZOR_FAIL,
+  Q_PROBE,
   SH_BAD_NOISY_FUT,
   SH_FUTILITY,
   SH_HIST_PRUNE,
@@ -150,6 +151,13 @@ import {
   S_RFP,
   S_SEE_NOISY,
   S_SEE_QUIET,
+  S_TT_CHECK,
+  S_TT_CUT_EXACT,
+  S_TT_CUT_HIGH,
+  S_TT_CUT_LOW,
+  S_TT_CUT_SURPLUS,
+  S_TT_PROBE,
+  S_TT_QS,
   T_ALPHA_RAISE,
   T_CUT_NODE,
   T_EARLY_STAGE,
@@ -897,6 +905,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   const check = hash == knownCheckKey ? knownCheck : inCheck();
   const excl = excludedAt[p];
   const tt = ttProbe(excl ? hash ^ (<u64>excl * EXCLUDED_MIX) : hash);
+  if (isDefined(STATS)) statHit(statBin(S_TT_PROBE, depth), tt != 0);
   let tMove = 0;
   let tScore = 0;
   if (tt != 0) {
@@ -915,6 +924,12 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       // Stockfish 11 update_quiet_stats. Features: History_Heuristic, Killer_Heuristic.
       if (isDefined(SHADOW)) {
         if (shadowActive()) return tScore;
+      }
+      if (isDefined(STATS)) {
+        const high = tScore >= beta;
+        statHit(statBin(high ? S_TT_CUT_HIGH : S_TT_CUT_LOW, depth), cutNode);
+        if (ttEntryBound(tt) == BOUND_EXACT) statHit(statBin(S_TT_CUT_EXACT, depth), high);
+        statHit(statBin(S_TT_CUT_SURPLUS, ttEntryDepth(tt) - depth), !high && cutNode);
       }
       if (tScore >= beta) {
         const rawM = ttEntryMove(tt);
@@ -960,6 +975,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   }
   let preFlags = 0;
   if (isDefined(STATS)) {
+    if (check) statHit(statBin(S_TT_CHECK, depth), tt != 0);
     const nSlot = p + (excl != 0 ? 128 : 0);
     statSet(X_NODE_PRE_NODES + nSlot, 0);
     statSet(X_NODE_NMP_SCORE + nSlot, 0);
@@ -2017,11 +2033,15 @@ function qsearch(alpha: i32, beta: i32): i32 {
   if (p >= PLY_GUARD) return check ? 0 : evalCached();
 
   const tt = ttProbe(hash);
+  if (isDefined(STATS)) statHit(S_TT_QS + Q_PROBE, tt != 0);
   let tScore = 0;
   let ttPvFlag = pvNode;
   if (tt != 0) {
     tScore = scoreFromTT(ttEntryScore(tt), p);
-    if (!pvNode && halfmove < 90 && boundCuts(ttEntryBound(tt), tScore, alpha, beta)) return tScore;
+    if (!pvNode && halfmove < 90 && boundCuts(ttEntryBound(tt), tScore, alpha, beta)) {
+      if (isDefined(STATS)) statHit(S_TT_QS + ttEntryBound(tt), ttEntryDepth(tt) > 0);
+      return tScore;
+    }
     if (LMR_TT_PV != 0 && ttEntryPv(tt)) ttPvFlag = true;
   }
 

@@ -315,6 +315,26 @@ export const S_LMR_TERM = 576;
 export const S_LMR_HISTORY = 608;
 /** a cut in the move loop, by the cutting move's picker stage: its count of moves played */
 export const S_CUT_STAGE = 640;
+/** the table's probe in the main search, by depth: the probe, and its hit */
+export const S_TT_PROBE = 672;
+/** a table cut at or above beta, by depth: the cut, and the cuts at a node expected to cut */
+export const S_TT_CUT_HIGH = 704;
+/** a table cut at or below alpha, by depth: the cut, and the cuts at a node expected to cut */
+export const S_TT_CUT_LOW = 736;
+/** a table cut on an exact entry, by depth: the cut, and the cuts at or above beta */
+export const S_TT_CUT_EXACT = 768;
+/** a table cut, by the stored depth less the node's: the cut, and the fail lows at a node expected to cut */
+export const S_TT_CUT_SURPLUS = 800;
+/** quiescence's table use, by Q_ below */
+export const S_TT_QS = 832;
+/** a node in check that the table did not cut, by depth: the node, and its hit; such a node has no entry record */
+export const S_TT_CHECK = 864;
+
+/** S_TT_QS's slots: the probe and its hit; a cut by the entry's bound, and the cuts on an entry the search stored */
+export const Q_PROBE = 0;
+export const Q_CUT_UPPER = 1;
+export const Q_CUT_LOWER = 2;
+export const Q_CUT_EXACT = 3;
 
 /** LMR's terms, as offsets from S_LMR_TERM */
 export const T_EARLY_STAGE = 0;
