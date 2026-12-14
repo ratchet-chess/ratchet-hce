@@ -14,6 +14,8 @@
  *   --stride <n>         lines: take every n-th game from --pgn (default 1; 2 skips color-swapped pairs)
  *   --from <ply>         lines: each game's first searched ply (default: its first move not marked {book})
  *   --plies <n|all>      lines: plies searched per game, or `all` to game end (default 16)
+ *   --ply-step <n>       lines: search every n-th ply from --from (default 1; 2 searches one side's moves, so the
+ *                        tables carry what a game's would)
  *   --per-game           lines: write one binary log per game (`game-00.bin`, ...), for parallel game-ID replay
  *   --workers <n>        worker threads over independent units (default 1; cold/suite/lines units match --workers 1)
  *   --log <kinds>        the record kinds to log, comma-separated numbers (default none: counters only)
@@ -396,6 +398,8 @@ if (!isMainThread) {
   const plies = allPlies ? 0 : Number(pliesArg);
   if (!allPlies && (!Number.isInteger(plies) || plies < 1))
     throw new Error("--plies must be a positive integer or all");
+  const plyStep = Number(opt("--ply-step") ?? 1);
+  if (!Number.isInteger(plyStep) || plyStep < 1) throw new Error("--ply-step must be a positive integer");
   const perGame = has("--per-game");
   const workers = Number(opt("--workers") ?? 1);
   if (!Number.isInteger(workers) || workers < 1) throw new Error("--workers must be a positive integer");
@@ -487,9 +491,9 @@ if (!isMainThread) {
     return parsed.map((g, i) => {
       const unbooked = g.comments.findIndex((c) => c !== "book");
       const from = fromArg !== undefined ? Number(fromArg) : Math.max(0, unbooked);
-      const end = allPlies ? g.moves.length : Math.min(from + plies, g.moves.length);
+      const end = allPlies ? g.moves.length : Math.min(from + plies * plyStep, g.moves.length);
       const searches: Search[] = [];
-      for (let k = from; k < end; k++) {
+      for (let k = from; k < end; k += plyStep) {
         searches.push({ index: i, ply: k, fen: g.fen, moves: g.moves.slice(0, k), cleared: k === from, fresh: false });
       }
       return { unitIndex: i, pgnIndex: selected[i].pgnIndex, from, searches, logPath: "" };
@@ -514,6 +518,7 @@ if (!isMainThread) {
     ...(workers > 1 ? { workers } : {}),
     ...(shadowActive ? { shadowRate, shadowDeepRate, shadowCap, shadowSites } : {}),
     ...(pgn ? { pgn, skip, stride, games, plies: allPlies ? "all" : plies, perGame } : {}),
+    ...(plyStep > 1 ? { plyStep } : {}),
   };
 
   for (const mode of modes) {
