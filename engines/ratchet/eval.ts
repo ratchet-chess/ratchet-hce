@@ -51,9 +51,9 @@ import {
   ppRelRestoreVal,
   ppRelScratch,
 } from "./pprel";
-import { initPsq, recordPsqParts, scratchPsq } from "./psq";
-import { resolvePsq } from "./state";
-import { S, egOf, mgOf } from "./score";
+import { initPsq, recordPsqParts, scratchMat, scratchPsq } from "./psq";
+import { mat, resolvePsq } from "./state";
+import { S, egOf, egOf64, mgOf, mgOf64 } from "./score";
 import {
   B_BASE,
   B_DRAWN,
@@ -697,13 +697,14 @@ function evalScratch(): i32 {
   if (phase > PHASE_MAX) phase = PHASE_MAX;
   const wKing = <i32>ctz(bb[KING]);
   const bKing = <i32>ctz(bb[8 | KING]);
+  const m = cached ? mat : scratchMat();
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
   const ppr = cached ? ppRelEval(minors | rooks | queens) : ppRelScratch();
   const pt = cached ? pieceTerms(wKing, bKing, pawns, phase) : pieceTermsScratch(wKing, bKing, pawns, phase);
   const s = psq + kp + pnp + ppr + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
-  let v = mgOf(s) + kingSafetyMg;
+  let v = mgOf64(m) + mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
     statSet(X_EVAL + E_EG, 0);
@@ -718,15 +719,15 @@ function evalScratch(): i32 {
   }
   // at the full phase the endgame half weighs nothing
   if (phase < PHASE_MAX) {
-    let eg = egOf(s) + kingSafetyEg;
-    eg += complexity(eg, pawns);
+    const egRaw = egOf64(m) + egOf(s) + kingSafetyEg;
+    let eg = egRaw + complexity(egRaw, pawns);
     let scale = cannotWin(v, eg, wKing, bKing, phase);
     const whole = scale >= 0;
     if (!whole) scale = endgameScale(eg, wKing, bKing, phase);
     if (isDefined(STATS)) {
       statSet(X_EVAL + E_EG, eg);
       statSet(X_EVAL + E_SCALE, scale);
-      statSet(X_EVAL + E_COMPLEXITY_EG, eg - (egOf(s) + kingSafetyEg));
+      statSet(X_EVAL + E_COMPLEXITY_EG, eg - egRaw);
     }
     const egScaled = eg * scale;
     eg = (egScaled + ((egScaled >> 31) & 255)) >> 8;

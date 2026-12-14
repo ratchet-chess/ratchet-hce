@@ -27,7 +27,7 @@ import {
 } from "./psq-tables";
 import { pnpSideScratch } from "./pnp";
 import { ppRelSideScratch } from "./pprel";
-import { S, egOf, mgOf } from "./score";
+import { S, S64, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
 /** number of expanded (qstate, bucket, flip) states: 64 per queen state */
@@ -35,8 +35,8 @@ const KB_STATES = KB_QSTATES * KB_BUCKETS * 2;
 /** stride of one expanded state: 16 piece codes x 64 board squares */
 const STATE_STRIDE = 16 * 64;
 
-/** packed signed (MAT + KB_BASE) per piece code (0..15): positive for White, negative for Black, 0 for kings */
-export const MAT_SIGNED = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+/** wide packed signed (MAT + KB_BASE) per piece code (0..15): positive for White, negative for Black, 0 for kings */
+export const MAT_SIGNED = changetype<StaticArray<i64>>(memory.data(sizeof<i64>() * 16, 8));
 /** packed king PSQT (KING + KB_KING) indexed by expanded state (wBase >> 10 / bBase >> 10); KING_B is pre-negated */
 export const KING_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_STATES));
 export const KING_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_STATES));
@@ -73,7 +73,7 @@ const STATE_ENE_OFF = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * K
 export function initPsq(): void {
   for (let i = 0; i < 16; i++) MAT_SIGNED[i] = 0;
   for (let type = PAWN; type <= QUEEN; type++) {
-    const v = S(MAT_MG[type] + KB_BASE_MG[type], MAT_EG[type] + KB_BASE_EG[type]);
+    const v = S64(MAT_MG[type] + KB_BASE_MG[type], MAT_EG[type] + KB_BASE_EG[type]);
     MAT_SIGNED[type] = v;
     MAT_SIGNED[8 | type] = -v;
   }
@@ -201,14 +201,14 @@ export function refreshPsqB(bBase: i32): i32 {
   return acc;
 }
 
-/** signed material from the bitboards (White's view) */
-export function scratchMat(): i32 {
+/** wide packed signed material from the bitboards (White's view) */
+export function scratchMat(): i64 {
   return (
-    MAT_SIGNED[PAWN] * (<i32>popcnt(bb[PAWN]) - <i32>popcnt(bb[8 | PAWN])) +
-    MAT_SIGNED[KNIGHT] * (<i32>popcnt(bb[KNIGHT]) - <i32>popcnt(bb[8 | KNIGHT])) +
-    MAT_SIGNED[BISHOP] * (<i32>popcnt(bb[BISHOP]) - <i32>popcnt(bb[8 | BISHOP])) +
-    MAT_SIGNED[ROOK] * (<i32>popcnt(bb[ROOK]) - <i32>popcnt(bb[8 | ROOK])) +
-    MAT_SIGNED[QUEEN] * (<i32>popcnt(bb[QUEEN]) - <i32>popcnt(bb[8 | QUEEN]))
+    MAT_SIGNED[PAWN] * <i64>(<i32>popcnt(bb[PAWN]) - <i32>popcnt(bb[8 | PAWN])) +
+    MAT_SIGNED[KNIGHT] * <i64>(<i32>popcnt(bb[KNIGHT]) - <i32>popcnt(bb[8 | KNIGHT])) +
+    MAT_SIGNED[BISHOP] * <i64>(<i32>popcnt(bb[BISHOP]) - <i32>popcnt(bb[8 | BISHOP])) +
+    MAT_SIGNED[ROOK] * <i64>(<i32>popcnt(bb[ROOK]) - <i32>popcnt(bb[8 | ROOK])) +
+    MAT_SIGNED[QUEEN] * <i64>(<i32>popcnt(bb[QUEEN]) - <i32>popcnt(bb[8 | QUEEN]))
   );
 }
 
@@ -219,7 +219,7 @@ export function scratchMat(): i32 {
   return base + 48 + ((t - 1) << 6) + sq;
 }
 
-/** the packed material and PSQT sum of the board, recomputed live from params.ts and psq-tables.ts */
+/** the packed PSQT sum of the board (without material), recomputed live from params.ts and psq-tables.ts */
 export function scratchPsq(): i32 {
   const wKing = <i32>ctz(bb[KING]);
   const bKing = <i32>ctz(bb[8 | KING]);
@@ -229,16 +229,6 @@ export function scratchPsq(): i32 {
   const wkIdx = (wQs << 6) + wKing;
   const bkIdx = (bQs << 6) + bRel;
   let acc =
-    S(MAT_MG[PAWN] + KB_BASE_MG[PAWN], MAT_EG[PAWN] + KB_BASE_EG[PAWN]) *
-      (<i32>popcnt(bb[PAWN]) - <i32>popcnt(bb[8 | PAWN])) +
-    S(MAT_MG[KNIGHT] + KB_BASE_MG[KNIGHT], MAT_EG[KNIGHT] + KB_BASE_EG[KNIGHT]) *
-      (<i32>popcnt(bb[KNIGHT]) - <i32>popcnt(bb[8 | KNIGHT])) +
-    S(MAT_MG[BISHOP] + KB_BASE_MG[BISHOP], MAT_EG[BISHOP] + KB_BASE_EG[BISHOP]) *
-      (<i32>popcnt(bb[BISHOP]) - <i32>popcnt(bb[8 | BISHOP])) +
-    S(MAT_MG[ROOK] + KB_BASE_MG[ROOK], MAT_EG[ROOK] + KB_BASE_EG[ROOK]) *
-      (<i32>popcnt(bb[ROOK]) - <i32>popcnt(bb[8 | ROOK])) +
-    S(MAT_MG[QUEEN] + KB_BASE_MG[QUEEN], MAT_EG[QUEEN] + KB_BASE_EG[QUEEN]) *
-      (<i32>popcnt(bb[QUEEN]) - <i32>popcnt(bb[8 | QUEEN])) +
     S(KING_MG[wKing] + <i32>KB_KING_MG[wkIdx], KING_EG[wKing] + <i32>KB_KING_EG[wkIdx]) -
     S(KING_MG[bRel] + <i32>KB_KING_MG[bkIdx], KING_EG[bRel] + <i32>KB_KING_EG[bkIdx]);
 

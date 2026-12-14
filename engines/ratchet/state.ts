@@ -49,8 +49,8 @@ import { KB_QSTATES } from "./psq-tables";
 
 const FLAG_RARE = FLAG_CASTLE | FLAG_EP | (7 << 12);
 
-/** signed packed material, White's view */
-let mat: i32 = 0;
+/** wide packed signed material, White's view (i64 S64 so extreme material never wraps i16) */
+export let mat: i64 = 0;
 /** White's and pre-negated Black's king-perspective sums (including king PSQT); wBase/bBase < 0 marks dirty */
 let psqW: i32 = 0;
 let psqB: i32 = 0;
@@ -79,7 +79,7 @@ export let minorKey: u64 = 0;
  * likewise). Feature: Static_Evaluation_Correction_History.
  */
 export let majorKey: u64 = 0;
-/** per-ply saved state, one 64-byte cache line per ply (5 u64 keys in slots 0..4, 5 i32 words in slots 10..14) */
+/** per-ply saved state, one 64-byte cache line per ply (6 u64 words in slots 0..5, 4 i32 words in slots 12..15) */
 const stateMem = memory.data(64 * (MAX_PLY + 1), 64);
 const stateU64 = changetype<StaticArray<u64>>(stateMem);
 const stateI32 = changetype<StaticArray<i32>>(stateMem);
@@ -88,7 +88,7 @@ const stateI32 = changetype<StaticArray<i32>>(stateMem);
 const MINOR_TYPES = (1 << KNIGHT) | (1 << BISHOP) | (1 << KING);
 const MAJOR_TYPES = (1 << ROOK) | (1 << QUEEN) | (1 << KING);
 
-/** returns the packed material + queen-state king-bucketed PSQT sum, refreshing any dirty perspective */
+/** returns the packed queen-state king-bucketed PSQT sum (without material), refreshing any dirty perspective */
 export function resolvePsq(wKing: i32, bKing: i32): i32 {
   if (wBase < 0) {
     wBase = STATE_W[wKing] + (wQState() << 16);
@@ -98,7 +98,7 @@ export function resolvePsq(wKing: i32, bKing: i32): i32 {
     bBase = STATE_B[bKing] + (bQState() << 16);
     psqB = refreshPsqB(bBase);
   }
-  return mat + psqW + psqB;
+  return psqW + psqB;
 }
 
 /** sets the accumulators and the keys from the board, at a search's root */
@@ -122,10 +122,10 @@ export function setPawnKey(key: u64): void {
   pawnKey = key;
 }
 
-/** loads a precomputed packed PSQ sum with clean perspectives, for the eval bench */
-export function setBenchPsq(packed: i32): void {
-  mat = packed;
-  psqW = 0;
+/** loads precomputed wide material and packed PSQ sums with clean perspectives, for the eval bench */
+export function setBenchPsq(m: i64, packed: i32): void {
+  mat = m;
+  psqW = packed;
   psqB = 0;
   wBase = 0;
   bBase = 0;
@@ -190,12 +190,12 @@ export function scratchNonPawnKey(color: i32): u64 {
   stateU64[k + 2] = nonPawnKey[1];
   stateU64[k + 3] = minorKey;
   stateU64[k + 4] = majorKey;
+  stateU64[k + 5] = <u64>mat;
   const p = ply << 4;
-  stateI32[p + 10] = mat;
-  stateI32[p + 11] = psqW;
-  stateI32[p + 12] = psqB;
-  stateI32[p + 13] = wBase;
-  stateI32[p + 14] = bBase;
+  stateI32[p + 12] = psqW;
+  stateI32[p + 13] = psqB;
+  stateI32[p + 14] = wBase;
+  stateI32[p + 15] = bBase;
 }
 
 @inline function restoreState(): void {
@@ -205,12 +205,12 @@ export function scratchNonPawnKey(color: i32): u64 {
   nonPawnKey[1] = stateU64[k + 2];
   minorKey = stateU64[k + 3];
   majorKey = stateU64[k + 4];
+  mat = <i64>stateU64[k + 5];
   const p = ply << 4;
-  mat = stateI32[p + 10];
-  psqW = stateI32[p + 11];
-  psqB = stateI32[p + 12];
-  wBase = stateI32[p + 13];
-  bBase = stateI32[p + 14];
+  psqW = stateI32[p + 12];
+  psqB = stateI32[p + 13];
+  wBase = stateI32[p + 14];
+  bBase = stateI32[p + 15];
 }
 
 /** invalidates perspective(s) whose queen-presence state changes when `color` gains or loses its only queen */

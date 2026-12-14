@@ -1162,7 +1162,7 @@ Used in: `search.ts` ttAdjustedEval.
 
 ## Tapered_Eval
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, evalWith; `explain-trace.ts` header; `explain.ts` header; `score.ts` header.
+Used in: `eval.ts` header, cannotWin, evalWith; `explain-trace.ts` header; `explain.ts` header; `score.ts` HALF_I64.
 <!-- /used-in -->
 - 1987, Stanback, *GNU Chess*, comp.sources.games v03i038–041 (posted 1988-01-12): UpdateWeights sets a stage from 0
   to 10 by both sides' piece material, pawns and kings out, and BlendBoard interpolates the king's opening and ending
