@@ -894,10 +894,10 @@ export const HIST_ALPHA_BONUS = 67;
 
 /**
  * qsearch futility, the per-capture shape of Stash f91e750 qsearch: a capture that gives no check is skipped if stand
- * pat + its victim's MAT_EG + QS_DELTA cannot reach alpha. QS_DELTA is Stash's 98 at its PAWN_MG_SCORE 103, where
- * vendor/cpw/pages/Delta_Pruning.wiki names 200 centipawns, which is 800 here. The victim is in the eval's unit, as
- * stand pat and alpha are, so SEE_VALUE, which is narrower, does not fit this test. Ethereal 12.75 qsearch's one test
- * per node, on the best capture, is the form rejected.
+ * pat + its victim's effective endgame value (MAT_EG + KB_BASE_EG) + QS_DELTA cannot reach alpha. QS_DELTA is Stash's
+ * 98 at its PAWN_MG_SCORE 103, where vendor/cpw/pages/Delta_Pruning.wiki names 200 centipawns, which is 800 here. The
+ * victim is in the eval's unit, as stand pat and alpha are, so SEE_VALUE, which is narrower, does not fit this test.
+ * Ethereal 12.75 qsearch's one test per node, on the best capture, is the form rejected.
  * QS_SEE 1: when stand pat + QS_DELTA alone cannot reach alpha, a capture that wins nothing by SEE is skipped too
  * (Stash 007850d qsearch); 0 turns it off.
  * Features: Delta_Pruning, Quiescence_Search.
