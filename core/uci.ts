@@ -580,11 +580,12 @@ function go(): void {
 }
 
 const RULES = ["none", "soft", "hard-between", "hard-inside", "host", "nodes"];
+const CAPS = ["none", "one", "share", "hard"];
 
 /**
  * `info string pgncomment tm ...`: the rule that ended the search, the clock's milliseconds it took, the two
- * limits, the soft limit's score and node factors, and the iterations the veto carried past the soft limit
- * (host/uci/worker.ts go).
+ * limits, the soft limit's score and node factors, the veto count, the raw best-move node share, and the
+ * startClock cap hit (host/uci/worker.ts go).
  */
 function timeTrace(): void {
   const rule = <i32>engine.timeTrace(0);
@@ -602,6 +603,13 @@ function timeTrace(): void {
   putRounded(engine.timeTrace(5), 3);
   put(" veto=");
   putInt(<i64>engine.timeTrace(6));
+  const bs = engine.timeTrace(7);
+  put(" bs=");
+  if (bs < 0) put("none");
+  else putRounded(bs, 3);
+  const cap = <i32>engine.timeTrace(8);
+  put(" cap=");
+  put(cap >= 0 && cap < CAPS.length ? CAPS[cap] : "none");
   endLine();
 }
 

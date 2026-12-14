@@ -161,6 +161,8 @@ export interface TimeTrace {
   score: number;
   node: number;
   veto: number;
+  bestShare: number | null;
+  cap: "none" | "one" | "share" | "hard";
 }
 
 /** Called after each iteration whose line is kept, finished or cut, with its score and nodes so far; a report only. */
@@ -435,7 +437,19 @@ export class Engine {
     if (!s.timeTrace) return undefined;
     const t = (f: number) => s.timeTrace!(f);
     const rule = (["none", "soft", "hard-between", "hard-inside", "host", "nodes"] as const)[t(0)] ?? "none";
-    return { rule, elapsed: t(1), soft: t(2), hard: t(3), score: t(4), node: t(5), veto: t(6) };
+    const bs = t(7);
+    const cap = (["none", "one", "share", "hard"] as const)[t(8)] ?? "none";
+    return {
+      rule,
+      elapsed: t(1),
+      soft: t(2),
+      hard: t(3),
+      score: t(4),
+      node: t(5),
+      veto: t(6),
+      bestShare: bs < 0 ? null : bs,
+      cap,
+    };
   }
 
   /** the table's fill by the current search, in permille, or undefined for a build that does not report it */

@@ -129,9 +129,10 @@ function go(limits: GoLimits): void {
   const t = timeRecord ? engine.timeTrace() : undefined;
   if (t) {
     const f = (x: number, places: number) => (x > 1e15 ? "none" : String(Math.round(x * 10 ** places) / 10 ** places));
+    const bs = t.bestShare === null ? "none" : f(t.bestShare, 3);
     port.postMessage(
       `info string pgncomment tm rule=${t.rule} el=${f(t.elapsed, 1)} soft=${f(t.soft, 1)}` +
-        ` hard=${f(t.hard, 1)} score=${f(t.score, 3)} node=${f(t.node, 3)} veto=${t.veto}`,
+        ` hard=${f(t.hard, 1)} score=${f(t.score, 3)} node=${f(t.node, 3)} veto=${t.veto} bs=${bs} cap=${t.cap}`,
     );
   }
   port.postMessage(`bestmove ${best ? moveToUci(best) : "0000"}`);

@@ -15,10 +15,10 @@
  * eval of the current position for the side to move, as the host reports it.
  *
  * TimeRecord is offered only by a build that keeps a record of its time use, the Ratchet engine. When it is on, each
- * search prints `info string pgncomment tm rule= el= soft= hard= score= node= veto=`: the rule that ended the search,
- * the clock's milliseconds it took, the two limits, the soft limit's score and node factors, and the iterations the
- * veto carried past the soft limit (engines/ratchet/time.ts timeTrace). fastchess's `-pgnout match_line=` copies the
- * line into the move's comment.
+ * search prints `info string pgncomment tm rule= el= soft= hard= score= node= veto= bs= cap=`: the rule that ended the
+ * search, the clock's milliseconds it took, the two limits, the soft limit's score and node factors, the veto count,
+ * the raw best-move node share, and the startClock cap hit (engines/ratchet/time.ts timeTrace). fastchess's `-pgnout
+ * match_line=` copies the line into the move's comment.
  *
  * --nodestime N times the engine in nodes, N per millisecond of its own clock
  * (worker.ts). It is for test matches, so it is a launcher argument, not a UCI

@@ -946,51 +946,56 @@ export const CORR_STEP_CONT = 21;
 export const CORR_HUBER = 491;
 
 // ---------------------------------------------------------------- time
+// Integer-scaled constants so tuning builds expose every time parameter as a standard UCI spin option.
 
 /**
- * Weiss c735b8f InitTimeManagement: sudden death uses a share of the time left,
- * at most 0.2 of the clock; its 0.022 scaled so that the soft limit's score
- * factor keeps mean time use. Feature: Time_Management.
+ * Weiss c735b8f InitTimeManagement: sudden death uses a share of the time left
+ * (out of 10000), at most TM_SHARE_CAP (out of 1000) of the clock; its 0.022
+ * scaled so that the soft limit's score factor keeps mean time use. Feature: Time_Management.
  */
-export const TM_SHARE = 0.0296;
-export const TM_SHARE_CAP = 0.2;
-/** with moves to go, 0.7 over min(moves to go, 50) (Weiss c735b8f InitTimeManagement). Feature: Time_Management. */
-export const TM_MTG_SHARE = 0.7;
+export const TM_SHARE = 296;
+export const TM_SHARE_CAP = 200;
+/**
+ * With moves to go, share out of 1000 over min(moves to go, TM_MTG_CAP)
+ * (Weiss c735b8f InitTimeManagement). Feature: Time_Management.
+ */
+export const TM_MTG_SHARE = 700;
 export const TM_MTG_CAP = 50;
 /** the increments counted ahead (Weiss c735b8f InitTimeManagement's 50). Feature: Time_Management. */
-export const TM_INC_MOVES = 50.0;
+export const TM_INC_MOVES = 50;
 /**
- * With an increment under the overhead, the moves counted ahead per millisecond
- * of clock: Stockfish 23493de0 TimeManagement::init's one per 20 ms, so the
- * count falls under one second. Feature: Time_Management.
+ * With an increment under the overhead, moves counted ahead per millisecond of
+ * clock (out of 1000): Stockfish 23493de0 TimeManagement::init's one per 20 ms,
+ * so the count falls under one second. Feature: Time_Management.
  */
-export const TM_INC_MOVES_PER_MS = 0.05;
+export const TM_INC_MOVES_PER_MS = 50;
 /**
- * Hard limit: 5 times the soft one, at most 0.8 of the clock
- * (Weiss c735b8f InitTimeManagement). Feature: Time_Management#Soft_Bound.
+ * Hard limit: multiplier (out of 1000) of the soft limit, at most TM_HARD_CAP
+ * (out of 1000) of the clock (Weiss c735b8f InitTimeManagement). Feature: Time_Management#Soft_Bound.
  */
-export const TM_HARD_MUL = 5.0;
-export const TM_HARD_CAP = 0.8;
+export const TM_HARD_MUL = 5000;
+export const TM_HARD_CAP = 800;
 /** clock milliseconds held back per move for the host and the match runner */
-export const TM_OVERHEAD = 10.0;
+export const TM_OVERHEAD = 10;
 /**
- * Node share of the best move, Weiss 1401211 IterativeDeepening's form with Weiss 693b322 IterativeDeepening's values:
- * stop past soft * (0.52 + 3.73 * (1 - share)). 1401211 measured 0.5 + 2.5 beside its live `uncertain` veto; 693b322
- * tuned these after Weiss 7608ca3 AspirationWindow left that veto always false. Feature: Best_Move_Node_Share.
+ * Node share of the best move (out of 1000), Weiss 1401211 IterativeDeepening's form with Weiss 693b322
+ * IterativeDeepening's values: stop past soft * (0.52 + 3.73 * (1 - share)). 1401211 measured 0.5 + 2.5 beside its
+ * live `uncertain` veto; 693b322 tuned these after Weiss 7608ca3 AspirationWindow left that veto always false.
+ * Feature: Best_Move_Node_Share.
  */
-export const TM_NODE_BASE = 0.52;
-export const TM_NODE_MUL = 3.73;
+export const TM_NODE_BASE = 520;
+export const TM_NODE_MUL = 3730;
 /**
- * Score fall over three iterations, Berserk 787b2e1b Search: the soft limit
- * times 0.1127 + 0.0262 per centipawn, within 0.5028 and 1.6561; an NNUE-era
- * value, read as 4 units per centipawn. Feature: Extra_Time_on_Falling_Score.
+ * Score fall over three iterations, Berserk 787b2e1b Search: base, min, and max
+ * out of 10000, per-unit slope out of 100000 (0.1127 + 0.0262 per centipawn,
+ * within 0.5028 and 1.6561 at 4 units per centipawn). Feature: Extra_Time_on_Falling_Score.
  */
-export const TM_FALL_BASE = 0.1127;
-export const TM_FALL_PER = 0.00655;
-export const TM_FALL_MIN = 0.5028;
-export const TM_FALL_MAX = 1.6561;
+export const TM_FALL_BASE = 1127;
+export const TM_FALL_PER = 655;
+export const TM_FALL_MIN = 5028;
+export const TM_FALL_MAX = 16561;
 /**
- * The soft limit with one legal move, Weiss d7d1334 IterativeDeepening's cap.
+ * The soft limit in milliseconds with one legal move, Weiss d7d1334 IterativeDeepening's cap.
  * Feature: Time_Management#Premature_Termination.
  */
-export const TM_ONE_MOVE = 500.0;
+export const TM_ONE_MOVE = 500;

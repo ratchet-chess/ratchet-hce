@@ -66,11 +66,17 @@ const RULE_HARD_BETWEEN = 2;
 const RULE_HARD_INSIDE = 3;
 const RULE_HOST = 4;
 const RULE_NODES = 5;
+const CAP_NONE = 0;
+const CAP_ONE = 1;
+const CAP_SHARE = 2;
+const CAP_HARD = 3;
 let traceRule = RULE_NONE;
 let traceElapsed: f64 = 0;
 let traceScore: f64 = 1;
 let traceNode: f64 = 1;
 let traceVeto = 0;
+let traceBestShare: f64 = -1;
+let traceCap = CAP_NONE;
 
 /**
  * Sets the limits of one search from the host's (a limit not given is negative):
@@ -86,25 +92,56 @@ export function startClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: 
   traceScore = 1;
   traceNode = 1;
   traceVeto = 0;
+  traceBestShare = -1;
+  traceCap = CAP_NONE;
+  const overhead = <f64>TM_OVERHEAD;
   if (moveTimeMs >= 0) {
     soft = f64.MAX_VALUE;
-    hard = max<f64>(1, moveTimeMs - TM_OVERHEAD);
+    hard = max<f64>(1, moveTimeMs - overhead);
   } else if (timeMs >= 0) {
     const inc = max<f64>(0, incMs);
+    const hardCapFrac = <f64>TM_HARD_CAP / 1000.0;
+    const hardMul = <f64>TM_HARD_MUL / 1000.0;
     if (movesToGo > 0) {
       const mtg = <f64>min(movesToGo, TM_MTG_CAP);
-      const left = max<f64>(1, timeMs + mtg * (inc - TM_OVERHEAD));
-      soft = min<f64>(left * TM_MTG_SHARE / mtg, TM_HARD_CAP * timeMs);
+      const left = max<f64>(1, timeMs + mtg * (inc - overhead));
+      const rawSoft = (left * (<f64>TM_MTG_SHARE / 1000.0)) / mtg;
+      const capSoft = hardCapFrac * timeMs;
+      if (rawSoft >= capSoft) {
+        soft = capSoft;
+        traceCap = CAP_SHARE;
+      } else {
+        soft = rawSoft;
+      }
     } else {
       // Each move counted ahead brings one increment and costs one overhead. An increment under
       // the overhead leaves a net cost, and at the full count that cost is the whole of a low clock.
       // So the count then falls with the clock, and the cost is at most half of the clock.
-      const ahead = inc < TM_OVERHEAD ? min<f64>(TM_INC_MOVES, timeMs * TM_INC_MOVES_PER_MS) : TM_INC_MOVES;
-      const left = max<f64>(1, timeMs + ahead * (inc - TM_OVERHEAD));
-      soft = min<f64>(left * TM_SHARE, TM_SHARE_CAP * timeMs);
+      const incMoves = <f64>TM_INC_MOVES;
+      const ahead = inc < overhead ? min<f64>(incMoves, timeMs * (<f64>TM_INC_MOVES_PER_MS / 1000.0)) : incMoves;
+      const left = max<f64>(1, timeMs + ahead * (inc - overhead));
+      const rawSoft = left * (<f64>TM_SHARE / 10000.0);
+      const capSoft = (<f64>TM_SHARE_CAP / 1000.0) * timeMs;
+      if (rawSoft >= capSoft) {
+        soft = capSoft;
+        traceCap = CAP_SHARE;
+      } else {
+        soft = rawSoft;
+      }
     }
-    hard = max<f64>(1, min<f64>(TM_HARD_MUL * soft, TM_HARD_CAP * timeMs - TM_OVERHEAD));
-    if (legalMoves == 1) soft = min<f64>(soft, TM_ONE_MOVE);
+    const rawHard = hardMul * soft;
+    const capHard = hardCapFrac * timeMs - overhead;
+    if (rawHard >= capHard) {
+      hard = max<f64>(1, capHard);
+      if (traceCap == CAP_NONE) traceCap = CAP_HARD;
+    } else {
+      hard = max<f64>(1, rawHard);
+    }
+    const oneMove = <f64>TM_ONE_MOVE;
+    if (legalMoves == 1 && oneMove < soft) {
+      soft = oneMove;
+      traceCap = CAP_ONE;
+    }
   } else {
     timed = false;
   }
@@ -162,19 +199,22 @@ export function mayContinue(nodes: f64, bestShare: f64, uncertain: bool, score: 
   }
   if (!timed) return true;
   // a rise counts as no fall; before three iterations there is no window, so no factor
+  const fallMin = <f64>TM_FALL_MIN / 10000.0;
+  const fallMax = <f64>TM_FALL_MAX / 10000.0;
+  const fallBase = <f64>TM_FALL_BASE / 10000.0;
+  const fallPer = <f64>TM_FALL_PER / 100000.0;
   const scale: f64 =
-    scores >= 3
-      ? max<f64>(TM_FALL_MIN, min<f64>(TM_FALL_MAX, TM_FALL_BASE + TM_FALL_PER * <f64>max(0, score1 - score)))
-      : 1;
+    scores >= 3 ? max<f64>(fallMin, min<f64>(fallMax, fallBase + fallPer * <f64>max(0, score1 - score))) : 1;
   score1 = score2;
   score2 = score3;
   score3 = score;
   scores++;
-  const node = TM_NODE_BASE + TM_NODE_MUL * (1 - bestShare);
+  const node = <f64>TM_NODE_BASE / 1000.0 + (<f64>TM_NODE_MUL / 1000.0) * (1 - bestShare);
   const elapsed = hostClock(nodes) - start;
   traceElapsed = elapsed;
   traceScore = scale;
   traceNode = node;
+  traceBestShare = bestShare;
   if (elapsed >= hard) {
     traceRule = RULE_HARD_BETWEEN;
     return false;
@@ -192,8 +232,9 @@ export function mayContinue(nodes: f64, bestShare: f64, uncertain: bool, score: 
  * The last timed search's record, by field: 0 the rule that ended it (0 none: its depth, or no move to search; 1 the
  * soft limit; 2 the hard limit between iterations; 3 the hard limit inside one; 4 the host's stop; 5 the node limit),
  * 1 the clock's milliseconds it took, 2 the soft limit, 3 the hard limit, 4 the score factor, 5 the node factor, 6 the
- * iterations that went on past the soft limit because the best move had just changed. It shows a time rule that is
- * dead or wrong in a match's trace.
+ * iterations that went on past the soft limit because the best move had just changed, 7 the raw best-move node share
+ * (-1 when mayContinue did not run), and 8 the startClock cap hit (0 none, 1 one-move, 2 share, 3 hard). It shows a
+ * time rule that is dead or wrong in a match's trace.
  */
 export function timeTrace(field: i32): f64 {
   switch (field) {
@@ -204,6 +245,8 @@ export function timeTrace(field: i32): f64 {
     case 4: return traceScore;
     case 5: return traceNode;
     case 6: return <f64>traceVeto;
+    case 7: return traceBestShare;
+    case 8: return <f64>traceCap;
     default: return -1;
   }
 }
