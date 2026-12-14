@@ -487,10 +487,11 @@ export function initSearch(): void {
       LMR_NOISY_TBL[row | m] = <i16>(LMR_NOISY_BASE + logs / LMR_NOISY_DIV);
     }
   }
+  // Floor at 2 keeps depth-1 alpha-beta from collapsing to 1 quiet move under SPSA perturbations.
   for (let d = 1; d < LMP_ROW; d++) {
-    LMP[d] = max(1, (LMP_BASE + LMP_PER_DEPTH * d + LMP_PER_DEPTH_SQ * d * d) >> 10);
+    LMP[d] = max(2, (LMP_BASE + LMP_PER_DEPTH * d + LMP_PER_DEPTH_SQ * d * d) >> 10);
     LMP[LMP_ROW + d] = max(
-      1,
+      2,
       (LMP_IMPROVING_BASE + LMP_IMPROVING_PER_DEPTH * d + LMP_IMPROVING_PER_DEPTH_SQ * d * d) >> 10,
     );
   }
