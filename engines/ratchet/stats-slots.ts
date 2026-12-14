@@ -136,9 +136,10 @@ export const MO_EXTENDED = 32;
  */
 export const K_SHADOW = 13;
 /**
- * Regime 2 (out-of-tree deep verifier dump: RFP d >= 5, NMP cut, ProbCut cut): word 1 entryAt; 2 site | depth << 4 |
- * cutNode << 10 | side << 11 | castling << 12 | ep << 16 | halfmove << 23 | improving << 30 | pvNode << 31; 3 alpha;
- * 4 beta; 5 cutScore; 6 staticEval | pruneEval << 16; 7 probcutMove; 8 hashLo32; 9 hashHi32; 10 tMove; 11 tScore |
+ * Regime 2 (out-of-tree deep verifier dump: RFP d >= 5, NMP cut, ProbCut cut, and the move loop's cut as their
+ * control): word 1 entryAt; 2 site | depth << 4 | cutNode << 10 | side << 11 | castling << 12 | ep << 16 |
+ * halfmove << 23 | improving << 30 | pvNode << 31; 3 alpha; 4 beta; 5 cutScore; 6 staticEval | pruneEval << 16;
+ * 7 probcutMove, or at SH_LOOP_CUT the node's PF_ flags; 8 hashLo32; 9 hashHi32; 10 tMove; 11 tScore |
  * tBound << 16 | tDepth << 20; payload words 12..19 hold nibble-packed board[0..63], 20 parentMove, 21 gpStatic,
  * 22 ply | rootDepth << 8, 23 preLoopNodes
  */
@@ -155,6 +156,12 @@ export const SH_HIST_PRUNE = 6;
 export const SH_SEE_QUIET = 7;
 export const SH_SEE_NOISY = 8;
 export const SH_BAD_NOISY_FUT = 9;
+/**
+ * K_SHADOW_DEEP alone, and no pruning site: a fail high from the move loop at a node that is not a PV node, not in
+ * check and not an excluded search, at the depth the loop searched. The verifier's verdict on it is the rate at
+ * which the verifier contradicts the search's own result. 10 is taken: reverse futility's deep dump counts there.
+ */
+export const SH_LOOP_CUT = 11;
 
 /** K_SHADOW outcome flags (bits 12..19 of word 2) */
 export const SF_CAPPED = 1;

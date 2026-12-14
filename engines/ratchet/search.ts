@@ -124,6 +124,7 @@ import {
   SH_FUTILITY,
   SH_HIST_PRUNE,
   SH_LMP,
+  SH_LOOP_CUT,
   SH_NMP,
   SH_PROBCUT,
   SH_RAZOR,
@@ -1906,6 +1907,12 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   }
   if (isDefined(SHADOW)) {
     if (shadowActive()) return best;
+    if (best >= beta && !pvNode && !check && excl == 0 && depth >= NMP_DEPTH) {
+      logShadowDeep(
+        SH_LOOP_CUT, p, 0, depth, cutNode, pvNode, improving, alpha, beta, best, staticEval, pruneEval, preFlags,
+        tt != 0, tMove, tScore, ttEntryBound(tt), ttEntryDepth(tt), statGet(X_NODE_PRE_NODES + p),
+      );
+    }
   }
   // a cut far above beta counts as one from a ply deeper, for the bonus and the malus, Clockwork 641d9f5 bonus_depth.
   // Feature: History_Heuristic.
