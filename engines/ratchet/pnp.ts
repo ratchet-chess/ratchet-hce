@@ -133,7 +133,7 @@ export function setBenchPnp(packed: i32): void {
 }
 
 /** one piece `(us, pt)` at `sq` summed over all current pawns, in White's view */
-@inline function pieceVsPawns(us: i32, pt: i32, sq: i32): i32 {
+function pieceVsPawns(us: i32, pt: i32, sq: i32): i32 {
   const o = us << 3;
   const t = o ^ 8;
   const vflip = us == 0 ? 0 : 56;
@@ -144,14 +144,14 @@ export function setBenchPnp(packed: i32): void {
   const xor = vflip ^ pFlip;
   const rowOwn = changetype<usize>(PNP_SWAR) + (<usize>(((pt << 5) | pIdx32) << 9));
   let v = 0;
-  let p = bb[o | PAWN] & 0x00ffffffffffff00;
+  let p = unchecked(bb[o | PAWN]);
   while (p) {
     const s = <i32>ctz(p);
     p &= p - 1;
     v += load<i32>(rowOwn + (<usize>(s ^ xor) << 2));
   }
   const rowEne = rowOwn + 256;
-  p = bb[t | PAWN] & 0x00ffffffffffff00;
+  p = unchecked(bb[t | PAWN]);
   while (p) {
     const s = <i32>ctz(p);
     p &= p - 1;
@@ -161,7 +161,7 @@ export function setBenchPnp(packed: i32): void {
 }
 
 /** single-pass delta for moving one piece `(us, pt)` from `from` to `to` against current pawns, in White's view */
-@inline function pieceMoveDelta(us: i32, pt: i32, from: i32, to: i32): i32 {
+function pieceMoveDelta(us: i32, pt: i32, from: i32, to: i32): i32 {
   const o = us << 3;
   const t = o ^ 8;
   const vflip = us == 0 ? 0 : 56;
@@ -177,23 +177,23 @@ export function setBenchPnp(packed: i32): void {
   const toXor = vflip ^ toFlip;
   let v = 0;
   if (toFlip == frFlip) {
-    let p = bb[o | PAWN] & 0x00ffffffffffff00;
+    const diff = frRowOwn - toRowOwn;
+    let p = unchecked(bb[o | PAWN]);
     while (p) {
-      const off = <usize>((<i32>ctz(p) ^ toXor) << 2);
+      const ptr = toRowOwn + (<usize>((<i32>ctz(p) ^ toXor) << 2));
       p &= p - 1;
-      v += load<i32>(toRowOwn + off) - load<i32>(frRowOwn + off);
+      v += load<i32>(ptr) - load<i32>(ptr + diff);
     }
     const toRowEne = toRowOwn + 256;
-    const frRowEne = frRowOwn + 256;
-    p = bb[t | PAWN] & 0x00ffffffffffff00;
+    p = unchecked(bb[t | PAWN]);
     while (p) {
-      const off = <usize>((<i32>ctz(p) ^ toXor) << 2);
+      const ptr = toRowEne + (<usize>((<i32>ctz(p) ^ toXor) << 2));
       p &= p - 1;
-      v += load<i32>(toRowEne + off) - load<i32>(frRowEne + off);
+      v += load<i32>(ptr) - load<i32>(ptr + diff);
     }
   } else {
     const frXor = vflip ^ frFlip;
-    let p = bb[o | PAWN] & 0x00ffffffffffff00;
+    let p = unchecked(bb[o | PAWN]);
     while (p) {
       const s = <i32>ctz(p);
       p &= p - 1;
@@ -201,7 +201,7 @@ export function setBenchPnp(packed: i32): void {
     }
     const toRowEne = toRowOwn + 256;
     const frRowEne = frRowOwn + 256;
-    p = bb[t | PAWN] & 0x00ffffffffffff00;
+    p = unchecked(bb[t | PAWN]);
     while (p) {
       const s = <i32>ctz(p);
       p &= p - 1;
@@ -246,32 +246,28 @@ function pawnMoveDelta(pColor: i32, from: i32, to: i32): i32 {
   let v = 0;
   const wEne = pColor == 0 ? 0 : 48;
   const wTo = base + (<usize>(wEne + to - 8) << 10);
-  const wFr = base + (<usize>(wEne + from - 8) << 10);
+  const wDiff = (<usize>from - <usize>to) << 10;
   for (let pt = 0; pt < 4; pt++) {
-    let m = bb[pt + KNIGHT];
+    let m = unchecked(bb[pt + KNIGHT]);
     if (!m) continue;
-    const pOff = <usize>pt << 8;
-    const toP = wTo + pOff;
-    const frP = wFr + pOff;
+    const toP = wTo + (<usize>pt << 8);
     do {
-      const off = <usize>ctz(m) << 2;
+      const ptr = toP + (<usize>ctz(m) << 2);
       m &= m - 1;
-      v += load<i32>(toP + off) - load<i32>(frP + off);
+      v += load<i32>(ptr) - load<i32>(ptr + wDiff);
     } while (m);
   }
   const bEne = pColor == 1 ? 0 : 48;
   const bTo = base + (<usize>(bEne + (to ^ 56) - 8) << 10);
-  const bFr = base + (<usize>(bEne + (from ^ 56) - 8) << 10);
+  const bDiff = (<usize>(from ^ 56) - <usize>(to ^ 56)) << 10;
   for (let pt = 0; pt < 4; pt++) {
-    let m = bb[8 | (pt + KNIGHT)];
+    let m = unchecked(bb[8 | (pt + KNIGHT)]);
     if (!m) continue;
-    const pOff = <usize>pt << 8;
-    const toP = bTo + pOff;
-    const frP = bFr + pOff;
+    const toP = bTo + (<usize>pt << 8);
     do {
-      const off = <usize>(<i32>ctz(m) ^ 56) << 2;
+      const ptr = toP + (<usize>(<i32>ctz(m) ^ 56) << 2);
       m &= m - 1;
-      v -= load<i32>(toP + off) - load<i32>(frP + off);
+      v -= load<i32>(ptr) - load<i32>(ptr + bDiff);
     } while (m);
   }
   return v;
@@ -348,16 +344,16 @@ function applyOneMoveDelta(info: u32): i32 {
 @inline function evalPnpSideFull(us: i32): i32 {
   const o = us << 3;
   const t = o ^ 8;
-  const nBb = bb[o | KNIGHT];
-  const bBb = bb[o | BISHOP];
-  const rBb = bb[o | ROOK];
-  const qBb = bb[o | QUEEN];
+  const nBb = unchecked(bb[o | KNIGHT]);
+  const bBb = unchecked(bb[o | BISHOP]);
+  const rBb = unchecked(bb[o | ROOK]);
+  const qBb = unchecked(bb[o | QUEEN]);
   if (!(nBb | bBb | rBb | qBb)) return 0;
 
   const vflip = us == 0 ? 0 : 56;
   let ownL: u64 = 0;
   let ownR: u64 = 0;
-  let p = bb[o | PAWN] & 0x00ffffffffffff00;
+  let p = unchecked(bb[o | PAWN]);
   while (p) {
     const rp = <i32>ctz(p) ^ vflip;
     p &= p - 1;
@@ -366,7 +362,7 @@ function applyOneMoveDelta(info: u32): i32 {
   }
   let eneL: u64 = 0;
   let eneR: u64 = 0;
-  p = bb[t | PAWN] & 0x00ffffffffffff00;
+  p = unchecked(bb[t | PAWN]);
   while (p) {
     const rp = <i32>ctz(p) ^ vflip;
     p &= p - 1;
