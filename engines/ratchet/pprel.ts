@@ -157,7 +157,9 @@ export function setBenchPpRel(packed: i32): void {
   return h == 0 ? 0 : h > 0 ? v : -v;
 }
 
-/** one piece `(us, pt)` at `sq` summed against all current non-pawn/non-king pieces (skipping `skipMask`), White's view */
+/**
+ * One piece `(us, pt)` at `sq` summed against all current non-pawn/non-king pieces (skipping `skipMask`), White's view.
+ */
 function pieceVsCurrent(us: i32, pt: i32, sq: i32, skipMask: u64): i32 {
   const o = us << 3;
   const t = o ^ 8;
@@ -221,7 +223,9 @@ function pieceVsCurrent(us: i32, pt: i32, sq: i32, skipMask: u64): i32 {
   return v;
 }
 
-/** single-pass delta for moving one piece `(us, pt)` from `from` to `to` against all other current pieces, White's view */
+/**
+ * Single-pass delta for moving one piece `(us, pt)` from `from` to `to` against all other current pieces, White's view.
+ */
 function pieceMoveDelta(us: i32, pt: i32, from: i32, to: i32): i32 {
   const t = (us ^ 1) << 3;
   const notTo = ~bit(to);
