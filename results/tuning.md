@@ -21,6 +21,7 @@ Shipped full-set real-clock (`MODE=scaled`) SPSA checkpoints for search constant
 |---|---:|---:|---|---|---:|---|---|
 | Checkpoint Tune 1 | 68 | 100,000 | `14.4+0.144` scaled HASH 32 (`noob_4moves.epd`) | `24+0.24` H32: H1, nElo +15.8 ± 11.4, Elo +8.8 ± 6.3 (3,568g) | 1.025 | `a0c4848` | 2026-11-30 |
 | Checkpoint Tune 2 | 81 (12 basis groups) | 81,920 (60k STC + 21.9k LTC) | two-clock EB (`Fam+HT`): `8+0.08` H16 + `40+0.4` H64 scaled (`noob_4moves.epd`, `gamma 0.05`) | `60+0.6` H128: H1, nElo +46.2 ± 14.2, Elo +21.4 ± 6.6 (2,288g) | 0.998 | `35bc36f` | 2026-12-08 |
+| Checkpoint Tune 3 | 84 (12 basis groups) | 81,920 (60k STC + 21.9k LTC) | two-clock EB (`grouped_mix`/`damp_pv`, WH flips) + `rho=0.35` post-tune EB: `8+0.08` H16 + `40+0.4` H64 scaled (`noob_4moves.epd`, `gamma 0.05`) | `60+0.6` H128: H1, nElo +22.8 ± 11.3, Elo +9.3 ± 4.6 (3,616g) | 0.999 | `46d66c0` | 2026-12-15 |
 
 ## Legacy Texel fits (`tools/texel/main.ts`)
 
