@@ -956,11 +956,18 @@ export const CORR_HUBER = 491;
 export const TM_SHARE = 296;
 export const TM_SHARE_CAP = 200;
 /**
- * With moves to go, share out of 1000 over min(moves to go, TM_MTG_CAP)
- * (Weiss c735b8f InitTimeManagement). Feature: Time_Management.
+ * With moves to go, soft share out of 1000 over min(moves to go, TM_MTG_CAP) + TM_MTG_PAD
+ * (Ethereal 0e47e9b tm_init denominator pad; Weiss c735b8f InitTimeManagement's unpadded
+ * 0.7 / mtg hoards early clock, and an unpadded higher share spends the reserve too close to
+ * the control). The cyclic hard multiplier caps TM_HARD_MUL at (TM_MTG_HARD_BASE +
+ * TM_MTG_HARD_PER * mtg) / 1000 (Stockfish 19 TimeManagement::init maxScale 1.3 + 0.11 * mtg).
+ * Features: Time_Management, Time_Management#Soft_Bound.
  */
-export const TM_MTG_SHARE = 700;
+export const TM_MTG_SHARE = 1300;
 export const TM_MTG_CAP = 50;
+export const TM_MTG_PAD = 3;
+export const TM_MTG_HARD_BASE = 1300;
+export const TM_MTG_HARD_PER = 110;
 /** the increments counted ahead (Weiss c735b8f InitTimeManagement's 50). Feature: Time_Management. */
 export const TM_INC_MOVES = 50;
 /**

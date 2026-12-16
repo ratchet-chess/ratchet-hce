@@ -23,6 +23,11 @@
  * Ethereal 60f4d5c tm_init takes the overhead once from the clock, which changes the
  * limits on every clock.
  *
+ * With moves to go, the soft limit divides a padded horizon (Ethereal 0e47e9b tm_init)
+ * and the hard multiplier tapers toward the control (Stockfish 19 TimeManagement::init
+ * maxScale). Rejected: Weiss c735b8f InitTimeManagement's unpadded 0.7 / mtg with an
+ * untapered hard multiplier, which hoards early clock and risks the last moves.
+ *
  * Every limit is in the host clock's milliseconds. Under the node clock the host
  * counts nodes as time, so these rules stay deterministic there.
  *
@@ -38,6 +43,9 @@ import {
   TM_INC_MOVES,
   TM_INC_MOVES_PER_MS,
   TM_MTG_CAP,
+  TM_MTG_HARD_BASE,
+  TM_MTG_HARD_PER,
+  TM_MTG_PAD,
   TM_MTG_SHARE,
   TM_NODE_BASE,
   TM_NODE_MUL,
@@ -101,11 +109,11 @@ export function startClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: 
   } else if (timeMs >= 0) {
     const inc = max<f64>(0, incMs);
     const hardCapFrac = <f64>TM_HARD_CAP / 1000.0;
-    const hardMul = <f64>TM_HARD_MUL / 1000.0;
+    let hardMul = <f64>TM_HARD_MUL / 1000.0;
     if (movesToGo > 0) {
       const mtg = <f64>min(movesToGo, TM_MTG_CAP);
       const left = max<f64>(1, timeMs + mtg * (inc - overhead));
-      const rawSoft = (left * (<f64>TM_MTG_SHARE / 1000.0)) / mtg;
+      const rawSoft = (left * (<f64>TM_MTG_SHARE / 1000.0)) / (mtg + <f64>TM_MTG_PAD);
       const capSoft = hardCapFrac * timeMs;
       if (rawSoft >= capSoft) {
         soft = capSoft;
@@ -113,6 +121,7 @@ export function startClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: 
       } else {
         soft = rawSoft;
       }
+      hardMul = min<f64>(hardMul, (<f64>TM_MTG_HARD_BASE + <f64>TM_MTG_HARD_PER * mtg) / 1000.0);
     } else {
       // Each move counted ahead brings one increment and costs one overhead. An increment under
       // the overhead leaves a net cost, and at the full count that cost is the whole of a low clock.

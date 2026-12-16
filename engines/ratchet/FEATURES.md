@@ -1227,6 +1227,7 @@ Used in: `params.ts` TM_SHARE, TM_MTG_SHARE, TM_INC_MOVES, TM_INC_MOVES_PER_MS; 
   maximum time per move, reads the clock inside the tree, and drops an iteration the clock cuts short.
 - 2024-03-11, Stockfish 23493de0 TimeManagement::init: in sudden death, the moves counted ahead fall with a low clock,
   one per 20 ms.
+- 2024-06-11, Ethereal 0e47e9b tm_init: in cyclic controls, ideal usage divides by moves to go plus a fixed pad (mtg + 5).
 - 2024-12-22, Weiss 216d6c1 AspirationWindow: the search does not stop between iterations while the last one changed
   the best move.
 - 2026-08-13, Weiss c735b8f InitTimeManagement: in sudden death, 0.022 of the time left with 50 increments counted
@@ -1244,7 +1245,7 @@ Used in: `params.ts` TM_ONE_MOVE.
 
 ## Time_Management#Soft_Bound
 <!-- used-in -->
-Used in: `params.ts` TM_HARD_MUL; `time.ts` header.
+Used in: `params.ts` TM_MTG_SHARE, TM_HARD_MUL; `time.ts` header.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVALU8 BASE3, BA28A, BAS18: a new iteration starts only under TIMIN, an adaptive fraction of the
   move's time, and TIMAX, 4 times that time, stops the search; both are read at the root.
@@ -1258,6 +1259,8 @@ Used in: `params.ts` TM_HARD_MUL; `time.ts` header.
 - 2008-09-01, Stockfish bb751d6c think, id_loop, poll: MaxSearchTime, read after each iteration, and
   AbsoluteMaxSearchTime, polled inside the tree, as imported from Glaurung's 2.1 release.
 - 2026-08-13, Weiss c735b8f InitTimeManagement: the hard limit is 5 times the soft one, at most 0.8 of the clock.
+- 2026-09-05, Stockfish 19 TimeManagement::init: in cyclic controls, maxScale tapers linearly with moves to go
+  (1.3 + 0.11 * mtg).
 
 ## Transposition_Table
 <!-- used-in -->
