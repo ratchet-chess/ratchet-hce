@@ -971,11 +971,13 @@ export const TM_MTG_HARD_PER = 110;
 /** the increments counted ahead (Weiss c735b8f InitTimeManagement's 50). Feature: Time_Management. */
 export const TM_INC_MOVES = 50;
 /**
- * With an increment under the overhead, moves counted ahead per millisecond of
- * clock (out of 1000): Stockfish 23493de0 TimeManagement::init's one per 20 ms,
- * so the count falls under one second. Feature: Time_Management.
+ * With an increment under the overhead, caps the multi-move net overhead reserve at this
+ * share (out of 1000) of the clock. Replaces Stockfish 23493de0 TimeManagement::init's
+ * one-move-per-20-ms fall (which held back half of a low clock); single-overhead deduction
+ * (Ethereal 60f4d5c tm_init, Lynx ae1c2768 TimeManager.cs) is rejected for flagging in
+ * ultra-fast sudden death. Feature: Time_Management.
  */
-export const TM_INC_MOVES_PER_MS = 50;
+export const TM_SD_RESERVE_CAP = 150;
 /**
  * Hard limit: multiplier (out of 1000) of the soft limit, at most TM_HARD_CAP
  * (out of 1000) of the clock (Weiss c735b8f InitTimeManagement). Feature: Time_Management#Soft_Bound.

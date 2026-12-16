@@ -16,12 +16,13 @@
  * BestmoveStabilityScale, is left out: its first row could not act behind `uncertain`,
  * and the node share already reads a settled move.
  *
- * In sudden death with an increment under the overhead, the moves counted ahead fall
- * with a low clock (Stockfish 23493de0 TimeManagement::init, one move per 20 ms). Two
- * forms are rejected. Stockfish applies the fall at every increment, which also drops
- * the increments counted and so changes play on a clock that pays its overhead.
- * Ethereal 60f4d5c tm_init takes the overhead once from the clock, which changes the
- * limits on every clock.
+ * In sudden death with an increment under the overhead, the multi-move net overhead
+ * reserve is capped at TM_SD_RESERVE_CAP / 1000 of the clock. Two forms are rejected:
+ * Stockfish 23493de0 TimeManagement::init's one-move-per-20-ms fall holds back half of a
+ * low clock (and applies at every increment), while single-overhead deduction
+ * (Ethereal 60f4d5c tm_init, Lynx ae1c2768 TimeManager.cs) changes every clock and leaves
+ * too little cushion in ultra-fast sudden death. Clocks whose increment pays the overhead
+ * are unchanged.
  *
  * With moves to go, the soft limit divides a padded horizon (Ethereal 0e47e9b tm_init)
  * and the hard multiplier tapers toward the control (Stockfish 19 TimeManagement::init
@@ -41,7 +42,6 @@ import {
   TM_HARD_CAP,
   TM_HARD_MUL,
   TM_INC_MOVES,
-  TM_INC_MOVES_PER_MS,
   TM_MTG_CAP,
   TM_MTG_HARD_BASE,
   TM_MTG_HARD_PER,
@@ -51,6 +51,7 @@ import {
   TM_NODE_MUL,
   TM_ONE_MOVE,
   TM_OVERHEAD,
+  TM_SD_RESERVE_CAP,
   TM_SHARE,
   TM_SHARE_CAP,
 } from "./params";
@@ -123,12 +124,14 @@ export function startClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: 
       }
       hardMul = min<f64>(hardMul, (<f64>TM_MTG_HARD_BASE + <f64>TM_MTG_HARD_PER * mtg) / 1000.0);
     } else {
-      // Each move counted ahead brings one increment and costs one overhead. An increment under
-      // the overhead leaves a net cost, and at the full count that cost is the whole of a low clock.
-      // So the count then falls with the clock, and the cost is at most half of the clock.
+      // Each move counted ahead brings one increment and costs one overhead. When increment is
+      // under overhead, cap the multi-move net reserve at TM_SD_RESERVE_CAP / 1000 of the clock
+      // so a low sudden-death clock is neither halved nor stripped of its safety cushion.
       const incMoves = <f64>TM_INC_MOVES;
-      const ahead = inc < overhead ? min<f64>(incMoves, timeMs * (<f64>TM_INC_MOVES_PER_MS / 1000.0)) : incMoves;
-      const left = max<f64>(1, timeMs + ahead * (inc - overhead));
+      const left =
+        inc < overhead
+          ? max<f64>(1, timeMs - min<f64>(incMoves * (overhead - inc), (<f64>TM_SD_RESERVE_CAP / 1000.0) * timeMs))
+          : max<f64>(1, timeMs + incMoves * (inc - overhead));
       const rawSoft = left * (<f64>TM_SHARE / 10000.0);
       const capSoft = (<f64>TM_SHARE_CAP / 1000.0) * timeMs;
       if (rawSoft >= capSoft) {

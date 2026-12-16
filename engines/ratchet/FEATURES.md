@@ -1219,7 +1219,7 @@ Used in: `params.ts` THREAT_WEAK_PAWN_MG; `pieces.ts` threats.
 
 ## Time_Management
 <!-- used-in -->
-Used in: `params.ts` TM_SHARE, TM_MTG_SHARE, TM_INC_MOVES, TM_INC_MOVES_PER_MS; `time.ts` header, setNodeLimit.
+Used in: `params.ts` TM_SHARE, TM_MTG_SHARE, TM_INC_MOVES, TM_SD_RESERVE_CAP; `time.ts` header, setNodeLimit.
 <!-- /used-in -->
 - 1977, Chess 4.6 YRMOVE CTILTC, CTIMPM: the time per move is the time to the next control, less a reserve, over the
   moves left to it.
@@ -1230,6 +1230,8 @@ Used in: `params.ts` TM_SHARE, TM_MTG_SHARE, TM_INC_MOVES, TM_INC_MOVES_PER_MS; 
 - 2024-06-11, Ethereal 0e47e9b tm_init: in cyclic controls, ideal usage divides by moves to go plus a fixed pad (mtg + 5).
 - 2024-12-22, Weiss 216d6c1 AspirationWindow: the search does not stop between iterations while the last one changed
   the best move.
+- 2025-04-16, Lynx ae1c2768 TimeManager.cs: deducts one communication overhead from the clock before computing move
+  limits.
 - 2026-08-13, Weiss c735b8f InitTimeManagement: in sudden death, 0.022 of the time left with 50 increments counted
   ahead, at most 0.2 of the clock; with moves to go, 0.7 over min(moves to go, 50).
 - 2026-09-05, Stockfish 19 SearchManager::check_time: a node limit is tested at the periodic clock check.
