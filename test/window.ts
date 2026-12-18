@@ -9,7 +9,7 @@
  * tuning build, so no pruning, reduction, extension, correction or delta cut runs.
  *
  * Positions: the search bench's set, the perft suite, and the mate band: the
- * positions along the engine's own conversions of the conversion suite's starts
+ * positions along the engine's own conversions of tools/mate-suite.ts's starts
  * from the first with a mate score. Windows per position and depth: null windows
  * at the value and beside it, the value with a margin on one or both sides, each
  * bound alone, and random windows over the score range. The gate stops at the

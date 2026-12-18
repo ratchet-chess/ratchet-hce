@@ -14,7 +14,7 @@ where, ask the user.
 
 The rows for **Ratchet engine**, **core** and **node signature** quote ratchet's `AGENTS.md`.
 The rows for **feature** and **implementation** quote ratchet-historical's.
-The rows for **`SPEED`**, **speed read**, **conversion suite**, **player**, **tree** and **tuning build** quote ratchet-bench's.
+The rows for **`SPEED`**, **speed read**, **tablebase suite**, **player**, **tree** and **tuning build** quote ratchet-bench's.
 The row for **WASI build** quotes uci-over-wasi's.
 
 | term | meaning | not |
@@ -27,7 +27,7 @@ The row for **WASI build** quotes uci-over-wasi's.
 | **implementation** | one engine's version of a feature: what it scores or decides, and under which conditions | shape |
 | **`SPEED`** | a candidate's search speed over a base's, which scales its node budget in a match | speed ratio |
 | **speed read** | `tools/speed-read.ts`: each candidate's `SPEED` over one base, each runtime read on one host that the read holds alone; in a scaled job's setup, the base's own rate at a game's load on each host (`tools/host-checks.ts`) | `SPEED` read |
-| **conversion suite** | `tools/mate-suite.ts`: KQK and KRK starts to mate | mate test |
+| **tablebase suite** | `tools/tb-suite.ts`: random starts of 6 men or fewer, which the engine must convert or hold against a player that plays from the 3-6 piece Syzygy tables. Its trivial cells, the basic mates and KPK, must keep every start | endgame suite, TB suite |
 | **player** | one name that a tree's `PLAYER` lists, as a match plays it: by ref, `[<ref>:][<name>][@<level>]`, or by tree, `tree:<tree>[:<name>][@<level>]` | external player |
 | **tree** | one built commit in the code export, which the runners mount | snapshot |
 | **tuning build** | a build that takes its tuned values as UCI options, published as a tree with `tunables.json` | |
@@ -72,7 +72,8 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 - **Read a feature's Chess Programming Wiki page and two other engines before choosing its implementation.** Its comment names the implementation it rejected.
 - **Take ideas only from an engine that has no license.** Take no constant and no table from it.
 - **Its version is a constant that `id name` reports.** Bumping the minor or patch version is the developer's call. A rated version gets the tag `v<version>`, at the commit that was rated.
-- **Pass this repo's gates (`bun run test`) and the conversion suite.** A search change passes the window gate (`test/window.ts`).
+- **Pass this repo's gates (`bun run test`).** A search change passes the window gate (`test/window.ts`).
+- **Run the tablebase suite's trivial cells before a version is rated.** Run them also on a change to mop-up, mate scores, the table's mate bounds or the 50-move rule. The command is `CELLS=trivial bun <BENCH>/tools/tb-suite.ts HEAD:ratchet-hce`. An SPRT resigns won games early, so it does not see a fault there.
 - **A speed change is one meant only to make the search faster, and it keeps the node signature.** Equal node counts alone do not make one, since the signature's positions miss some changes. A speed read alone admits it, when every round on Bun and on Node reads above 1. A split between the runtimes goes to the user.
 - **A change that alters the node signature has no one `SPEED`.** Its ratio depends on the tables' state and on the positions. The admission chain reads a start value through the launcher at `SPEED_DEPTH`. The match then sets every host's `SPEED` uniformly from its reference hosts' games, in steps.
 - **Any other change is admitted by SPRT against its parent.** Start with cheap tests, and go longer or deeper only when a result needs it.
@@ -99,7 +100,7 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 
 ## Testing a change
 
-- **The testing platform is ratchet-bench.** Its queue plays the matches, the conversion suite and the rating runs.
+- **The testing platform is ratchet-bench.** Its queue plays the matches, the tablebase suite and the rating runs.
 - **This repo builds its own tree.** `tools/tree.sh` builds a ref's files, and `bin/engine` is the tree's launcher. Change how the engine is built or started in those two files, not in ratchet-bench.
 - **Start a match tool from this repo's worktree.** The platform then builds a player by ref, such as `HEAD:ratchet-hce` or `worktree:ratchet-hce`.
 - **`BENCH` in the gitignored `tools/local.env` names the testing platform's checkout.** The admission chain is `SPEED_DEPTH=16 bun <BENCH>/tools/admit.ts <parent-ref> [candidate-ref]`. It defaults to a two-stage `[0, 5]` nElo SPRT on Wald bounds alone (6+0.06 HASH 16, then 24+0.24 HASH 32).

@@ -1,13 +1,10 @@
 /**
- * The conversion suite's positions: won basic endings the engine must mate from.
- * test/window.ts reads them for the mate band. ratchet-bench's tools/mate-suite.ts
- * runs the suite from its own copy and scores it.
+ * The mate band's starts: won KQK and KRK positions, which test/window.ts plays out.
  *
  *   bun tools/mate-suite.ts positions <per-ending>   EPD on stdout
  *
- * Every position has White to move with the extra piece, so with fastchess
- * -noswap the engine listed first is always the side that must mate. A fixed
- * seed keeps the set identical between runs, so rates are comparable.
+ * Every position has White to move with the extra piece. A fixed seed keeps the set
+ * identical between runs.
  */
 const SEED = 0x5eed;
 
@@ -16,7 +13,7 @@ const ENDINGS = [
   { name: "KRK", piece: "R", dirs: [-8, -1, 1, 8] },
 ];
 
-/** mulberry32: a small seeded PRNG, so the suite needs no stored position file */
+/** mulberry32: a small seeded PRNG, so the starts need no stored position file */
 function rng(seed: number): () => number {
   let a = seed;
   return () => {
