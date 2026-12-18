@@ -879,7 +879,7 @@ Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, (file), PASSED_
 
 ## Pawn_Hash_Table
 <!-- used-in -->
-Used in: `kp-tables.ts` header; `pawns.ts` header, kingPawn, sideValue.
+Used in: `kp-tables.ts` header; `pawns.ts` header, kingPawn, kpFileMaskValue, sideValue.
 <!-- /used-in -->
 - 1977, Chess 4.6 CREATE PSHASH, PSUPDT; EVCODE PSEVAL: 512 entries, each with a file's pawn descriptors read from a
   window of three files, not scores; always replaced.
@@ -910,7 +910,7 @@ Used in: `params.ts` PAWN_BLOCKED_5_MG; `pawns.ts` sideValue.
 
 ## Pawn_Structure
 <!-- used-in -->
-Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, sideValue; `pnp-tables.ts` header; `pnp.ts` header.
+Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, kpFileMaskValue, sideValue; `pnp-tables.ts` header; `pnp.ts` header.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: doubled, backward and isolated pawns, D, S and I, are terms
   of his evaluation f(P).

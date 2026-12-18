@@ -5,6 +5,7 @@
  * - engines/ratchet/kp-tables.ts takes PP_OO_MG/EG and PP_OE_MG/EG when the fit ran with --joint-pp
  * - engines/ratchet/pnp-tables.ts takes PNP_MG/EG when the fit included pnp-pmir
  * - engines/ratchet/pprel-tables.ts takes PP_REL_MG/EG when the fit included pp-rel
+ * - engines/ratchet/kp-tables.ts also takes KP_FM_EG when the fit included kp-filemask-full EG
  *
  *   bun tools/psqt/write.ts <fit.f32>
  *
@@ -18,6 +19,7 @@ import { writeInPlace } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, writePawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, writePnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, writePpRelTables } from "./pprel-tables.ts";
+import { KP_FM_LEN, writeT3aTables } from "./t3a-tables.ts";
 import { detectFitFormat, readQStates, writeTables } from "./tables.ts";
 
 const path = process.argv[2];
@@ -27,12 +29,17 @@ if (!path) {
 }
 const file = readFileSync(path);
 const fit = new Float32Array(file.buffer, file.byteOffset, file.byteLength / 4);
+const stored = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+if (fit.length === KP_FM_LEN) {
+  writeT3aTables(Int16Array.from(fit, stored));
+  console.log("wrote engines/ratchet/kp-tables.ts (KP_FM_EG only)");
+  process.exit(0);
+}
 const fmt = detectFitFormat(fit.length);
 const engineQStates = readQStates();
 if (fmt.qstates !== engineQStates) {
   throw new Error(`fit has qstates=${fmt.qstates}, but engines/ratchet/psq-tables.ts has KB_QSTATES=${engineQStates}`);
 }
-const stored = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
 
 const mg = Int16Array.from(fit.subarray(0, fmt.psqEntries), stored);
 const eg = Int16Array.from(fit.subarray(fmt.psqEntries, fmt.psqEntries * 2), stored);
@@ -91,5 +98,9 @@ if (fmt.jointPpRel) {
     Int16Array.from(fit.subarray(o1, o1 + PP_REL_LEN), stored),
   );
   extras.push("pprel-tables.ts");
+}
+if (fmt.jointT3a) {
+  writeT3aTables(Int16Array.from(fit.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), stored));
+  extras.push("kp-tables.ts(fmEg)");
 }
 console.log(`wrote engines/ratchet/psq-tables.ts (qstates=${fmt.qstates})${extras.map((f) => ` and ${f}`).join("")}`);

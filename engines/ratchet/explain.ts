@@ -44,6 +44,7 @@ import {
   M_MINOR_BY_PAWN_THREAT,
   M_OVERLOADED_PIECE,
   M_PASSED_PAWN,
+  M_PAWN_FILES,
   M_PAWN_PAIRS,
   M_PAWN_PUSH_THREAT,
   M_PAWN_STORM,
@@ -346,6 +347,7 @@ function motifName(id: i32): string {
     case M_QUEEN_THREAT: return "queenThreat";
     case M_OVERLOADED_PIECE: return "overloadedPiece";
     case M_PAWN_PUSH_THREAT: return "pawnPushThreat";
+    case M_PAWN_FILES: return "pawnFiles";
     default: return "unknown";
   }
 }

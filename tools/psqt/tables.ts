@@ -9,6 +9,7 @@ import { findDeclaration } from "../texel/source.ts";
 import { KP_PP_TABLE } from "./kp-tables.ts";
 import { PNP_TABLE } from "./pnp-tables.ts";
 import { PP_REL_TABLE } from "./pprel-tables.ts";
+import { T3A_TABLE } from "./t3a-tables.ts";
 import { type QStates, compactLayout } from "./records.ts";
 
 const FILE = join(import.meta.dirname, "../../engines/ratchet/psq-tables.ts");
@@ -20,6 +21,7 @@ export interface FitFormat {
   jointPp: boolean;
   jointPnp: boolean;
   jointPpRel: boolean;
+  jointT3a: boolean;
   psqEntries: number;
   kingBaseOff: number;
   kingStateOff: number;
@@ -27,11 +29,18 @@ export interface FitFormat {
   ppOff: number;
   pnpOff: number;
   ppRelOff: number;
+  t3aOff: number;
   totalFloats: number;
 }
 
 /** exact layout of a tools/psqt/fit.ts or terms-fit.ts output .f32 file */
-export function fitFormatOf(qstates: QStates, jointPp: boolean, jointPnp = false, jointPpRel = false): FitFormat {
+export function fitFormatOf(
+  qstates: QStates,
+  jointPp: boolean,
+  jointPnp = false,
+  jointPpRel = false,
+  jointT3a = false,
+): FitFormat {
   const psqEntries = compactLayout(qstates).totalEntries;
   const kingBaseOff = psqEntries * 2;
   const kingStateOff = kingBaseOff + 128;
@@ -39,12 +48,14 @@ export function fitFormatOf(qstates: QStates, jointPp: boolean, jointPnp = false
   const ppOff = kingStateOff + kingStateEntries * 2;
   const pnpOff = ppOff + (jointPp ? KP_PP_TABLE : 0);
   const ppRelOff = pnpOff + (jointPnp ? PNP_TABLE : 0);
-  const totalFloats = ppRelOff + (jointPpRel ? PP_REL_TABLE : 0);
+  const t3aOff = ppRelOff + (jointPpRel ? PP_REL_TABLE : 0);
+  const totalFloats = t3aOff + (jointT3a ? T3A_TABLE : 0);
   return {
     qstates,
     jointPp,
     jointPnp,
     jointPpRel,
+    jointT3a,
     psqEntries,
     kingBaseOff,
     kingStateOff,
@@ -52,6 +63,7 @@ export function fitFormatOf(qstates: QStates, jointPp: boolean, jointPnp = false
     ppOff,
     pnpOff,
     ppRelOff,
+    t3aOff,
     totalFloats,
   };
 }
@@ -62,8 +74,10 @@ export function detectFitFormat(floatCount: number): FitFormat {
     for (const jointPp of [false, true]) {
       for (const jointPnp of [false, true]) {
         for (const jointPpRel of [false, true]) {
-          const fmt = fitFormatOf(q, jointPp, jointPnp, jointPpRel);
-          if (fmt.totalFloats === floatCount) return fmt;
+          for (const jointT3a of [false, true]) {
+            const fmt = fitFormatOf(q, jointPp, jointPnp, jointPpRel, jointT3a);
+            if (fmt.totalFloats === floatCount) return fmt;
+          }
         }
       }
     }

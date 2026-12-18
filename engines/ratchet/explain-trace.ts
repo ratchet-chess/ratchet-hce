@@ -83,7 +83,8 @@ import {
   TEMPO_EG,
   TEMPO_MG,
 } from "./params";
-import { PP_OE, PP_OO } from "./pawns";
+import { KP_FM_EG } from "./kp-tables";
+import { BITREV8, PP_OE, PP_OO } from "./pawns";
 import { pnpPieceScratch } from "./pnp";
 import { ppRelPieceScratch } from "./pprel";
 import { KB_BASE_EG, KB_BASE_MG, KB_KING_EG, KB_KING_MG } from "./psq-tables";
@@ -175,6 +176,7 @@ export const M_PIECE_BY_KING_THREAT = 36;
 export const M_QUEEN_THREAT = 37;
 export const M_OVERLOADED_PIECE = 38;
 export const M_PAWN_PUSH_THREAT = 39;
+export const M_PAWN_FILES = 40;
 
 // ---------------------------------------------------------------- lazy trace buffers and scalars
 
@@ -550,12 +552,31 @@ export function analyzePawnsSide(us: i32, ourKing: i32, theirKing: i32, ourAtt: 
   const them = us ^ 1;
   const ours = bb[(us << 3) | PAWN];
   const theirs = bb[(them << 3) | PAWN];
+  const kFlip = (ourKing & 7) >= 4 ? 7 : 0;
+  const kf = (ourKing ^ kFlip) & 7;
+
+  let oFiles = ours | (ours >> 8);
+  oFiles |= oFiles >> 16;
+  const oRaw = <i32>((oFiles | (oFiles >> 32)) & 0xff);
+  let eFiles = theirs | (theirs >> 8);
+  eFiles |= eFiles >> 16;
+  const eRaw = <i32>((eFiles | (eFiles >> 32)) & 0xff);
+  const oMask = kFlip != 0 ? <i32>BITREV8[oRaw] : oRaw;
+  const eMask = kFlip != 0 ? <i32>BITREV8[eRaw] : eRaw;
+  const openM = ~(oMask | eMask) & 0xff;
+  const semiM = ~oMask & eMask & 0xff;
+  const fmEg =
+    <i32>KP_FM_EG[(kf << 8) | oMask] +
+    <i32>KP_FM_EG[((4 | kf) << 8) | eMask] +
+    <i32>KP_FM_EG[((8 | kf) << 8) | openM] +
+    <i32>KP_FM_EG[((12 | kf) << 8) | semiM];
+  if (fmEg != 0) {
+    addTerm(T_PAWNS, us, 0, fmEg);
+    addMotif(M_PAWN_FILES, us, T_PAWNS, 0, 0, fmEg);
+  }
 
   if (ours) {
-    let files = ours | (ours >> 8);
-    files |= files >> 16;
-    files = (files | (files >> 32)) & 0xff;
-    const adjFiles = (((files << 1) & 0xfe) | (files >> 1)) * 0x0101010101010101;
+    const adjFiles = (<u64>(((oRaw << 1) & 0xfe) | (oRaw >> 1))) * 0x0101010101010101;
     const isolated = ours & ~adjFiles;
 
     const d1 = ours & (ours << 8);

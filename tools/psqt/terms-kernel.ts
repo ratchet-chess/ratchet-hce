@@ -65,6 +65,8 @@ import {
   F_THREAT_WEAK_PAWN,
   J_BUCKET,
   J_FLAT_OFF,
+  J_FM_LEAF_OFF,
+  J_FM_PAR_OFF,
   J_KB_OFF,
   J_KING_BASE_OFF,
   J_KING_STATE_OFF,
@@ -100,6 +102,7 @@ const TRAPPED_ROOK_MASK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>()
 const KING_AREA = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 128));
 const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 const DIST = changetype<StaticArray<u8>>(memory.data(64 * 64));
+const BITREV8 = changetype<StaticArray<u8>>(memory.data(256));
 const DIFF_OO_IDX = changetype<StaticArray<i8>>(memory.data(16));
 const PP_OO_SAME_OFF = 0;
 const PP_OO_DIFF_OFF = 256;
@@ -208,6 +211,11 @@ export function init(): void {
   let kOo = 0;
   for (let a = 0; a < 4; a++) {
     for (let b = 0; b < 4; b++) DIFF_OO_IDX[a * 4 + b] = <i8>(a < b ? kOo++ : -1);
+  }
+  for (let x = 0; x < 256; x++) {
+    let r = 0;
+    for (let i = 0; i < 8; i++) if ((x >> i) & 1) r |= 1 << (7 - i);
+    BITREV8[x] = <u8>r;
   }
   for (let f = 0; f < 8; f++) {
     const first = f <= 2 ? 0 : f <= 4 ? 2 : 4;
@@ -843,7 +851,63 @@ export function extractFeatures(
   return nf;
 }
 
-/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + pp-rel features and adds present sums into curOut[0..1] */
+@inline function fileMaskOf(pawns: u64): i32 {
+  let files = pawns | (pawns >> 8);
+  files |= files >> 16;
+  return <i32>((files | (files >> 32)) & 0xff);
+}
+
+/** appends endgame kp-filemask-full (king-file-shared parent + king-file leaf) features and adds present EG sum */
+function emitKpFmEg(nf: i32, eg: f32, curFmEgPtr: usize, parOff: i32, leafOff: i32, curOut: usize): i32 {
+  if (eg == 0.0) return nf;
+  const wFilesRaw = unchecked(bb[PAWN]) ? fileMaskOf(unchecked(bb[PAWN])) : 0;
+  const bFilesRaw = unchecked(bb[8 | PAWN]) ? fileMaskOf(unchecked(bb[8 | PAWN])) : 0;
+  let sumEg: f32 = 0.0;
+  for (let us = 0; us < 2; us++) {
+    const sign: f32 = us == 0 ? 1.0 : -1.0;
+    const seg = sign * eg;
+    const ourKing = us == 0 ? wKing : bKing;
+    const kFlip = (ourKing & 7) >= 4 ? 7 : 0;
+    const kf = (ourKing ^ kFlip) & 7;
+    const oRaw = us == 0 ? wFilesRaw : bFilesRaw;
+    const eRaw = us == 0 ? bFilesRaw : wFilesRaw;
+    const oM = kFlip != 0 ? <i32>unchecked(BITREV8[oRaw]) : oRaw;
+    const eM = kFlip != 0 ? <i32>unchecked(BITREV8[eRaw]) : eRaw;
+    const openM = ~(oM | eM) & 0xff;
+    const semiM = ~oM & eM & 0xff;
+    const i0 = (kf << 8) | oM;
+    const i1 = ((4 | kf) << 8) | eM;
+    const i2 = ((8 | kf) << 8) | openM;
+    const i3 = ((12 | kf) << 8) | semiM;
+    const fmEg =
+      <i32>load<i16>(curFmEgPtr + (<usize>i0 << 1)) +
+      <i32>load<i16>(curFmEgPtr + (<usize>i1 << 1)) +
+      <i32>load<i16>(curFmEgPtr + (<usize>i2 << 1)) +
+      <i32>load<i16>(curFmEgPtr + (<usize>i3 << 1));
+    if (us == 0) sumEg += <f32>fmEg;
+    else sumEg -= <f32>fmEg;
+    unchecked((fIdx[nf] = <u32>(parOff + oM)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(parOff + 256 + eM)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(parOff + 512 + openM)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(parOff + 768 + semiM)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(leafOff + i0)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(leafOff + i1)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(leafOff + i2)));
+    unchecked((fVal[nf++] = seg));
+    unchecked((fIdx[nf] = <u32>(leafOff + i3)));
+    unchecked((fVal[nf++] = seg));
+  }
+  store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
+  return nf;
+}
+
+/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + pp-rel + kp-filemask-full EG features and adds present sums */
 function emitJointTables(
   nf: i32,
   mg: f32,
@@ -860,6 +924,7 @@ function emitJointTables(
   curPnpEgPtr: usize,
   curPpRelMgPtr: usize,
   curPpRelEgPtr: usize,
+  curFmEgPtr: usize,
   curOut: usize,
 ): i32 {
   const wQ = unchecked(bb[QUEEN]) != 0 ? 1 : 0;
@@ -1197,7 +1262,7 @@ function emitJointTables(
 
   store<f32>(curOut, load<f32>(curOut) + sumMg);
   store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
-  return nf;
+  return emitKpFmEg(nf, eg, curFmEgPtr, J_FM_PAR_OFF, J_FM_LEAF_OFF, curOut);
 }
 
 const curSumBuf = memory.data(8);
@@ -1219,6 +1284,7 @@ export function stepBatch(
   scorePerCp: f32,
   wdl: f32,
   jointTables: bool,
+  fmOnly: bool,
   train: bool,
   zeroGrad: bool,
   curTermsPtr: usize,
@@ -1234,6 +1300,7 @@ export function stepBatch(
   curPnpEgPtr: usize,
   curPpRelMgPtr: usize,
   curPpRelEgPtr: usize,
+  curFmEgPtr: usize,
   touchPtr: usize,
   evalOutPtr: usize,
 ): f64 {
@@ -1279,7 +1346,7 @@ export function stepBatch(
       }
     }
 
-    if (drawn != 0 || (mg == 0.0 && eg == 0.0) || (evalOutPtr == 0 && mResRaw < 0)) {
+    if (drawn != 0 || (mg == 0.0 && eg == 0.0) || (fmOnly && eg == 0.0) || (evalOutPtr == 0 && mResRaw < 0)) {
       if (evalOutPtr != 0) store<f32>(evalOutPtr + (<usize>p << 2), drawn != 0 ? 0.0 : mEval);
       const pred0: f32 = 1.0 / (1.0 + Mathf.exp(-(mEval * perUnit)));
       const err0: f32 = pred0 - target;
@@ -1288,27 +1355,35 @@ export function stepBatch(
     }
 
     unpackRecord(rp);
-    extractTerms(curSpMg, curSpEg);
-    let nf = emitTermFeatures(mg, eg, train ? touchPtr : 0, curTermsPtr, curSumBuf);
-    if (jointTables) {
-      nf = emitJointTables(
-        nf,
-        mg,
-        eg,
-        curPsqMgPtr,
-        curPsqEgPtr,
-        curKingMgPtr,
-        curKingEgPtr,
-        curPpOoMgPtr,
-        curPpOoEgPtr,
-        curPpOeMgPtr,
-        curPpOeEgPtr,
-        curPnpMgPtr,
-        curPnpEgPtr,
-        curPpRelMgPtr,
-        curPpRelEgPtr,
-        curSumBuf,
-      );
+    let nf: i32 = 0;
+    if (fmOnly) {
+      store<f32>(curSumBuf, 0.0);
+      store<f32>(curSumBuf + 4, 0.0);
+      nf = emitKpFmEg(0, eg, curFmEgPtr, 0, 1024, curSumBuf);
+    } else {
+      extractTerms(curSpMg, curSpEg);
+      nf = emitTermFeatures(mg, eg, train ? touchPtr : 0, curTermsPtr, curSumBuf);
+      if (jointTables) {
+        nf = emitJointTables(
+          nf,
+          mg,
+          eg,
+          curPsqMgPtr,
+          curPsqEgPtr,
+          curKingMgPtr,
+          curKingEgPtr,
+          curPpOoMgPtr,
+          curPpOoEgPtr,
+          curPpOeMgPtr,
+          curPpOeEgPtr,
+          curPnpMgPtr,
+          curPnpEgPtr,
+          curPpRelMgPtr,
+          curPpRelEgPtr,
+          curFmEgPtr,
+          curSumBuf,
+        );
+      }
     }
 
     const curMg = load<f32>(curSumBuf);

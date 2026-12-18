@@ -9,9 +9,11 @@
  *   <positions-dir>       the folder meta.ts read: train.pos and valid.pos
  *   <meta-dir>            meta.ts's output for this tree's eval
  *   <out-prefix>          writes <out-prefix>.json (eval terms) and <out-prefix>.f32 (when --joint-tables)
- *   --joint-tables        jointly refit kb32-oppq PSQT + KING + pawnpair-kmir + pnp-pmir + pp-rel alongside terms
+ *   --joint-tables        jointly refit kb32-oppq PSQT + KING + pawnpair-kmir + pnp-pmir + pp-rel + KP_FM_EG
+ *   --fm-only             fit KP_FM_EG additively while holding all other tables and params.ts fixed
  *   --zero-pnp-cur        treat current pnp-pmir tables as zero (when fitting against pre-pnp metadata)
  *   --zero-pprel-cur      treat current pp-rel tables as zero (when fitting against pre-pprel metadata)
+ *   --zero-t3a-cur        treat current Track 3-A tables as zero (when fitting against pre-T3A metadata)
  *   --k <x>               held K (default: K of tools/texel/maps/ratchet.json)
  *   --score-k <x>         K for main set search scores (default: --k)
  *   --eg-pos <dir>        optional endgame positions folder to mix into training batches and report on
@@ -44,6 +46,7 @@ import {
 } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables, pnpSum, readPnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, type PpRelTables, ppRelSum, readPpRelTables } from "./pprel-tables.ts";
+import { KP_FM_LEN, KP_FM_PAR_LEN, type T3aTables, kpFmSum, readT3aTables, zeroT3aTables } from "./t3a-tables.ts";
 import { fitK, lossAt } from "./loss.ts";
 import {
   BUCKETS,
@@ -81,8 +84,10 @@ const root = join(import.meta.dirname, "../..");
 
 interface Settings {
   jointTables: boolean;
+  fmOnly: boolean;
   zeroPnpCur: boolean;
   zeroPpRelCur: boolean;
+  zeroT3aCur: boolean;
   weights: number;
   unitsPerLogit: number;
   scorePerCp: number;
@@ -120,6 +125,7 @@ export interface CurrentTables {
   pp: PawnPairTables;
   pnp: PnpTables;
   pprel: PpRelTables;
+  t3a: T3aTables;
 }
 
 export interface TermsKernel {
@@ -139,6 +145,7 @@ export interface TermsKernel {
     scorePerCp: number,
     wdl: number,
     jointTables: boolean,
+    fmOnly: boolean,
     train: boolean,
     zeroGrad: boolean,
     recordTouch: boolean,
@@ -175,6 +182,7 @@ function loadTermsKernel(
       scorePerCp: number,
       wdl: number,
       jointTables: boolean,
+      fmOnly: boolean,
       train: boolean,
       zeroGrad: boolean,
       curT: number,
@@ -190,6 +198,7 @@ function loadTermsKernel(
       curPnpEg: number,
       curPpRelMg: number,
       curPpRelEg: number,
+      curFmEg: number,
       touchPtr: number,
       evalOutPtr: number,
     ): number;
@@ -224,6 +233,7 @@ function loadTermsKernel(
   const curPnpEgPtr = alloc(2 * cur.pnp.eg.length);
   const curPpRelMgPtr = alloc(2 * cur.pprel.mg.length);
   const curPpRelEgPtr = alloc(2 * cur.pprel.eg.length);
+  const curFmEgPtr = alloc(2 * cur.t3a.fmEg.length);
 
   const pages = Math.ceil((off - wasm.memory.buffer.byteLength) / 65536) + 1;
   if (pages > 0) wasm.memory.grow(pages);
@@ -242,6 +252,7 @@ function loadTermsKernel(
   new Int16Array(buf, curPnpEgPtr, cur.pnp.eg.length).set(cur.pnp.eg);
   new Int16Array(buf, curPpRelMgPtr, cur.pprel.mg.length).set(cur.pprel.mg);
   new Int16Array(buf, curPpRelEgPtr, cur.pprel.eg.length).set(cur.pprel.eg);
+  new Int16Array(buf, curFmEgPtr, cur.t3a.fmEg.length).set(cur.t3a.fmEg);
 
   return {
     w: new Float32Array(buf, wPtr, weights),
@@ -254,7 +265,7 @@ function loadTermsKernel(
     featEg: new Float32Array(buf, featEgPtr, ts.TERM_PAIRS),
     featCur: new Float32Array(buf, featCurPtr, 2),
     extractFeatures: () => wasm.extractFeatures(recPtr, featMgPtr, featEgPtr, featCurPtr, curTPtr),
-    stepBatch: (count, unitsPerLogit, scorePerCp, wdl, jointTables, train, zeroGrad, recordTouch, writeEval) =>
+    stepBatch: (count, unitsPerLogit, scorePerCp, wdl, jointTables, fmOnly, train, zeroGrad, recordTouch, writeEval) =>
       wasm.stepBatch(
         wPtr,
         gradPtr,
@@ -266,6 +277,7 @@ function loadTermsKernel(
         scorePerCp,
         wdl,
         jointTables,
+        fmOnly,
         train,
         zeroGrad,
         curTPtr,
@@ -281,6 +293,7 @@ function loadTermsKernel(
         curPnpEgPtr,
         curPpRelMgPtr,
         curPpRelEgPtr,
+        curFmEgPtr,
         recordTouch ? touchPtr : 0,
         writeEval ? evalOutPtr : 0,
       ),
@@ -357,6 +370,7 @@ function runWorker(): void {
   const pprel = settings.zeroPpRelCur
     ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) }
     : readPpRelTables();
+  const t3a = settings.zeroT3aCur ? zeroT3aTables() : readT3aTables();
   const unpack = (s: ChunkSet) =>
     [s.records.map((b) => new Uint8Array(b)), s.meta.map((b) => new Int16Array(b))] as const;
   const [train, valid, blend, egTrain] = [
@@ -377,7 +391,7 @@ function runWorker(): void {
   const lo = Math.floor((settings.weights * thread) / threads);
   const hi = Math.floor((settings.weights * (thread + 1)) / threads);
   const chunk = Math.ceil(BATCH / threads) + 64;
-  const k = loadTermsKernel(data.kernel, settings.weights, chunk, { terms: spec.currentVec, psq, pp, pnp, pprel });
+  const k = loadTermsKernel(data.kernel, settings.weights, chunk, { terms: spec.currentVec, psq, pp, pnp, pprel, t3a });
   const share = (count: number) => [
     Math.floor((count * thread) / threads),
     Math.floor((count * (thread + 1)) / threads),
@@ -408,6 +422,7 @@ function runWorker(): void {
           settings.scorePerCp,
           settings.wdl,
           settings.jointTables,
+          settings.fmOnly,
           false,
           false,
           false,
@@ -443,9 +458,10 @@ function runWorker(): void {
           spc,
           settings.wdl,
           settings.jointTables,
+          settings.fmOnly,
           true,
           firstSource,
-          true,
+          !settings.fmOnly,
           false,
         );
         firstSource = false;
@@ -459,7 +475,9 @@ function runWorker(): void {
         m[i] = BETA1 * m[i] + (1 - BETA1) * g;
         v[i] = BETA2 * v[i] + (1 - BETA2) * g * g;
         let decay: number;
-        if (i < ts.TERM_WEIGHTS) {
+        if (settings.fmOnly) {
+          decay = keepTbl;
+        } else if (i < ts.TERM_WEIGHTS) {
           // in terms-only mode, mobility piece means stay unregularized; in joint mode J_FLAT_OFF owns piece means
           decay = !settings.jointTables && i >= ts.T_MOB_PAR_OFF ? 1 : keepTerms;
         } else {
@@ -477,9 +495,9 @@ function runWorker(): void {
 
 // ---------------------------------------------------------------- folding & evaluation
 
-/** folds joint PSQT, pawnpair-kmir, pnp-pmir, and pp-rel weights into the tools/psqt/write.ts .f32 layout */
+/** folds joint PSQT, pawnpair-kmir, pnp-pmir, pp-rel, and Track 3-A weights into write.ts .f32 layout */
 function foldJointTables(w: Float32Array, unitsPerLogit: number): Float32Array {
-  const fmt = fitFormatOf(2, true, true, true);
+  const fmt = fitFormatOf(2, true, true, true, true);
   const compact = compactLayout(2);
   const out = new Float32Array(fmt.totalFloats);
   for (let qs = 0; qs < 2; qs++) {
@@ -579,6 +597,31 @@ function foldJointTables(w: Float32Array, unitsPerLogit: number): Float32Array {
     out[prMgOff + i] = w[ts.J_PPREL_LEAF_OFF + i * 2] * unitsPerLogit;
     out[prEgOff + i] = w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] * unitsPerLogit;
   }
+  for (let g = 0; g < 4; g++) {
+    for (let kf = 0; kf < 4; kf++) {
+      const lBase = ((g << 2) | kf) << 8;
+      const pBase = g << 8;
+      for (let m = 0; m < 256; m++) {
+        out[fmt.t3aOff + lBase + m] =
+          (w[ts.J_FM_PAR_OFF + pBase + m] + w[ts.J_FM_LEAF_OFF + lBase + m]) * unitsPerLogit;
+      }
+    }
+  }
+  return out;
+}
+
+/** folds additive KP_FM_EG parent + leaf weights into a 4,096-float write.ts .f32 layout */
+function foldFmOnly(w: Float32Array, unitsPerLogit: number): Float32Array {
+  const out = new Float32Array(KP_FM_LEN);
+  for (let g = 0; g < 4; g++) {
+    for (let kf = 0; kf < 4; kf++) {
+      const lBase = ((g << 2) | kf) << 8;
+      const pBase = g << 8;
+      for (let m = 0; m < 256; m++) {
+        out[lBase + m] = (w[pBase + m] + w[KP_FM_PAR_LEN + lBase + m]) * unitsPerLogit;
+      }
+    }
+  }
   return out;
 }
 
@@ -590,6 +633,7 @@ function evaluateDataset(
   meta: Int16Array,
   unitsPerLogit: number,
   jointTables: boolean,
+  fmOnly: boolean,
 ): Float64Array {
   const count = records.byteLength / RECORD;
   const out = new Float64Array(count);
@@ -599,7 +643,7 @@ function evaluateDataset(
     const n = Math.min(chunk, count - at);
     kernel.rec.set(records.subarray(at * RECORD, (at + n) * RECORD), 0);
     kernel.meta.set(meta.subarray(at * META, (at + n) * META), 0);
-    kernel.stepBatch(n, unitsPerLogit, 0, 1.0, jointTables, false, false, false, true);
+    kernel.stepBatch(n, unitsPerLogit, 0, 1.0, jointTables, fmOnly, false, false, false, true);
     for (let i = 0; i < n; i++) out[at + i] = kernel.evalOut[i];
   }
   return out;
@@ -607,7 +651,7 @@ function evaluateDataset(
 
 /** checks packed i16 table bounds across `records` for folded joint tables */
 function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
-  const fmt = fitFormatOf(2, true, true, true);
+  const fmt = fitFormatOf(2, true, true, true, true);
   const compact = compactLayout(2);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   const mg = Int16Array.from(foldedTbl.subarray(0, fmt.psqEntries), clamp);
@@ -635,6 +679,9 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
     mg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff, fmt.ppRelOff + PP_REL_LEN), clamp),
     eg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff + PP_REL_LEN, fmt.ppRelOff + 2 * PP_REL_LEN), clamp),
   };
+  const t3aTables: T3aTables = {
+    fmEg: Int16Array.from(foldedTbl.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), clamp),
+  };
   let maxEntry = 0;
   for (let i = 0; i < mg.length; i++) maxEntry = Math.max(maxEntry, Math.abs(mg[i]), Math.abs(eg[i]));
   let maxPnpEntry = 0;
@@ -645,6 +692,8 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
   for (let i = 0; i < ppRelTables.mg.length; i++) {
     maxPpRelEntry = Math.max(maxPpRelEntry, Math.abs(ppRelTables.mg[i]), Math.abs(ppRelTables.eg[i]));
   }
+  let maxFmEntry = 0;
+  for (let i = 0; i < KP_FM_LEN; i++) maxFmEntry = Math.max(maxFmEntry, Math.abs(t3aTables.fmEg[i]));
   let maxKingState = 0;
   for (let i = 0; i < kingMg.length; i++)
     maxKingState = Math.max(maxKingState, Math.abs(kingMg[i]), Math.abs(kingEg[i]));
@@ -652,10 +701,12 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
   let maxKp = 0;
   let maxPnp = 0;
   let maxPpRel = 0;
+  let maxFm = 0;
   const pieces = blankPieces();
   const ppOut = new Float64Array(2);
   const pnpOut = new Float64Array(2);
   const ppRelOut = new Float64Array(2);
+  const fmOut = new Float64Array(2);
   const count = records.byteLength / RECORD;
   for (let p = 0; p < count; p++) {
     readPieces(records, p * RECORD, pieces);
@@ -687,8 +738,21 @@ function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
     maxPnp = Math.max(maxPnp, Math.abs(pnpOut[0]), Math.abs(pnpOut[1]));
     ppRelSum(pieces, ppRelTables, ppRelOut);
     maxPpRel = Math.max(maxPpRel, Math.abs(ppRelOut[0]), Math.abs(ppRelOut[1]));
+    kpFmSum(pieces, t3aTables, fmOut);
+    maxFm = Math.max(maxFm, Math.abs(fmOut[1]));
   }
-  return { maxEntry, maxKingState, maxView, maxKp, maxPnpEntry, maxPnp, maxPpRelEntry, maxPpRel };
+  return {
+    maxEntry,
+    maxKingState,
+    maxView,
+    maxKp,
+    maxPnpEntry,
+    maxPnp,
+    maxPpRelEntry,
+    maxPpRel,
+    maxFmEntry,
+    maxFm,
+  };
 }
 
 /** packs folded integer-rounded weights back into a flat kernel weight vector for exact rounded-eval checking */
@@ -702,7 +766,7 @@ function packFoldedFlat(
   const inv = 1 / unitsPerLogit;
   for (let i = 0; i < ts.TERM_PAIRS * 2; i++) w[i] = Math.round(foldedTerms[i]) * inv;
   if (!foldedTbl) return w;
-  const fmt = fitFormatOf(2, true, true, true);
+  const fmt = fitFormatOf(2, true, true, true, true);
   const compact = compactLayout(2);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   for (let qs = 0; qs < 2; qs++) {
@@ -758,6 +822,9 @@ function packFoldedFlat(
     w[ts.J_PPREL_LEAF_OFF + i * 2] = clamp(foldedTbl[fmt.ppRelOff + i]) * inv;
     w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.ppRelOff + PP_REL_LEN + i]) * inv;
   }
+  for (let i = 0; i < KP_FM_LEN; i++) {
+    w[ts.J_FM_LEAF_OFF + i] = clamp(foldedTbl[fmt.t3aOff + i]) * inv;
+  }
   return w;
 }
 
@@ -800,9 +867,11 @@ async function main(): Promise<void> {
   const values = new Set(names.map(opt));
   const [posDir, metaDir, outPrefix] = args.filter((a) => !a.startsWith("--") && !values.has(a));
   const check = args.includes("--check");
-  const jointTables = args.includes("--joint-tables");
+  const fmOnly = args.includes("--fm-only");
+  const jointTables = !fmOnly && args.includes("--joint-tables");
   const zeroPnpCur = args.includes("--zero-pnp-cur");
   const zeroPpRelCur = args.includes("--zero-pprel-cur");
+  const zeroT3aCur = args.includes("--zero-t3a-cur");
   const warmStart = args.includes("--warm-start");
 
   if (!posDir || !metaDir || (!outPrefix && !check)) {
@@ -816,6 +885,7 @@ async function main(): Promise<void> {
   const pp = readPawnPairTables();
   const pnp = zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
   const pprel = zeroPpRelCur ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) } : readPpRelTables();
+  const t3a = zeroT3aCur ? zeroT3aTables() : readT3aTables();
 
   const mapK = spec.map.map.k ?? 1.022;
   const k = Number(opt("--k") ?? mapK);
@@ -848,6 +918,7 @@ async function main(): Promise<void> {
       pp,
       pnp,
       pprel,
+      t3a,
       posDir,
       metaDir,
       egPosDir,
@@ -864,13 +935,15 @@ async function main(): Promise<void> {
   const hasBlend = Boolean(metaInfo.blend) && existsSync(join(metaDir, "blend-train.pos"));
   const scored = hasBlend ? Number(opt("--scored") ?? 0.05) : 0;
   const unscored = hasBlend ? Number(opt("--unscored") ?? 0.1) : 0;
-  const weightsCount = jointTables ? ts.JOINT_WEIGHTS : ts.TERM_WEIGHTS;
+  const weightsCount = fmOnly ? KP_FM_PAR_LEN + KP_FM_LEN : jointTables ? ts.JOINT_WEIGHTS : ts.TERM_WEIGHTS;
   const unitsPerLogit = (400 * UNITS_PER_CP) / (k * Math.LN10);
 
   const settings: Settings = {
     jointTables,
+    fmOnly,
     zeroPnpCur,
     zeroPpRelCur,
+    zeroT3aCur,
     weights: weightsCount,
     unitsPerLogit,
     scorePerCp: (scoreK * Math.LN10) / 400,
@@ -945,8 +1018,13 @@ async function main(): Promise<void> {
     for (const e of spec.entries) wMain[e.slot] = e.current * inv;
   }
 
+  const modeLabel = fmOnly
+    ? "fm-only(KP_FM_EG)"
+    : jointTables
+      ? "joint(terms+kb32-oppq+pp+pnp+pprel+fmEg)"
+      : "terms-only";
   console.log(
-    `terms-fit: mode=${jointTables ? "joint(terms+kb32-oppq+pp+pnp+pprel)" : "terms-only"} ` +
+    `terms-fit: mode=${modeLabel} ` +
       `weights=${weightsCount} train=${train.count} valid=${valid.count} ` +
       `eg=${egTrain.count}(share=${settings.egShare}) ` +
       `blend=${blend.count}(s=${scoredIdx.length},u=${unscoredIdx.length}) ` +
@@ -1031,23 +1109,38 @@ async function main(): Promise<void> {
   for (const list of touchLists) for (let i = 0; i < ts.TERM_PAIRS; i++) touches[i] += list[i];
   await Promise.all(workers.map((w) => w.terminate()));
 
-  const { folded: foldedTerms, values: termValues } = foldTermWeights(spec, wMain, unitsPerLogit, touches);
-  const foldedTbl = jointTables ? foldJointTables(wMain, unitsPerLogit) : null;
+  const { folded: foldedTerms, values: termValues } = fmOnly
+    ? { folded: new Float32Array(ts.TERM_PAIRS * 2), values: {} as Record<string, number> }
+    : foldTermWeights(spec, wMain, unitsPerLogit, touches);
+  const foldedTbl = fmOnly
+    ? foldFmOnly(wMain, unitsPerLogit)
+    : jointTables
+      ? foldJointTables(wMain, unitsPerLogit)
+      : null;
 
-  const flatW = packFoldedFlat(foldedTerms, foldedTbl, unitsPerLogit, weightsCount);
+  const flatW = fmOnly
+    ? (() => {
+        const w = new Float32Array(weightsCount);
+        const inv = 1 / unitsPerLogit;
+        const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+        for (let i = 0; i < KP_FM_LEN; i++) w[KP_FM_PAR_LEN + i] = clamp(foldedTbl![i]) * inv;
+        return w;
+      })()
+    : packFoldedFlat(foldedTerms, foldedTbl, unitsPerLogit, weightsCount);
   const evalKernel = loadTermsKernel(kernelBytes, weightsCount, 4096, {
     terms: spec.currentVec,
     psq,
     pp,
     pnp,
     pprel,
+    t3a,
   });
 
   const vRec = new Uint8Array(valid.records[0]);
   const vMeta = new Int16Array(valid.meta[0]);
   const baseEvals = new Float64Array(valid.count);
   for (let i = 0; i < valid.count; i++) baseEvals[i] = vMeta[i * META];
-  const fitEvals = evaluateDataset(evalKernel, flatW, vRec, vMeta, unitsPerLogit, jointTables);
+  const fitEvals = evaluateDataset(evalKernel, flatW, vRec, vMeta, unitsPerLogit, jointTables, fmOnly);
 
   const isNe = new Uint8Array(valid.count);
   const isOpen = new Uint8Array(valid.count);
@@ -1100,7 +1193,7 @@ async function main(): Promise<void> {
     const egVMeta = new Int16Array(egVMetaBuf.buffer, egVMetaBuf.byteOffset, egVMetaBuf.byteLength / 2);
     const egBase = new Float64Array(egVRec.byteLength / RECORD);
     for (let i = 0; i < egBase.length; i++) egBase[i] = egVMeta[i * META];
-    const egFit = evaluateDataset(evalKernel, flatW, egVRec, egVMeta, unitsPerLogit, jointTables);
+    const egFit = evaluateDataset(evalKernel, flatW, egVRec, egVMeta, unitsPerLogit, jointTables, fmOnly);
     showSlice("eg valid", egBase, egFit, egVMeta);
   }
 
@@ -1110,7 +1203,7 @@ async function main(): Promise<void> {
     const bVMeta = new Int16Array(bVMetaBuf.buffer, bVMetaBuf.byteOffset, bVMetaBuf.byteLength / 2);
     const bBase = new Float64Array(bVRec.byteLength / RECORD);
     for (let i = 0; i < bBase.length; i++) bBase[i] = bVMeta[i * META];
-    const bFit = evaluateDataset(evalKernel, flatW, bVRec, bVMeta, unitsPerLogit, jointTables);
+    const bFit = evaluateDataset(evalKernel, flatW, bVRec, bVMeta, unitsPerLogit, jointTables, fmOnly);
     showSlice("blend valid", bBase, bFit, bVMeta);
     showSlice("da2 (scored)", bBase, bFit, bVMeta, (p) => ((bVMeta[p * META + 2] >> 8) & 1) === 1);
     showSlice("cw5 (unsc)", bBase, bFit, bVMeta, (p) => ((bVMeta[p * META + 2] >> 8) & 1) === 0);
@@ -1125,13 +1218,34 @@ async function main(): Promise<void> {
     console.log(`  ${"cw5 bestK".padEnd(14)} fit=${cw5BestK.toFixed(4)}`);
   }
 
-  if (foldedTbl) {
+  if (foldedTbl && !fmOnly) {
     const bounds = measureTableBounds(foldedTbl, vRec);
     console.log(
       `\nTable bounds on valid.pos: maxEntry=${bounds.maxEntry} maxKingState=${bounds.maxKingState} ` +
         `maxView=${bounds.maxView} maxKp=${bounds.maxKp} maxPnpEntry=${bounds.maxPnpEntry} maxPnp=${bounds.maxPnp} ` +
-        `maxPpRelEntry=${bounds.maxPpRelEntry} maxPpRel=${bounds.maxPpRel}`,
+        `maxPpRelEntry=${bounds.maxPpRelEntry} maxPpRel=${bounds.maxPpRel} ` +
+        `maxFmEntry=${bounds.maxFmEntry} maxFm=${bounds.maxFm}`,
     );
+  } else if (foldedTbl && fmOnly) {
+    const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+    const fmEg = Int16Array.from(foldedTbl, clamp);
+    let maxFmEntry = 0;
+    for (let i = 0; i < KP_FM_LEN; i++) maxFmEntry = Math.max(maxFmEntry, Math.abs(fmEg[i]));
+    let maxFm = 0;
+    const fmOut = new Float64Array(2);
+    const pCount = vRec.byteLength / RECORD;
+    for (let p = 0; p < pCount; p++) {
+      readPieces(vRec, p * RECORD, pieces);
+      kpFmSum(pieces, { fmEg }, fmOut);
+      maxFm = Math.max(maxFm, Math.abs(fmOut[1]));
+    }
+    console.log(`\nTable bounds on valid.pos: maxFmEntry=${maxFmEntry} maxFm=${maxFm}`);
+  }
+
+  if (fmOnly) {
+    writeFileSync(`${outPrefix}.f32`, new Uint8Array(foldedTbl!.buffer, foldedTbl!.byteOffset, foldedTbl!.byteLength));
+    console.log(`\nwrote ${outPrefix}.f32 (${foldedTbl!.length} floats, compatible with tools/psqt/write.ts)`);
+    return;
   }
 
   const diffs = spec.entries

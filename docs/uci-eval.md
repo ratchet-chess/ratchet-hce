@@ -165,7 +165,7 @@ Terminal leaves in `quiet` mode report `checkmate`, `stalemate`, or `draw`.
 
 | Parent `term` | Motif `id` values |
 |---|---|
-| `pawns` | `isolatedPawn`, `backwardPawn`, `doubledPawn`, `blockedPawn`, `connectedPawn`, `candidatePasser`, `pawnPairs` |
+| `pawns` | `isolatedPawn`, `backwardPawn`, `doubledPawn`, `blockedPawn`, `connectedPawn`, `candidatePasser`, `pawnPairs`, `pawnFiles` |
 | `shelter` | `kingShield`, `pawnStorm` |
 | `knights` | `knightOutpost`, `minorBehindPawn`, `farKnight` |
 | `bishops` | `bishopPair`, `bishopBadPawns`, `bishopXrayPawns`, `bishopOutpost`, `minorBehindPawn`, `bishopLongDiagonal`, `bishopKingRing` |
@@ -174,9 +174,9 @@ Terminal leaves in `quiet` mode report `checkmate`, `stalemate`, or `draw`.
 | `passed` | `passedPawn`, `defendedPasserStop`, `safePasserPath`, `rookBehindPasser`, `enemyRookBehindPasser`, `unstoppablePasser` |
 | `threats` | `weakPawnThreat`, `minorByPawnThreat`, `minorByMinorThreat`, `minorByMajorThreat`, `rookByLesserThreat`, `pieceByKingThreat`, `queenThreat`, `overloadedPiece`, `pawnPushThreat` |
 
-`pawnPairs` represents Ratchet HCE's king-wing-mirrored own-own and own-enemy pawn-pair tables (`PP_OO`, `PP_OE` in
-`engines/ratchet/pawns.ts`). Because those tables score pairs rather than single squares, `pawnPairs` emits
-`squares: []` so named pawn motifs keep exact square attribution.
+`pawnPairs` and `pawnFiles` represent Ratchet HCE's king-wing-mirrored pawn-pair (`PP_OO`, `PP_OE`) and endgame
+king-file pawn-file-mask (`KP_FM_EG`) tables in `engines/ratchet/kp-tables.ts`. Because those tables score board-wide
+pawn relations rather than single squares, they emit `squares: []` so named pawn motifs keep exact square attribution.
 
 ## Notes for UI and tool consumers
 

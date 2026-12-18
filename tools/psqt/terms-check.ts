@@ -12,6 +12,7 @@ import { buildTuning } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, type PawnPairTables, pawnPairSum } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, type PpRelTables } from "./pprel-tables.ts";
+import { KP_FM_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import {
   BUCKETS,
   META,
@@ -86,6 +87,7 @@ export async function runTermsCheck(
   pp: PawnPairTables,
   pnp: PnpTables,
   pprel: PpRelTables,
+  t3a: T3aTables,
   posDir: string,
   metaDir: string,
   egPosDir: string | undefined,
@@ -135,6 +137,7 @@ export async function runTermsCheck(
     pp,
     pnp,
     pprel,
+    t3a,
   });
   const board = new Uint8Array(64);
   const pieces = blankPieces();
@@ -196,14 +199,25 @@ export async function runTermsCheck(
     const sThreats = sub(slots.E_SUB_THREATS);
     const sKs = sub(slots.E_SUB_KING_SAFETY);
     const ppOut = new Float64Array(2);
+    const fmOut = new Float64Array(2);
     pawnPairSum(pieces, pp, ppOut);
+    kpFmSum(pieces, t3a, fmOut);
     const flankMg = featMg[ts.F_FLANK_ATTACK] * spec.currentVec[ts.F_FLANK_ATTACK * 2];
     const flankEg = featEg[ts.F_FLANK_ATTACK] * spec.currentVec[ts.F_FLANK_ATTACK * 2 + 1];
     if (sKs[0] === flankMg && sKs[1] === flankEg) {
       const engineMg =
         sPawns[0] - ppOut[0] + sShelter[0] + sPassers[0] + sMob[0] + sPieces[0] + sSpace[0] + sThreats[0] + flankMg;
       const engineEg =
-        sPawns[1] - ppOut[1] + sShelter[1] + sPassers[1] + sMob[1] + sPieces[1] + sSpace[1] + sThreats[1] + flankEg;
+        sPawns[1] -
+        ppOut[1] -
+        fmOut[1] +
+        sShelter[1] +
+        sPassers[1] +
+        sMob[1] +
+        sPieces[1] +
+        sSpace[1] +
+        sThreats[1] +
+        flankEg;
       subChecked++;
       if (Math.abs(engineMg - curMg) > 0.01 || Math.abs(engineEg - curEg) > 0.01) {
         subDiffs++;
@@ -307,7 +321,7 @@ export async function runTermsCheck(
     const wTest = new Float32Array(nW);
     for (let i = 0; i < nW; i++) wTest[i] = (rand() - 0.5) * 0.2;
     kernel.w.set(wTest);
-    kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, true, true, false, false);
+    kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, true, true, false, false);
     const ana = new Float32Array(kernel.grad.subarray(0, nW));
     const nonzero: number[] = [];
     for (let i = 0; i < nW; i++) if (Math.abs(ana[i]) > 1e-6) nonzero.push(i);
@@ -319,9 +333,9 @@ export async function runTermsCheck(
       const orig = wTest[idx];
       kernel.w.set(wTest);
       kernel.w[idx] = orig + eps;
-      const lp = kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, false, false, false);
+      const lp = kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, false, false, false, false);
       kernel.w[idx] = orig - eps;
-      const lm = kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, false, false, false);
+      const lm = kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, false, false, false, false);
       const num = (lp - lm) / (2 * eps);
       maxGradErr = Math.max(maxGradErr, Math.abs(num - ana[idx]));
     }
@@ -339,7 +353,7 @@ export async function runTermsCheck(
     unroundedFlat[e.slot] = wRand[e.slot] + (e.parentSlot >= 0 ? wRand[e.parentSlot] : 0);
   }
   const tblFold = deps.foldJointTables(wRand, unitsPerLogit);
-  const fmt = fitFormatOf(2, true, true, true);
+  const fmt = fitFormatOf(2, true, true, true, true);
   const compact = compactLayout(2);
   const inv = 1 / unitsPerLogit;
   for (let qs = 0; qs < 2; qs++) {
@@ -395,12 +409,15 @@ export async function runTermsCheck(
     unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2] = tblFold[fmt.ppRelOff + i] * inv;
     unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = tblFold[fmt.ppRelOff + PP_REL_LEN + i] * inv;
   }
+  for (let i = 0; i < KP_FM_LEN; i++) {
+    unroundedFlat[ts.J_FM_LEAF_OFF + i] = tblFold[fmt.t3aOff + i] * inv;
+  }
 
   kernel.w.set(wRand);
-  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, true, false, false, false, true);
+  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, true, false, false, false, false, true);
   const hierEval = new Float32Array(kernel.evalOut.subarray(0, gN));
   kernel.w.set(unroundedFlat);
-  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, true, false, false, false, true);
+  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, true, false, false, false, false, true);
   let maxFoldErr = 0;
   for (let i = 0; i < gN; i++) maxFoldErr = Math.max(maxFoldErr, Math.abs(hierEval[i] - kernel.evalOut[i]));
 

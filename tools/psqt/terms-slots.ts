@@ -88,5 +88,7 @@ export const J_PP_LEAF_OFF = J_PP_PAR_OFF + 2304 * 2;
 export const J_PNP_BSHADE_OFF = J_PP_LEAF_OFF + 4608 * 2;
 export const J_PNP_LEAF_OFF = J_PNP_BSHADE_OFF + 192 * 2;
 export const J_PPREL_LEAF_OFF = J_PNP_LEAF_OFF + 12288 * 2;
-/** total weights in joint terms + kb32-oppq + pawnpair-kmir + pnp-pmir + pp-rel mode */
-export const JOINT_WEIGHTS = J_PPREL_LEAF_OFF + 3376 * 2;
+export const J_FM_PAR_OFF = J_PPREL_LEAF_OFF + 3376 * 2;
+export const J_FM_LEAF_OFF = J_FM_PAR_OFF + 1024;
+/** total weights in joint terms + kb32-oppq + pawnpair-kmir + pnp-pmir + pp-rel + kp-filemask-full EG mode */
+export const JOINT_WEIGHTS = J_FM_LEAF_OFF + 4096;

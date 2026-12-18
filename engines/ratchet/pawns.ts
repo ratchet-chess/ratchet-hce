@@ -53,7 +53,7 @@ import {
   STORM_EG,
   STORM_MG,
 } from "./params";
-import { PP_OE_EG, PP_OE_MG, PP_OO_EG, PP_OO_MG } from "./kp-tables";
+import { KP_FM_EG, PP_OE_EG, PP_OE_MG, PP_OO_EG, PP_OO_MG } from "./kp-tables";
 import { DIST, FILE_H, RANK_1, pawnAttacks, pawnAttacks2, relRank } from "./geometry";
 import { S, egOf, mgOf } from "./score";
 import { pawnKey } from "./state";
@@ -83,6 +83,8 @@ const SAFETY_STORM_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 
  */
 export const PP_OO = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 49 * 64));
 export const PP_OE = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 49 * 64));
+/** 8-bit bit reversal table for horizontally mirroring pawn file-presence masks */
+export const BITREV8 = changetype<StaticArray<u8>>(memory.data(256, 64));
 
 export function initPawns(): void {
   for (let s = 0; s < 64; s++) {
@@ -130,6 +132,11 @@ export function initPawns(): void {
     for (let b = 0; b < 48; b++) {
       PP_OE[dst + b + 1] = S(<i32>PP_OE_MG[src + b], <i32>PP_OE_EG[src + b]);
     }
+  }
+  for (let x = 0; x < 256; x++) {
+    let r = 0;
+    for (let i = 0; i < 8; i++) if ((x >> i) & 1) r |= 1 << (7 - i);
+    BITREV8[x] = <u8>r;
   }
   clearPawns();
 }
@@ -239,6 +246,36 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
 
 // ---------------------------------------------------------------- terms
 
+/** 8-bit mask of files holding at least one pawn in `pawns` */
+@inline function fileMaskOf(pawns: u64): i32 {
+  let files = pawns | (pawns >> 8);
+  files |= files >> 16;
+  return <i32>((files | (files >> 32)) & 0xff);
+}
+
+/**
+ * Endgame king-file pawn-file-mask table (`kp-filemask-full`, EG-only): scores mirrored 8-bit own, enemy, open, and
+ * semi-open pawn file masks indexed by mirrored king file (0..3) and cached in kpTable (Stash 37 king_pawn_probe,
+ * Caissa 1.2 PSQT.cpp king-wing mirror), generalizing Chess 4.6's per-file pawn descriptors and Stockfish 15's
+ * open/semi-open file structure to full 8-file bitmask patterns. Rejected: middlegame file-mask weights (added
+ * opening capture noise with negligible opening gain), own+enemy masks only without open/semi-open groups
+ * (`kp-filemask`), scalar pawn-island counts (removed in Crafty 10.18 lineage and Stockfish 15), and uncached
+ * per-node file scans.
+ * Features: Pawn_Structure, Pawn_Hash_Table.
+ */
+@inline function kpFileMaskValue(oRaw: i32, eRaw: i32, kFlip: i32, kf: i32): i32 {
+  const oMask = kFlip != 0 ? <i32>unchecked(BITREV8[oRaw]) : oRaw;
+  const eMask = kFlip != 0 ? <i32>unchecked(BITREV8[eRaw]) : eRaw;
+  const openM = ~(oMask | eMask) & 0xff;
+  const semiM = ~oMask & eMask & 0xff;
+  const eg =
+    <i32>unchecked(KP_FM_EG[(kf << 8) | oMask]) +
+    <i32>unchecked(KP_FM_EG[((4 | kf) << 8) | eMask]) +
+    <i32>unchecked(KP_FM_EG[((8 | kf) << 8) | openM]) +
+    <i32>unchecked(KP_FM_EG[((12 | kf) << 8) | semiM]);
+  return S(0, eg);
+}
+
 /** one color's king-pawn terms, its own view; writes its passers and safety share directly into kpEntry */
 @inline function sideValue(cached: bool, us: i32, ourKing: i32, theirKing: i32): i32 {
   const them = us ^ 1;
@@ -246,29 +283,32 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
   const theirs = bb[(them << 3) | PAWN];
   const ourAtt = kpAtt[us];
   const theirAtt = kpAtt[them];
+  const kFlip = (ourKing & 7) >= 4 ? 7 : 0;
+  const kf = (ourKing ^ kFlip) & 7;
+  const oFiles = ours ? fileMaskOf(ours) : 0;
+  const eFiles = theirs ? fileMaskOf(theirs) : 0;
+  const fm = kpFileMaskValue(oFiles, eFiles, kFlip, kf);
   if (!ours) {
     store<u64>(kpEntry + (<usize>us << 3), 0, KP_PASSED_W);
     if (isDefined(STATS)) {
       const pBase = X_EVAL + E_SUB_BASE + E_SUB_PAWNS * 4 + (us << 1);
-      statSet(pBase, 0);
-      statSet(pBase + 1, 0);
+      statSet(pBase, mgOf(fm));
+      statSet(pBase + 1, egOf(fm));
       const kBase = X_EVAL + E_SUB_BASE + E_SUB_PASSERS * 4 + (us << 1);
       statSet(kBase, 0);
       statSet(kBase + 1, 0);
     }
-    return cached
-      ? shelterCached(us, 0, theirs & ~ourAtt, ourKing)
-      : shelterScratch(us, 0, theirs & ~ourAtt, ourKing);
+    return (
+      fm +
+      (cached ? shelterCached(us, 0, theirs & ~ourAtt, ourKing) : shelterScratch(us, 0, theirs & ~ourAtt, ourKing))
+    );
   }
 
-  let v = 0;
+  let v = fm;
 
   // isolated, per pawn, split by open vs closed file (Stockfish 8c3d9d99 WeakUnopposed); flat Weiss 2.0 EvalPawns
   // and file-count Stash 37 evaluate_doubled_isolated not taken. Feature: Isolated_Pawn.
-  let files = ours | (ours >> 8);
-  files |= files >> 16;
-  files = (files | (files >> 32)) & 0xff;
-  const adjFiles = (((files << 1) & 0xfe) | (files >> 1)) * 0x0101010101010101;
+  const adjFiles = (<u64>(((oFiles << 1) & 0xfe) | (oFiles >> 1))) * 0x0101010101010101;
   const isolated = ours & ~adjFiles;
 
   // doubled, directly stacked (Weiss 2.0 EvalPawns) and spaced by one rank (Weiss 4024a5e PawnDoubled2);
