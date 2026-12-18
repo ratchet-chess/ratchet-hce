@@ -312,7 +312,7 @@ export async function runTermsCheck(
       const want = recombine(info, e.phase === 0 ? Math.round(dRaw) : 0, e.phase === 1 ? Math.round(dRaw) : 0);
       paramTests++;
       checkedHere++;
-      if (Math.abs(got - want) > (e.pair === ts.F_SPACE ? 2 : 0)) {
+      if (Math.abs(got - want) > 0) {
         paramDiffs++;
         if (paramDiffs <= 10) {
           console.error(
@@ -348,14 +348,9 @@ export async function runTermsCheck(
   const priorSample = infos.slice(0, Math.min(256, infos.length));
   fillKernelBatch(priorSample);
   let maxPriorErr = 0;
-  let maxPriorNoSpaceErr = 0;
   const checkPriorOut = () => {
     for (let i = 0; i < priorSample.length; i++) {
-      const err = Math.abs(kernel.evalOut[i] - priorSample[i].baseEval);
-      maxPriorErr = Math.max(maxPriorErr, err);
-      if (priorSample[i].featMg[ts.F_SPACE] === 0 && priorSample[i].featEg[ts.F_SPACE] === 0) {
-        maxPriorNoSpaceErr = Math.max(maxPriorNoSpaceErr, err);
-      }
+      maxPriorErr = Math.max(maxPriorErr, Math.abs(kernel.evalOut[i] - priorSample[i].baseEval));
     }
   };
   for (const mobZM of [false, true]) {
@@ -506,13 +501,10 @@ export async function runTermsCheck(
   }
   for (const { entry, el } of shiftEntries) tuneSet(el.id, entry.current);
   console.log(
-    `check 1c (warm-start prior & live complexity: priorErr=${maxPriorErr.toExponential(2)} ` +
-      `(noSpace=${maxPriorNoSpaceErr.toExponential(2)}), ` +
+    `check 1c (warm-start prior & live complexity: priorErr=${maxPriorErr.toExponential(2)}, ` +
       `compErr=${maxCompErr.toFixed(2)} over ${compChecked} shifted / ${compDeadTested} dead-zone probes)`,
   );
-  if (maxPriorErr > 1.5 || maxPriorNoSpaceErr > 5e-2) {
-    throw new Error(`warm-start prior parity failed (${maxPriorErr}, noSpace=${maxPriorNoSpaceErr})`);
-  }
+  if (maxPriorErr > 5e-2) throw new Error(`warm-start prior parity failed (${maxPriorErr})`);
   if (compChecked === 0 || maxCompErr > 2.0) {
     throw new Error(`live complexity parity failed (err=${maxCompErr}, checked=${compChecked})`);
   }

@@ -749,7 +749,7 @@ function evalScratch(): i32 {
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
   const ppr = cached ? ppRelEval(minors | rooks | queens) : ppRelScratch();
-  const pt = cached ? pieceTerms(wKing, bKing, pawns, phase) : pieceTermsScratch(wKing, bKing, pawns, phase);
+  const pt = cached ? pieceTerms(wKing, bKing, pawns) : pieceTermsScratch(wKing, bKing, pawns);
   const s = psq + kp + pnp + ppr + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = mgOf64(m) + mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {

@@ -20,19 +20,16 @@ import { analyzePosition } from "./explain-pieces";
 import {
   M_BACKWARD_PAWN,
   M_BISHOP_BAD_PAWNS,
-  M_BISHOP_KING_RING,
   M_BISHOP_LONG_DIAGONAL,
   M_BISHOP_OUTPOST,
   M_BISHOP_PAIR,
   M_BISHOP_XRAY_PAWNS,
   M_BLOCKED_PAWN,
-  M_BURIED_ROOK,
   M_CANDIDATE_PASSER,
   M_CONNECTED_PAWN,
   M_DEFENDED_PASSER_STOP,
   M_DOUBLED_PAWN,
   M_ENEMY_ROOK_BEHIND_PASSER,
-  M_FAR_KNIGHT,
   M_FLANK_ATTACKS,
   M_ISOLATED_PAWN,
   M_KING_SHIELD,
@@ -53,10 +50,8 @@ import {
   M_ROOK_BEHIND_PASSER,
   M_ROOK_BY_LESSER_THREAT,
   M_ROOK_OPEN_FILE,
-  M_ROOK_QUEEN_FILE,
   M_ROOK_SEMI_OPEN_FILE,
   M_SAFE_PASSER_PATH,
-  M_TRAPPED_ROOK,
   M_UNSTOPPABLE_PASSER,
   M_WEAK_PAWN_THREAT,
   PHASE_MAX,
@@ -320,17 +315,12 @@ function motifName(id: i32): string {
     case M_KNIGHT_OUTPOST: return "knightOutpost";
     case M_BISHOP_OUTPOST: return "bishopOutpost";
     case M_MINOR_BEHIND_PAWN: return "minorBehindPawn";
-    case M_FAR_KNIGHT: return "farKnight";
     case M_BISHOP_PAIR: return "bishopPair";
     case M_BISHOP_BAD_PAWNS: return "bishopBadPawns";
     case M_BISHOP_XRAY_PAWNS: return "bishopXrayPawns";
     case M_BISHOP_LONG_DIAGONAL: return "bishopLongDiagonal";
-    case M_BISHOP_KING_RING: return "bishopKingRing";
     case M_ROOK_OPEN_FILE: return "rookOpenFile";
     case M_ROOK_SEMI_OPEN_FILE: return "rookSemiOpenFile";
-    case M_ROOK_QUEEN_FILE: return "rookQueenFile";
-    case M_TRAPPED_ROOK: return "trappedRook";
-    case M_BURIED_ROOK: return "buriedRook";
     case M_FLANK_ATTACKS: return "flankAttacks";
     case M_KING_ZONE_ATTACK: return "kingZoneAttack";
     case M_PASSED_PAWN: return "passedPawn";

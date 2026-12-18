@@ -1,5 +1,5 @@
 /**
- * Maps the 375 linear eval-term feature pairs (tools/psqt/terms-slots.ts) to the 689 free elements of
+ * Maps linear eval-term feature pairs (tools/psqt/terms-slots.ts) to the free elements of
  * engines/ratchet/params.ts (via tools/texel/maps/ratchet.json), reads their present values, folds hierarchical
  * weights (shelter, storm, and mobility parents) back into the flat params.ts layout, and writes params.ts.
  */
@@ -102,7 +102,6 @@ const BINDINGS: PairBinding[] = [
   },
   { pair: ts.F_BEHIND_KNIGHT, mgBlock: "BEHIND_KNIGHT_MG", egBlock: "BEHIND_KNIGHT_EG", count: 1, indexOffset: 0 },
   { pair: ts.F_BEHIND_BISHOP, mgBlock: "BEHIND_BISHOP_MG", egBlock: "BEHIND_BISHOP_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_FAR_KNIGHT, mgBlock: "FAR_KNIGHT_MG", egBlock: "FAR_KNIGHT_EG", count: 4, indexOffset: 0 },
   { pair: ts.F_BISHOP_PAIR, mgBlock: "BISHOP_PAIR_MG", egBlock: "BISHOP_PAIR_EG", count: 1, indexOffset: 0 },
   { pair: ts.F_BISHOP_LONG, mgBlock: "BISHOP_LONG_MG", egBlock: "BISHOP_LONG_EG", count: 1, indexOffset: 0 },
   { pair: ts.F_BISHOP_PAWNS, mgBlock: "BISHOP_PAWNS_MG", egBlock: "BISHOP_PAWNS_EG", count: 1, indexOffset: 0 },
@@ -121,24 +120,7 @@ const BINDINGS: PairBinding[] = [
     count: 1,
     indexOffset: 0,
   },
-  {
-    pair: ts.F_BISHOP_KING_RING,
-    mgBlock: "BISHOP_KING_RING_MG",
-    egBlock: "BISHOP_KING_RING_EG",
-    count: 1,
-    indexOffset: 0,
-  },
   { pair: ts.F_ROOK_FILE, mgBlock: "ROOK_FILE_MG", egBlock: "ROOK_FILE_EG", count: 2, indexOffset: 0 },
-  {
-    pair: ts.F_ROOK_QUEEN_FILE,
-    mgBlock: "ROOK_QUEEN_FILE_MG",
-    egBlock: "ROOK_QUEEN_FILE_EG",
-    count: 1,
-    indexOffset: 0,
-  },
-  { pair: ts.F_ROOK_TRAPPED, mgBlock: "ROOK_TRAPPED_MG", egBlock: "ROOK_TRAPPED_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_ROOK_BURIED, mgBlock: "ROOK_BURIED_MG", egBlock: "ROOK_BURIED_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_SPACE, mgBlock: "SPACE_MG", egBlock: "SPACE_EG", count: 1, indexOffset: 0 },
   { pair: ts.F_FLANK_ATTACK, mgBlock: "FLANK_ATTACK_MG", egBlock: "FLANK_ATTACK_EG", count: 1, indexOffset: 0 },
   { pair: ts.F_PASSED_ADVANCE, mgBlock: "PASSED_ADVANCE_MG", egBlock: "PASSED_ADVANCE_EG", count: 32, indexOffset: 0 },
   {

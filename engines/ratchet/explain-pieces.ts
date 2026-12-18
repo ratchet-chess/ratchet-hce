@@ -1,26 +1,23 @@
 /**
- * Attack-map evaluation trace for `eval detail` / `eval json`: knights, bishops, rooks, queens, mobility, space,
+ * Attack-map evaluation trace for `eval detail` / `eval json`: knights, bishops, rooks, queens, mobility,
  * passed-pawn advance, threats, and king safety, plus `analyzePosition()` which orchestrates the full HCE breakdown
  * matching `evaluateScratch()` to the exact engine unit.
- * Features: Evaluation, Mobility, Outposts, Space, Passed_Pawn, King_Safety#Attacking_King_Zone.
+ * Features: Evaluation, Mobility, Outposts, Passed_Pawn, King_Safety#Attacking_King_Zone.
  */
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
-import { bb, castling, side } from "../../core/position";
+import { bb, side } from "../../core/position";
 import { KING_ATT, KNIGHT_ATT, bishopAttacks, bit, rookAttacks } from "../../core/tables";
 import {
   CENTER,
   CENTRAL_FILES,
   LONG_DIAGONALS,
   M_BISHOP_BAD_PAWNS,
-  M_BISHOP_KING_RING,
   M_BISHOP_LONG_DIAGONAL,
   M_BISHOP_OUTPOST,
   M_BISHOP_PAIR,
   M_BISHOP_XRAY_PAWNS,
-  M_BURIED_ROOK,
   M_DEFENDED_PASSER_STOP,
   M_ENEMY_ROOK_BEHIND_PASSER,
-  M_FAR_KNIGHT,
   M_FLANK_ATTACKS,
   M_KING_ZONE_ATTACK,
   M_KNIGHT_OUTPOST,
@@ -36,10 +33,8 @@ import {
   M_ROOK_BEHIND_PASSER,
   M_ROOK_BY_LESSER_THREAT,
   M_ROOK_OPEN_FILE,
-  M_ROOK_QUEEN_FILE,
   M_ROOK_SEMI_OPEN_FILE,
   M_SAFE_PASSER_PATH,
-  M_TRAPPED_ROOK,
   M_UNSTOPPABLE_PASSER,
   M_WEAK_PAWN_THREAT,
   PHASE_MAX,
@@ -49,7 +44,6 @@ import {
   T_MOBILITY,
   T_PASSED,
   T_ROOKS,
-  T_SPACE,
   T_THREATS,
   addMotif,
   addTerm,
@@ -98,8 +92,6 @@ import {
   BEHIND_KNIGHT_MG,
   BISHOP_BAD_PAWNS_EG,
   BISHOP_BAD_PAWNS_MG,
-  BISHOP_KING_RING_EG,
-  BISHOP_KING_RING_MG,
   BISHOP_LONG_EG,
   BISHOP_LONG_MG,
   BISHOP_PAIR_EG,
@@ -110,8 +102,6 @@ import {
   BISHOP_RAMMED_MG,
   BISHOP_XRAY_PAWNS_EG,
   BISHOP_XRAY_PAWNS_MG,
-  FAR_KNIGHT_EG,
-  FAR_KNIGHT_MG,
   FLANK_ATTACK_EG,
   FLANK_ATTACK_MG,
   MOB_BISHOP_EG,
@@ -137,14 +127,8 @@ import {
   PASSED_SAFE_PATH_EG,
   PASSED_SAFE_PATH_MG,
   PASSED_SQUARE_EG,
-  ROOK_BURIED_EG,
-  ROOK_BURIED_MG,
   ROOK_FILE_EG,
   ROOK_FILE_MG,
-  ROOK_QUEEN_FILE_EG,
-  ROOK_QUEEN_FILE_MG,
-  ROOK_TRAPPED_EG,
-  ROOK_TRAPPED_MG,
   SAFETY_ATTACK_EG,
   SAFETY_ATTACK_MG,
   SAFETY_BISHOP_EG,
@@ -179,8 +163,6 @@ import {
   SAFETY_UNSAFE_MG,
   SAFETY_WEAK_EG,
   SAFETY_WEAK_MG,
-  SPACE_EG,
-  SPACE_MG,
   THREAT_MINOR_BY_KING_EG,
   THREAT_MINOR_BY_KING_MG,
   THREAT_MINOR_BY_MAJOR_EG,
@@ -211,23 +193,19 @@ import {
   KS_DIV_MG,
   LONG_DIAG_CLEAR,
   ROOK_RAYS,
-  TRAPPED_ROOK_MASK,
 } from "./pieces";
 import { S, egOf, mgOf } from "./score";
 
 // ---------------------------------------------------------------- piece loops
 
-function analyzeKnights(us: i32, ownKing: i32, theirKing: i32, outpostMask: u64): void {
+function analyzeKnights(us: i32, outpostMask: u64): void {
   const o = us << 3;
   exAttBy[o | KNIGHT] = 0;
   let pieces = bb[o | KNIGHT];
   if (!pieces) return;
   const weight = S(SAFETY_KNIGHT_MG, SAFETY_KNIGHT_EG);
-  const ownDist = ownKing << 6;
-  const theirDist = theirKing << 6;
   let outMask: u64 = 0, outMg = 0, outEg = 0;
   let behMask: u64 = 0, behMg = 0, behEg = 0;
-  let farMask: u64 = 0, farMg = 0, farEg = 0;
   do {
     const s = <i32>ctz(pieces);
     const b = bit(s);
@@ -252,16 +230,6 @@ function analyzeKnights(us: i32, ownKing: i32, theirKing: i32, outpostMask: u64)
       tMg += BEHIND_KNIGHT_MG;
       tEg += BEHIND_KNIGHT_EG;
     }
-    const far = min(<i32>DIST[ownDist | s], <i32>DIST[theirDist | s]);
-    if (far >= 4) {
-      const mg = FAR_KNIGHT_MG[far - 4];
-      const eg = FAR_KNIGHT_EG[far - 4];
-      farMask |= b;
-      farMg += mg;
-      farEg += eg;
-      tMg += mg;
-      tEg += eg;
-    }
     const n = <i32>popcnt(att & exMobArea[us]);
     const mMg = MOB_KNIGHT_MG[n];
     const mEg = MOB_KNIGHT_EG[n];
@@ -276,7 +244,6 @@ function analyzeKnights(us: i32, ownKing: i32, theirKing: i32, outpostMask: u64)
   } while (pieces);
   if (outMask) addMotif(M_KNIGHT_OUTPOST, us, T_KNIGHTS, outMask, outMg, outEg);
   if (behMask) addMotif(M_MINOR_BEHIND_PAWN, us, T_KNIGHTS, behMask, behMg, behEg);
-  if (farMask) addMotif(M_FAR_KNIGHT, us, T_KNIGHTS, farMask, farMg, farEg);
 }
 
 function analyzeBishops(us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostMask: u64): void {
@@ -301,12 +268,11 @@ function analyzeBishops(us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostM
   let outMask: u64 = 0, outMg = 0, outEg = 0;
   let behMask: u64 = 0, behMg = 0, behEg = 0;
   let ldMask: u64 = 0, ldMg = 0, ldEg = 0;
-  let krMask: u64 = 0, krMg = 0, krEg = 0;
   do {
     const s = <i32>ctz(pieces);
     const b = bit(s);
     const att = bishopAttacks(s, seen);
-    const zone = exRecordAttack(us, BISHOP, s, att, weight);
+    exRecordAttack(us, BISHOP, s, att, weight);
     let tMg = 0;
     let tEg = 0;
     const shade = b & DARK ? DARK : ~DARK;
@@ -356,15 +322,6 @@ function analyzeBishops(us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostM
       tMg += BISHOP_LONG_MG;
       tEg += BISHOP_LONG_EG;
     }
-    if (!zone && (rays & exKArea[them]) != 0) {
-      if ((att & exKArea[them]) != 0 || (bishopAttacks(s, pawns) & exKArea[them]) != 0) {
-        krMask |= b;
-        krMg += BISHOP_KING_RING_MG;
-        krEg += BISHOP_KING_RING_EG;
-        tMg += BISHOP_KING_RING_MG;
-        tEg += BISHOP_KING_RING_EG;
-      }
-    }
     const n = <i32>popcnt(att & exMobArea[us]);
     const mMg = MOB_BISHOP_MG[n];
     const mEg = MOB_BISHOP_EG[n];
@@ -382,23 +339,18 @@ function analyzeBishops(us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostM
   if (outMask) addMotif(M_BISHOP_OUTPOST, us, T_BISHOPS, outMask, outMg, outEg);
   if (behMask) addMotif(M_MINOR_BEHIND_PAWN, us, T_BISHOPS, behMask, behMg, behEg);
   if (ldMask) addMotif(M_BISHOP_LONG_DIAGONAL, us, T_BISHOPS, ldMask, ldMg, ldEg);
-  if (krMask) addMotif(M_BISHOP_KING_RING, us, T_BISHOPS, krMask, krMg, krEg);
 }
 
-function analyzeRooks(us: i32, occ: u64, kingSq: i32): void {
+function analyzeRooks(us: i32, occ: u64): void {
   const o = us << 3;
   const t = (us ^ 1) << 3;
   exAttBy[o | ROOK] = 0;
   let pieces = bb[o | ROOK];
   if (!pieces) return;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
-  const trappedMask = TRAPPED_ROOK_MASK[o | (kingSq & 7)];
   const weight = S(SAFETY_ROOK_MG, SAFETY_ROOK_EG);
   let openMask: u64 = 0, openMg = 0, openEg = 0;
   let semiMask: u64 = 0, semiMg = 0, semiEg = 0;
-  let qfMask: u64 = 0, qfMg = 0, qfEg = 0;
-  let trapMask: u64 = 0, trapMg = 0, trapEg = 0;
-  let burMask: u64 = 0, burMg = 0, burEg = 0;
   do {
     const s = <i32>ctz(pieces);
     const b = bit(s);
@@ -422,31 +374,9 @@ function analyzeRooks(us: i32, occ: u64, kingSq: i32): void {
         tEg += ROOK_FILE_EG[1];
       }
     }
-    if (file & bb[t | QUEEN]) {
-      qfMask |= b;
-      qfMg += ROOK_QUEEN_FILE_MG;
-      qfEg += ROOK_QUEEN_FILE_EG;
-      tMg += ROOK_QUEEN_FILE_MG;
-      tEg += ROOK_QUEEN_FILE_EG;
-    }
     const n = <i32>popcnt(att & exMobArea[us]);
     const mMg = MOB_ROOK_MG[n];
     const mEg = MOB_ROOK_EG[n];
-    if ((b & trappedMask) != 0 && n <= 4) {
-      if (castling & (us == 0 ? 3 : 12)) {
-        trapMask |= b;
-        trapMg += ROOK_TRAPPED_MG;
-        trapEg += ROOK_TRAPPED_EG;
-        tMg += ROOK_TRAPPED_MG;
-        tEg += ROOK_TRAPPED_EG;
-      } else {
-        burMask |= b;
-        burMg += ROOK_BURIED_MG;
-        burEg += ROOK_BURIED_EG;
-        tMg += ROOK_BURIED_MG;
-        tEg += ROOK_BURIED_EG;
-      }
-    }
     sqMobMg[s] = mMg;
     sqMobEg[s] = mEg;
     sqMobCnt[s] = n;
@@ -458,9 +388,6 @@ function analyzeRooks(us: i32, occ: u64, kingSq: i32): void {
   } while (pieces);
   if (openMask) addMotif(M_ROOK_OPEN_FILE, us, T_ROOKS, openMask, openMg, openEg);
   if (semiMask) addMotif(M_ROOK_SEMI_OPEN_FILE, us, T_ROOKS, semiMask, semiMg, semiEg);
-  if (qfMask) addMotif(M_ROOK_QUEEN_FILE, us, T_ROOKS, qfMask, qfMg, qfEg);
-  if (trapMask) addMotif(M_TRAPPED_ROOK, us, T_ROOKS, trapMask, trapMg, trapEg);
-  if (burMask) addMotif(M_BURIED_ROOK, us, T_ROOKS, burMask, burMg, burEg);
 }
 
 function analyzeQueens(us: i32, occ: u64): void {
@@ -484,26 +411,7 @@ function analyzeQueens(us: i32, occ: u64): void {
   } while (pieces);
 }
 
-// ---------------------------------------------------------------- space, passers, threats and king safety
-
-function analyzeSpace(us: i32, blockedCap: i32): void {
-  const them = us ^ 1;
-  const o = us << 3;
-  const t = them << 3;
-  const mask: u64 = us == 0 ? 0x000000003c3c3c00 : 0x003c3c3c00000000;
-  const ownPawns = bb[o | PAWN];
-  const safe = mask & ~(ownPawns | exAttBy[t | PAWN]);
-  let behind = ownPawns;
-  behind |= us == 0 ? behind >> 8 : behind << 8;
-  behind |= us == 0 ? behind >> 16 : behind << 16;
-  const bonus = <i32>popcnt(safe) + <i32>popcnt(behind & safe & ~exAtt[them]);
-  const weight = <i32>popcnt(bb[o]) - 3 + blockedCap;
-  if (weight <= 0) return;
-  const factor = bonus * weight * weight;
-  const smg = SPACE_MG >= 0 ? (SPACE_MG * factor) >> 10 : -((-SPACE_MG * factor) >> 10);
-  const seg = SPACE_EG >= 0 ? (SPACE_EG * factor) >> 10 : -((-SPACE_EG * factor) >> 10);
-  addTerm(T_SPACE, us, smg, seg);
-}
+// ---------------------------------------------------------------- passers, threats and king safety
 
 function analyzePassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
   const them = us ^ 1;
@@ -818,19 +726,14 @@ export function analyzePosition(): void {
 
   const wOutpost = ((<u64>0xffffff) << 24) & ~exSpan[1];
   const bOutpost = ((<u64>0xffffff) << 16) & ~exSpan[0];
-  analyzeKnights(0, wk, bk, wOutpost);
-  analyzeKnights(1, bk, wk, bOutpost);
+  analyzeKnights(0, wOutpost);
+  analyzeKnights(1, bOutpost);
   analyzeBishops(0, occ, pawns, wBlocked, wOutpost);
   analyzeBishops(1, occ, pawns, bBlocked, bOutpost);
-  analyzeRooks(0, occ, wk);
-  analyzeRooks(1, occ, bk);
+  analyzeRooks(0, occ);
+  analyzeRooks(1, occ);
   analyzeQueens(0, occ);
   analyzeQueens(1, occ);
-  if (phase >= 18) {
-    const blockedCap = min(<i32>popcnt((wp << 8) & (bp | bpAtt2)) + <i32>popcnt((bp >> 8) & (wp | wpAtt2)), 9);
-    analyzeSpace(0, blockedCap);
-    analyzeSpace(1, blockedCap);
-  }
   if (exPassed[0]) analyzePassers(0, exPassed[0], occ, bk);
   if (exPassed[1]) analyzePassers(1, exPassed[1], occ, wk);
   analyzeThreats(0, occ);

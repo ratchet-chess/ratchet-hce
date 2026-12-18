@@ -13,7 +13,7 @@
  * pieceTermsScratch() reads params.ts directly for evaluateScratch() and the tuner.
  */
 import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
-import { bb, castling, side } from "../../core/position";
+import { bb, side } from "../../core/position";
 import { BETWEEN, KING_ATT, KNIGHT_ATT, bishopAttacks, bit, rookAttacks } from "../../core/tables";
 import { DARK, DIST, FILE_H, RANK_1, pawnAttacks, relRank } from "./geometry";
 import {
@@ -23,8 +23,6 @@ import {
   BEHIND_KNIGHT_MG,
   BISHOP_BAD_PAWNS_EG,
   BISHOP_BAD_PAWNS_MG,
-  BISHOP_KING_RING_EG,
-  BISHOP_KING_RING_MG,
   BISHOP_LONG_EG,
   BISHOP_LONG_MG,
   BISHOP_PAIR_EG,
@@ -35,8 +33,6 @@ import {
   BISHOP_RAMMED_MG,
   BISHOP_XRAY_PAWNS_EG,
   BISHOP_XRAY_PAWNS_MG,
-  FAR_KNIGHT_EG,
-  FAR_KNIGHT_MG,
   FLANK_ATTACK_EG,
   FLANK_ATTACK_MG,
   MOB_BISHOP_EG,
@@ -62,14 +58,8 @@ import {
   PASSED_SAFE_PATH_EG,
   PASSED_SAFE_PATH_MG,
   PASSED_SQUARE_EG,
-  ROOK_BURIED_EG,
-  ROOK_BURIED_MG,
   ROOK_FILE_EG,
   ROOK_FILE_MG,
-  ROOK_QUEEN_FILE_EG,
-  ROOK_QUEEN_FILE_MG,
-  ROOK_TRAPPED_EG,
-  ROOK_TRAPPED_MG,
   SAFETY_ATTACK_EG,
   SAFETY_ATTACK_MG,
   SAFETY_BISHOP_EG,
@@ -104,8 +94,6 @@ import {
   SAFETY_UNSAFE_MG,
   SAFETY_WEAK_EG,
   SAFETY_WEAK_MG,
-  SPACE_EG,
-  SPACE_MG,
   THREAT_MINOR_BY_KING_EG,
   THREAT_MINOR_BY_KING_MG,
   THREAT_MINOR_BY_MAJOR_EG,
@@ -154,8 +142,6 @@ export const BISHOP_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>(
 export const ROOK_RAYS = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
 /** for each square on LONG_DIAGONALS & ~CENTER: squares strictly between it and the farther center square */
 export const LONG_DIAG_CLEAR = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 64));
-/** by (color << 3) | kingFile: squares where a low-mobility rook is hemmed in by its own king */
-export const TRAPPED_ROOK_MASK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 
 /** pre-packed (mg, eg) tables filled by initPieces() for the cached search path */
 const MOB_KNIGHT_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 9));
@@ -164,8 +150,6 @@ const MOB_ROOK_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 15))
 const MOB_QUEEN_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 28));
 const OUTPOST_KNIGHT_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 4));
 const OUTPOST_BISHOP_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 4));
-/** indexed directly by distance 0..7 (0..3 are 0) so knights() reads it branchlessly */
-const FAR_KNIGHT_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 8));
 const ROOK_FILE_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2));
 const PASSED_ADVANCE_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 32));
 
@@ -200,8 +184,6 @@ export function initPieces(): void {
   for (let i = 0; i < 4; i++) {
     OUTPOST_KNIGHT_S[i] = S(OUTPOST_KNIGHT_MG[i], OUTPOST_KNIGHT_EG[i]);
     OUTPOST_BISHOP_S[i] = S(OUTPOST_BISHOP_MG[i], OUTPOST_BISHOP_EG[i]);
-    FAR_KNIGHT_S[i] = 0;
-    FAR_KNIGHT_S[4 + i] = S(FAR_KNIGHT_MG[i], FAR_KNIGHT_EG[i]);
   }
   for (let i = 0; i < 2; i++) ROOK_FILE_S[i] = S(ROOK_FILE_MG[i], ROOK_FILE_EG[i]);
   for (let i = 0; i < 32; i++) PASSED_ADVANCE_S[i] = S(PASSED_ADVANCE_MG[i], PASSED_ADVANCE_EG[i]);
@@ -210,14 +192,6 @@ export function initPieces(): void {
     const files = (FILE_A | (FILE_A << 1) | (FILE_A << 2) | (FILE_A << 3)) << <u64>first;
     KING_FLANK[f] = files & 0x000000ffffffffff;
     KING_FLANK[8 + f] = files & 0xffffffffff000000;
-    let trappedFiles: u64 = 0;
-    if (f != 4) {
-      for (let rf = 0; rf < 8; rf++) {
-        if (rf != f && f < rf == f > 4) trappedFiles |= FILE_A << <u64>rf;
-      }
-    }
-    TRAPPED_ROOK_MASK[f] = trappedFiles & (RANK_1 | (RANK_1 << 8));
-    TRAPPED_ROOK_MASK[8 + f] = trappedFiles & ((RANK_1 << 48) | (RANK_1 << 56));
   }
   for (let s = 0; s < 64; s++) {
     const bRay = bishopAttacks(s, 0);
@@ -282,7 +256,7 @@ export let kingSafetyEg = 0;
  * past squares its pawns hold twice, Ethereal 12.75 evaluateKnights.
  * Features: Attack_and_Defend_Maps, King_Safety#Attacking_King_Zone.
  */
-@inline function record(us: i32, type: i32, att: u64, weight: i32): u64 {
+@inline function record(us: i32, type: i32, att: u64, weight: i32): void {
   const them = us ^ 1;
   const prev = attacked[us];
   attacked2[us] |= att & prev;
@@ -294,7 +268,6 @@ export let kingSafetyEg = 0;
     zoneAttackers[them] += 1;
     zoneWeight[them] += weight;
   }
-  return zone;
 }
 
 // ---------------------------------------------------------------- pieces
@@ -310,18 +283,16 @@ export let kingSafetyEg = 0;
 }
 
 /**
- * Knights: Ethereal 12.75 evaluateKnights, less its pawn-king and closedness
- * parts; the mobility table is Stash 37 KnightMobility.
- * Features: Outposts, Minor_Behind_Pawn, Knight_In_Siberia, Mobility, King_Safety#Attacking_King_Zone.
+ * Knights: Ethereal 12.75 evaluateKnights, less its pawn-king, closedness and
+ * KnightInSiberia parts (subsumed by king-bucketed PSQTs); the mobility table is Stash 37 KnightMobility.
+ * Features: Outposts, Minor_Behind_Pawn, Mobility, King_Safety#Attacking_King_Zone.
  */
-@inline function knights(cached: bool, us: i32, ownKing: i32, theirKing: i32, outpostMask: u64): i32 {
+@inline function knights(cached: bool, us: i32, outpostMask: u64): i32 {
   const o = us << 3;
   attackedBy[o | KNIGHT] = 0;
   let pieces = bb[o | KNIGHT];
   if (!pieces) return 0;
   const weight = S(SAFETY_KNIGHT_MG, SAFETY_KNIGHT_EG);
-  const ownDist = ownKing << 6;
-  const theirDist = theirKing << 6;
   let v = 0;
   do {
     const s = <i32>ctz(pieces);
@@ -333,9 +304,6 @@ export let kingSafetyEg = 0;
       v += cached ? OUTPOST_KNIGHT_S[cell] : S(OUTPOST_KNIGHT_MG[cell], OUTPOST_KNIGHT_EG[cell]);
     }
     if (b & behindPawn[us]) v += S(BEHIND_KNIGHT_MG, BEHIND_KNIGHT_EG);
-    const far = min(<i32>DIST[ownDist | s], <i32>DIST[theirDist | s]);
-    if (cached) v += FAR_KNIGHT_S[far];
-    else if (far >= 4) v += S(FAR_KNIGHT_MG[far - 4], FAR_KNIGHT_EG[far - 4]);
     const n = <i32>popcnt(att & mobility[us]);
     const mob = cached ? MOB_KNIGHT_S[n] : S(MOB_KNIGHT_MG[n], MOB_KNIGHT_EG[n]);
     v += mob;
@@ -355,9 +323,9 @@ export let kingSafetyEg = 0;
 /**
  * Bishops: Ethereal 12.75 evaluateBishops, seeing through own bishops and
  * queens; same-color pawn terms Laser 1.7, bad bishop Weiss 11a0f72, x-ray enemy
- * pawns Stockfish a91cb9fc, king-ring alignment Stockfish d1ec10cd, mobility
- * Stash 37.
- * Features: Bishop_Pair, Bad_Bishop, Bishop_X-Ray_Pawns, Bishop_on_King_Ring, Bishop_Long_Diagonal.
+ * pawns Stockfish a91cb9fc, mobility Stash 37. Rejected: Stockfish d1ec10cd BishopOnKingRing
+ * (subsumed by king-bucketed PSQTs and piece-pawn tables).
+ * Features: Bishop_Pair, Bad_Bishop, Bishop_X-Ray_Pawns, Bishop_Long_Diagonal.
  * Features: Outposts, Minor_Behind_Pawn, Mobility, King_Safety#Attacking_King_Zone.
  */
 @inline function bishops(cached: bool, us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostMask: u64): i32 {
@@ -377,7 +345,7 @@ export let kingSafetyEg = 0;
     const s = <i32>ctz(pieces);
     const b = bit(s);
     const att = bishopAttacks(s, seen);
-    const zone = record(us, BISHOP, att, weight);
+    record(us, BISHOP, att, weight);
     const shade = b & DARK ? DARK : ~DARK;
     v += pawnPen * <i32>popcnt(bb[o | PAWN] & shade);
     v += S(BISHOP_RAMMED_MG, BISHOP_RAMMED_EG) * <i32>popcnt(rammed[us] & shade);
@@ -390,11 +358,6 @@ export let kingSafetyEg = 0;
     if (b & behindPawn[us]) v += S(BEHIND_BISHOP_MG, BEHIND_BISHOP_EG);
     if ((b & LONG_DIAGONALS & ~CENTER) != 0 && !(pawns & LONG_DIAG_CLEAR[s])) {
       v += S(BISHOP_LONG_MG, BISHOP_LONG_EG);
-    }
-    if (!zone && (rays & kingArea[them]) != 0) {
-      if ((att & kingArea[them]) != 0 || (bishopAttacks(s, pawns) & kingArea[them]) != 0) {
-        v += S(BISHOP_KING_RING_MG, BISHOP_KING_RING_EG);
-      }
     }
     const n = <i32>popcnt(att & mobility[us]);
     const mob = cached ? MOB_BISHOP_S[n] : S(MOB_BISHOP_MG[n], MOB_BISHOP_EG[n]);
@@ -414,22 +377,21 @@ export let kingSafetyEg = 0;
 
 /**
  * Rooks, seeing through own rooks and queens (Ethereal 12.75 evaluateRooks):
- * file terms Ethereal 12.75 RookFile; queen file, trapped and mobility Stash 37.
- * Features: Rook_on_Open_File, Rook_on_Queen_File, Trapped_Pieces, Mobility, King_Safety#Attacking_King_Zone.
+ * file terms Ethereal 12.75 RookFile and mobility Stash 37. Rejected: Stash 37 RookXrayQueen,
+ * RookTrapped and RookBuried (subsumed by pp-rel and king-bucketed PSQTs).
+ * Features: Rook_on_Open_File, Mobility, King_Safety#Attacking_King_Zone.
  */
-@inline function rooks(cached: bool, us: i32, occ: u64, kingSq: i32): i32 {
+@inline function rooks(cached: bool, us: i32, occ: u64): i32 {
   const o = us << 3;
   const t = (us ^ 1) << 3;
   attackedBy[o | ROOK] = 0;
   let pieces = bb[o | ROOK];
   if (!pieces) return 0;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
-  const trappedMask = TRAPPED_ROOK_MASK[o | (kingSq & 7)];
   const weight = S(SAFETY_ROOK_MG, SAFETY_ROOK_EG);
   let v = 0;
   do {
     const s = <i32>ctz(pieces);
-    const b = bit(s);
     const file = FILE_A << <u64>(s & 7);
     const att = rookAttacks(s, seen);
     record(us, ROOK, att, weight);
@@ -437,18 +399,12 @@ export let kingSafetyEg = 0;
       const open = file & bb[t | PAWN] ? 0 : 1;
       v += cached ? ROOK_FILE_S[open] : S(ROOK_FILE_MG[open], ROOK_FILE_EG[open]);
     }
-    if (file & bb[t | QUEEN]) v += S(ROOK_QUEEN_FILE_MG, ROOK_QUEEN_FILE_EG);
     const n = <i32>popcnt(att & mobility[us]);
     const mob = cached ? MOB_ROOK_S[n] : S(MOB_ROOK_MG[n], MOB_ROOK_EG[n]);
     v += mob;
     if (isDefined(STATS)) {
       const mSlot = X_EVAL + (us == 0 ? E_TMP_W_MOB : E_TMP_B_MOB);
       statSet(mSlot, statGet(mSlot) + mob);
-    }
-    // hemmed in by its own king, Stash 37 RookTrapped: king off the start e-file and between rook and center.
-    // Feature: Trapped_Pieces.
-    if ((b & trappedMask) != 0 && n <= 4) {
-      v += castling & (us == 0 ? 3 : 12) ? S(ROOK_TRAPPED_MG, ROOK_TRAPPED_EG) : S(ROOK_BURIED_MG, ROOK_BURIED_EG);
     }
     pieces &= pieces - 1;
   } while (pieces);
@@ -488,34 +444,6 @@ export let kingSafetyEg = 0;
     statSet(pSlot, statGet(pSlot) + v);
   }
   return v;
-}
-
-/**
- * Phase-gated early-middlegame space, Clockwork 958d0d0 evaluate_sf_space and
- * Stockfish db59696a space (vendor/cpw/pages/Space.wiki). Feature: Space.
- */
-@inline function space(us: i32, blockedCap: i32): i32 {
-  const them = us ^ 1;
-  const o = us << 3;
-  const t = them << 3;
-  const mask: u64 = us == 0 ? 0x000000003c3c3c00 : 0x003c3c3c00000000;
-  const ownPawns = bb[o | PAWN];
-  const safe = mask & ~(ownPawns | attackedBy[t | PAWN]);
-  let behind = ownPawns;
-  behind |= us == 0 ? behind >> 8 : behind << 8;
-  behind |= us == 0 ? behind >> 16 : behind << 16;
-  const bonus = <i32>popcnt(safe) + <i32>popcnt(behind & safe & ~attacked[them]);
-  const weight = <i32>popcnt(bb[o]) - 3 + blockedCap;
-  if (weight <= 0) return 0;
-  const factor = bonus * weight * weight;
-  const smg = SPACE_MG >= 0 ? (SPACE_MG * factor) >> 10 : -((-SPACE_MG * factor) >> 10);
-  const seg = SPACE_EG >= 0 ? (SPACE_EG * factor) >> 10 : -((-SPACE_EG * factor) >> 10);
-  if (isDefined(STATS)) {
-    const base = X_EVAL + E_SUB_BASE + E_SUB_SPACE * 4 + (us << 1);
-    statSet(base, smg);
-    statSet(base + 1, seg);
-  }
-  return S(smg, seg);
 }
 
 // ---------------------------------------------------------------- king safety
@@ -731,7 +659,7 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
 
 // ---------------------------------------------------------------- the whole
 
-@inline function pieceTermsBody(cached: bool, wk: i32, bk: i32, pawns: u64, phase: i32): i32 {
+@inline function pieceTermsBody(cached: bool, wk: i32, bk: i32, pawns: u64): i32 {
   const occ = bb[0] | bb[8];
   const wp = bb[PAWN];
   const bp = bb[8 | PAWN];
@@ -791,12 +719,12 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
     statSet(sBase + 2, 0);
     statSet(sBase + 3, 0);
   }
-  let v = knights(cached, 0, wk, bk, wOutpost);
-  v -= knights(cached, 1, bk, wk, bOutpost);
+  let v = knights(cached, 0, wOutpost);
+  v -= knights(cached, 1, bOutpost);
   v += bishops(cached, 0, occ, pawns, wBlocked, wOutpost);
   v -= bishops(cached, 1, occ, pawns, bBlocked, bOutpost);
-  v += rooks(cached, 0, occ, wk);
-  v -= rooks(cached, 1, occ, bk);
+  v += rooks(cached, 0, occ);
+  v -= rooks(cached, 1, occ);
   v += queens(cached, 0, occ);
   v -= queens(cached, 1, occ);
   if (isDefined(STATS)) {
@@ -815,11 +743,6 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
     statSet(pBase + 2, mgOf(bp2));
     statSet(pBase + 3, egOf(bp2));
   }
-  if (phase >= 18) {
-    const blockedCap = min(<i32>popcnt((wp << 8) & (bp | bpAtt2)) + <i32>popcnt((bp >> 8) & (wp | wpAtt2)), 9);
-    v += space(0, blockedCap);
-    v -= space(1, blockedCap);
-  }
   const wPass = passedAt(0);
   if (wPass) v += cached ? passersCached(0, wPass, occ, bk) : passersScratch(0, wPass, occ, bk);
   const bPass = passedAt(1);
@@ -832,11 +755,11 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
 }
 
 /** the terms above as a packed sum, White's view, with king safety's halves in kingSafetyMg and kingSafetyEg */
-export function pieceTerms(wk: i32, bk: i32, pawns: u64, phase: i32): i32 {
-  return pieceTermsBody(true, wk, bk, pawns, phase);
+export function pieceTerms(wk: i32, bk: i32, pawns: u64): i32 {
+  return pieceTermsBody(true, wk, bk, pawns);
 }
 
 /** the same recomputed directly from params.ts, for evaluateScratch() and the tuner */
-export function pieceTermsScratch(wk: i32, bk: i32, pawns: u64, phase: i32): i32 {
-  return pieceTermsBody(false, wk, bk, pawns, phase);
+export function pieceTermsScratch(wk: i32, bk: i32, pawns: u64): i32 {
+  return pieceTermsBody(false, wk, bk, pawns);
 }

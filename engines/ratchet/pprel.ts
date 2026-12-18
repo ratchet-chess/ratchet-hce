@@ -12,22 +12,16 @@
  *
  * Rejected: full direct pair rescan on every evalCache miss, 40 KB separate White/Black tables with a 4 KB REL_OFF
  * table (0.922 SPEED), 128 KB nonPawnKey Zobrist cache (0.920-0.925 SPEED), u64 F_ABS_PACK + 2-move replay
- * (0.914-0.924 SPEED), absolute square-by-square piece-pair tables (64x larger), and unsplit own-enemy same-type
- * pairs (cancels identically across colors).
+ * (0.914-0.924 SPEED), absolute square-by-square piece-pair tables (64x larger), half-board-split own-enemy same-type
+ * pairs (OE_SAME: tiny eval contribution while forcing branchy half-board masks and second loops), own-own queen pairs
+ * (QQ_ONLY: near-zero touch count), and unsplit own-enemy same-type pairs (cancels identically across colors).
  * Feature: Piece-Square_Tables.
  */
 import { KING, KNIGHT, MAX_PLY, PAWN, ROOK } from "../../core/constants";
 import { bb, board, ply } from "../../core/position";
 import { bit } from "../../core/tables";
 import { PNP_KIND_CASTLE, PNP_KIND_EP, PNP_KIND_NULL, PNP_KIND_PROMO, pnpMove } from "./pnp";
-import {
-  PP_OE_DIFF_OFF,
-  PP_OE_SAME_OFF,
-  PP_OO_DIFF_OFF,
-  PP_OO_SAME_OFF,
-  PP_REL_EG,
-  PP_REL_MG,
-} from "./pprel-tables";
+import { PP_OE_DIFF_OFF, PP_OO_DIFF_OFF, PP_OO_SAME_OFF, PP_REL_EG, PP_REL_MG } from "./pprel-tables";
 import { S } from "./score";
 
 // ---------------------------------------------------------------- static lookup tables and lazy stack
@@ -36,9 +30,9 @@ import { S } from "./score";
  * Unified 32 KB L1-resident SWAR table: [((pt << 3) | slot3) << 8 | ((dr << 4) | (df_signed + 7))].
  * Indexing by signed 0x88 square difference `x(s2) - x(s1) + 119` (where `x(s) = s + (s & 56)`) eliminates rank/file
  * unpacking and `abs(df)` inside every pair loop.
- * slot3 = 0..3 holds own-own pairs (White's own-view sign; negated for Black with offset flipped);
- * slot3 = 4..7 holds net White-Black opposite-color diff-type pairs (t2 != pt, antisymmetric under swap)
- * and same-type half-board contrast (OE_SAME[pt, 1] - OE_SAME[pt, 0]) in the diagonal slot (t2 == pt).
+ * slot3 = 0..3 holds own-own pairs (White's own-view sign; negated for Black with offset flipped; QQ_ONLY is zero);
+ * slot3 = 4..7 holds net White-Black opposite-color diff-type pairs (t2 != pt, antisymmetric under swap;
+ * diagonal t2 == pt is zero).
  */
 const PP_TBL = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 32 * 256, 64));
 
@@ -81,7 +75,7 @@ export function initPpRel(): void {
           const rel = (dr << 4) | (dfs + 7);
           let oo = 0;
           if (t1 == t2) {
-            oo = ppRaw(PP_OO_SAME_OFF + t1 * 64 + abs(dr - 7) * 8 + df);
+            oo = t1 < 3 ? ppRaw(PP_OO_SAME_OFF + t1 * 64 + abs(dr - 7) * 8 + df) : 0;
           } else if (t1 < t2) {
             const pIdx = <i32>DIFF_OO_IDX[t1 * 4 + t2];
             oo = ppRaw(PP_OO_DIFF_OFF + pIdx * 120 + dr * 8 + df);
@@ -90,15 +84,11 @@ export function initPpRel(): void {
             oo = ppRaw(PP_OO_DIFF_OFF + pIdx * 120 + (14 - dr) * 8 + df);
           }
           PP_TBL[ooDst | rel] = oo;
-          if (t1 != t2) {
-            PP_TBL[oeDst | rel] =
-              ppRaw(PP_OE_DIFF_OFF + diffOeIdx(t1, t2) * 120 + dr * 8 + df) -
-              ppRaw(PP_OE_DIFF_OFF + diffOeIdx(t2, t1) * 120 + dr * 8 + df);
-          } else {
-            PP_TBL[oeDst | rel] =
-              ppRaw(PP_OE_SAME_OFF + (t1 * 2 + 1) * 120 + dr * 8 + df) -
-              ppRaw(PP_OE_SAME_OFF + (t1 * 2 + 0) * 120 + dr * 8 + df);
-          }
+          PP_TBL[oeDst | rel] =
+            t1 != t2
+              ? ppRaw(PP_OE_DIFF_OFF + diffOeIdx(t1, t2) * 120 + dr * 8 + df) -
+                ppRaw(PP_OE_DIFF_OFF + diffOeIdx(t2, t1) * 120 + dr * 8 + df)
+              : 0;
         }
       }
     }
@@ -152,15 +142,13 @@ export function setBenchPpRel(packed: i32): void {
 
 /** net contribution of one opposite-color pair `((c1, pt1, s1), (c2, pt2, s2))` in White's view */
 @inline function ppRelOppPair(c1: i32, pt1: i32, s1: i32, pt2: i32, s2: i32): i32 {
+  if (pt1 == pt2) return 0;
   const sW = c1 == 0 ? s1 : s2;
   const sB = c1 == 0 ? s2 : s1;
   const tW = c1 == 0 ? pt1 : pt2;
   const tB = c1 == 0 ? pt2 : pt1;
   const rel = sB + (sB & 56) - (sW + (sW & 56)) + 119;
-  const v = unchecked(PP_TBL[(((tW << 3) | 4 | tB) << 8) | rel]);
-  if (tW != tB) return v;
-  const h = (sW >= 32 ? 1 : 0) - (sB < 32 ? 1 : 0);
-  return h == 0 ? 0 : h > 0 ? v : -v;
+  return unchecked(PP_TBL[(((tW << 3) | 4 | tB) << 8) | rel]);
 }
 
 /**
@@ -168,57 +156,31 @@ export function setBenchPpRel(packed: i32): void {
  */
 function pieceVsCurrent(us: i32, pt: i32, sq: i32, skipMask: u64, pieces: u64): i32 {
   const t = (us ^ 1) << 3;
-  const notSkip = ~skipMask;
   const base = changetype<usize>(PP_TBL) + (<usize>pt << 13);
   const enemySame = unchecked(bb[t | (pt + KNIGHT)]);
   const xSq = sq + (sq & 56);
 
-  let m = pieces & ~enemySame & notSkip;
-  let v = 0;
+  let m = pieces & ~enemySame & ~skipMask;
   if (us == 0) {
     const baseSq = base + (<usize>(119 - xSq) << 2);
+    let v = 0;
     while (m) {
       const s2 = <i32>ctz(m);
       m &= m - 1;
       const off = relPieceRowOff(<i32>unchecked(board[s2])) + (<usize>(s2 + (s2 & 56)) << 2);
       v += load<i32>(baseSq + off);
     }
-    const hi = sq >= 32;
-    let ms = enemySame & (hi ? 0xffffffff00000000 : 0x00000000ffffffff) & notSkip;
-    if (ms) {
-      const sameBase = baseSq + (<usize>(4 | pt) << 10);
-      let sAcc = 0;
-      do {
-        const s2 = <i32>ctz(ms);
-        ms &= ms - 1;
-        sAcc += load<i32>(sameBase + (<usize>(s2 + (s2 & 56)) << 2));
-      } while (ms);
-      v += hi ? sAcc : -sAcc;
-    }
-  } else {
-    const baseSq = base + (<usize>(119 + xSq) << 2);
-    let acc = 0;
-    while (m) {
-      const s2 = <i32>ctz(m);
-      m &= m - 1;
-      const row = baseSq + relPieceRowOff(<i32>unchecked(board[s2]) ^ 8);
-      acc += load<i32>(row - (<usize>(s2 + (s2 & 56)) << 2));
-    }
-    v = -acc;
-    const hi = sq >= 32;
-    let ms = enemySame & (hi ? 0xffffffff00000000 : 0x00000000ffffffff) & notSkip;
-    if (ms) {
-      const sameBase = baseSq + (<usize>(4 | pt) << 10);
-      let sAcc = 0;
-      do {
-        const s2 = <i32>ctz(ms);
-        ms &= ms - 1;
-        sAcc += load<i32>(sameBase - (<usize>(s2 + (s2 & 56)) << 2));
-      } while (ms);
-      v += hi ? sAcc : -sAcc;
-    }
+    return v;
   }
-  return v;
+  const baseSq = base + (<usize>(119 + xSq) << 2);
+  let acc = 0;
+  while (m) {
+    const s2 = <i32>ctz(m);
+    m &= m - 1;
+    const row = baseSq + relPieceRowOff(<i32>unchecked(board[s2]) ^ 8);
+    acc += load<i32>(row - (<usize>(s2 + (s2 & 56)) << 2));
+  }
+  return -acc;
 }
 
 /**
@@ -226,90 +188,34 @@ function pieceVsCurrent(us: i32, pt: i32, sq: i32, skipMask: u64, pieces: u64): 
  */
 function pieceMoveDelta(us: i32, pt: i32, from: i32, to: i32, pieces: u64): i32 {
   const t = (us ^ 1) << 3;
-  const notTo = ~bit(to);
   const base = changetype<usize>(PP_TBL) + (<usize>pt << 13);
   const enemySame = unchecked(bb[t | (pt + KNIGHT)]);
   const xTo = to + (to & 56);
   const xFr = from + (from & 56);
 
-  let m = pieces & ~enemySame & notTo;
-  let v = 0;
+  let m = pieces & ~enemySame & ~bit(to);
   if (us == 0) {
     const baseTo = base + (<usize>(119 - xTo) << 2);
     const diff = <usize>((xTo - xFr) << 2);
+    let v = 0;
     while (m) {
       const s2 = <i32>ctz(m);
       m &= m - 1;
       const ptr = baseTo + relPieceRowOff(<i32>unchecked(board[s2])) + (<usize>(s2 + (s2 & 56)) << 2);
       v += load<i32>(ptr) - load<i32>(ptr + diff);
     }
-    const eSame = enemySame & notTo;
-    if (eSame) {
-      const sameTo = baseTo + (<usize>(4 | pt) << 10);
-      const hiTo = to >= 32;
-      let mt = eSame & (hiTo ? 0xffffffff00000000 : 0x00000000ffffffff);
-      if (mt) {
-        let sAcc = 0;
-        do {
-          const s2 = <i32>ctz(mt);
-          mt &= mt - 1;
-          sAcc += load<i32>(sameTo + (<usize>(s2 + (s2 & 56)) << 2));
-        } while (mt);
-        v += hiTo ? sAcc : -sAcc;
-      }
-      const hiFr = from >= 32;
-      let mf = eSame & (hiFr ? 0xffffffff00000000 : 0x00000000ffffffff);
-      if (mf) {
-        const sameFr = sameTo + diff;
-        let sAcc = 0;
-        do {
-          const s2 = <i32>ctz(mf);
-          mf &= mf - 1;
-          sAcc += load<i32>(sameFr + (<usize>(s2 + (s2 & 56)) << 2));
-        } while (mf);
-        v -= hiFr ? sAcc : -sAcc;
-      }
-    }
-  } else {
-    const baseTo = base + (<usize>(119 + xTo) << 2);
-    const diff = <usize>((xFr - xTo) << 2);
-    let acc = 0;
-    while (m) {
-      const s2 = <i32>ctz(m);
-      m &= m - 1;
-      const ptr = baseTo + relPieceRowOff(<i32>unchecked(board[s2]) ^ 8) - (<usize>(s2 + (s2 & 56)) << 2);
-      acc += load<i32>(ptr) - load<i32>(ptr + diff);
-    }
-    v = -acc;
-    const eSame = enemySame & notTo;
-    if (eSame) {
-      const sameTo = baseTo + (<usize>(4 | pt) << 10);
-      const hiTo = to >= 32;
-      let mt = eSame & (hiTo ? 0xffffffff00000000 : 0x00000000ffffffff);
-      if (mt) {
-        let sAcc = 0;
-        do {
-          const s2 = <i32>ctz(mt);
-          mt &= mt - 1;
-          sAcc += load<i32>(sameTo - (<usize>(s2 + (s2 & 56)) << 2));
-        } while (mt);
-        v += hiTo ? sAcc : -sAcc;
-      }
-      const hiFr = from >= 32;
-      let mf = eSame & (hiFr ? 0xffffffff00000000 : 0x00000000ffffffff);
-      if (mf) {
-        const sameFr = sameTo + diff;
-        let sAcc = 0;
-        do {
-          const s2 = <i32>ctz(mf);
-          mf &= mf - 1;
-          sAcc += load<i32>(sameFr - (<usize>(s2 + (s2 & 56)) << 2));
-        } while (mf);
-        v -= hiFr ? sAcc : -sAcc;
-      }
-    }
+    return v;
   }
-  return v;
+  const baseTo = base + (<usize>(119 + xTo) << 2);
+  const diff = <usize>((xFr - xTo) << 2);
+  let acc = 0;
+  while (m) {
+    const s2 = <i32>ctz(m);
+    m &= m - 1;
+    const ptr = baseTo + relPieceRowOff(<i32>unchecked(board[s2]) ^ 8) - (<usize>(s2 + (s2 & 56)) << 2);
+    acc += load<i32>(ptr) - load<i32>(ptr + diff);
+  }
+  return -acc;
 }
 
 /** true when a packed move word leaves all N/B/R/Q bitboards identical */
@@ -359,33 +265,18 @@ function evalPpRelFull(pieces: u64): i32 {
   let bPieces = unchecked(bb[8]) & pieces;
   let v = 0;
 
-  // White own-own + all White-vs-Black pairs
+  // White own-own + all White-vs-Black diff-type pairs
   while (wPieces) {
     const s1 = <i32>ctz(wPieces);
     wPieces &= wPieces - 1;
     const pt = <i32>unchecked(board[s1]) - KNIGHT;
     const baseS1 = tblBase + (<usize>pt << 13) + (<usize>(119 - (s1 + (s1 & 56))) << 2);
-    const enemySame = unchecked(bb[8 | (pt + KNIGHT)]);
-    let m2 = wPieces | (bPieces & ~enemySame);
+    let m2 = wPieces | (bPieces & ~unchecked(bb[8 | (pt + KNIGHT)]));
     while (m2) {
       const s2 = <i32>ctz(m2);
       m2 &= m2 - 1;
       const off = relPieceRowOff(<i32>unchecked(board[s2])) + (<usize>(s2 + (s2 & 56)) << 2);
       v += load<i32>(baseS1 + off);
-    }
-    if (enemySame) {
-      const hi = s1 >= 32;
-      let ms = enemySame & (hi ? 0xffffffff00000000 : 0x00000000ffffffff);
-      if (ms) {
-        const sameBase = baseS1 + (<usize>(4 | pt) << 10);
-        let sAcc = 0;
-        do {
-          const s2 = <i32>ctz(ms);
-          ms &= ms - 1;
-          sAcc += load<i32>(sameBase + (<usize>(s2 + (s2 & 56)) << 2));
-        } while (ms);
-        v += hi ? sAcc : -sAcc;
-      }
     }
   }
 
@@ -496,12 +387,12 @@ export function ppRelPieceScratch(us: i32, pt: i32, sq: i32): i32 {
   const s1 = sq ^ vflip;
   const r1 = s1 >> 3;
   const f1 = s1 & 7;
-  const ownHalf = r1 >= 4 ? 1 : 0;
   let mg = 0;
   let eg = 0;
 
   // Own-own pairs: split 50/50 by canonical ordering so per-piece sum equals ppRelSideScratch(us) exactly
   for (let t2 = 0; t2 < 4; t2++) {
+    if (pt == t2 && pt == 3) continue;
     let m = bb[o | (t2 + KNIGHT)];
     while (m) {
       const sq2 = <i32>ctz(m);
@@ -529,18 +420,15 @@ export function ppRelPieceScratch(us: i32, pt: i32, sq: i32): i32 {
       eg += first ? pe >> 1 : pe - (pe >> 1);
     }
   }
-  // Own-enemy pairs
+  // Own-enemy diff-type pairs
   for (let t2 = 0; t2 < 4; t2++) {
+    if (pt == t2) continue;
     let m = bb[t | (t2 + KNIGHT)];
+    const pOff = PP_OE_DIFF_OFF + diffOeIdx(pt, t2) * 120;
     while (m) {
       const s2 = <i32>ctz(m) ^ vflip;
       m &= m - 1;
-      const dr = (s2 >> 3) - r1 + 7;
-      const df = abs((s2 & 7) - f1);
-      const idx =
-        pt != t2
-          ? PP_OE_DIFF_OFF + diffOeIdx(pt, t2) * 120 + dr * 8 + df
-          : PP_OE_SAME_OFF + (pt * 2 + ownHalf) * 120 + dr * 8 + df;
+      const idx = pOff + ((s2 >> 3) - r1 + 7) * 8 + abs((s2 & 7) - f1);
       mg += <i32>PP_REL_MG[idx];
       eg += <i32>PP_REL_EG[idx];
     }
@@ -562,16 +450,17 @@ export function ppRelSideScratch(us: i32): i32 {
       m1 &= m1 - 1;
       const r1 = s1 >> 3;
       const f1 = s1 & 7;
-      const ownHalf = r1 >= 4 ? 1 : 0;
 
-      // Same-type own-own (remaining bits in m1)
-      let ms = m1;
-      while (ms) {
-        const s2 = <i32>ctz(ms) ^ vflip;
-        ms &= ms - 1;
-        const dr = abs((s2 >> 3) - r1);
-        const df = abs((s2 & 7) - f1);
-        v += ppRaw(PP_OO_SAME_OFF + t1 * 64 + dr * 8 + df);
+      // Same-type own-own (N, B, R only; remaining bits in m1)
+      if (t1 < 3) {
+        let ms = m1;
+        while (ms) {
+          const s2 = <i32>ctz(ms) ^ vflip;
+          ms &= ms - 1;
+          const dr = abs((s2 >> 3) - r1);
+          const df = abs((s2 & 7) - f1);
+          v += ppRaw(PP_OO_SAME_OFF + t1 * 64 + dr * 8 + df);
+        }
       }
       // Higher-type own-own (t1 < t2)
       for (let t2 = t1 + 1; t2 < 4; t2++) {
@@ -585,19 +474,15 @@ export function ppRelSideScratch(us: i32): i32 {
           v += ppRaw(PP_OO_DIFF_OFF + pIdx * 120 + dr * 8 + df);
         }
       }
-      // Own-enemy
+      // Own-enemy diff-type pairs
       for (let t2 = 0; t2 < 4; t2++) {
+        if (t1 == t2) continue;
         let m2 = bb[t | (t2 + KNIGHT)];
+        const pOff = PP_OE_DIFF_OFF + diffOeIdx(t1, t2) * 120;
         while (m2) {
           const s2 = <i32>ctz(m2) ^ vflip;
           m2 &= m2 - 1;
-          const dr = (s2 >> 3) - r1 + 7;
-          const df = abs((s2 & 7) - f1);
-          const idx =
-            t1 != t2
-              ? PP_OE_DIFF_OFF + diffOeIdx(t1, t2) * 120 + dr * 8 + df
-              : PP_OE_SAME_OFF + (t1 * 2 + ownHalf) * 120 + dr * 8 + df;
-          v += ppRaw(idx);
+          v += ppRaw(pOff + ((s2 >> 3) - r1 + 7) * 8 + abs((s2 & 7) - f1));
         }
       }
     }

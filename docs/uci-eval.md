@@ -168,9 +168,9 @@ Terminal leaves in `quiet` mode report `checkmate`, `stalemate`, or `draw`.
 |---|---|
 | `pawns` | `isolatedPawn`, `backwardPawn`, `doubledPawn`, `blockedPawn`, `connectedPawn`, `candidatePasser`, `pawnPairs`, `pawnFiles` |
 | `shelter` | `kingShield`, `pawnStorm` |
-| `knights` | `knightOutpost`, `minorBehindPawn`, `farKnight` |
-| `bishops` | `bishopPair`, `bishopBadPawns`, `bishopXrayPawns`, `bishopOutpost`, `minorBehindPawn`, `bishopLongDiagonal`, `bishopKingRing` |
-| `rooks` | `rookOpenFile`, `rookSemiOpenFile`, `rookQueenFile`, `trappedRook`, `buriedRook` |
+| `knights` | `knightOutpost`, `minorBehindPawn` |
+| `bishops` | `bishopPair`, `bishopBadPawns`, `bishopXrayPawns`, `bishopOutpost`, `minorBehindPawn`, `bishopLongDiagonal` |
+| `rooks` | `rookOpenFile`, `rookSemiOpenFile` |
 | `kingSafety` | `flankAttacks`, `kingZoneAttack` |
 | `passed` | `passedPawn`, `defendedPasserStop`, `safePasserPath`, `rookBehindPasser`, `enemyRookBehindPasser`, `unstoppablePasser` |
 | `threats` | `weakPawnThreat`, `minorByPawnThreat`, `minorByMinorThreat`, `minorByMajorThreat`, `rookByLesserThreat`, `pieceByKingThreat`, `queenThreat`, `overloadedPiece`, `pawnPushThreat` |

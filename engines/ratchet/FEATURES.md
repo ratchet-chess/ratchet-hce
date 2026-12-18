@@ -121,15 +121,6 @@ Used in: `params.ts` BISHOP_XRAY_PAWNS_MG; `pieces.ts` bishops.
 - 2020-05-06, Stockfish a91cb9fc Evaluation::pieces BishopXRayPawns: a cost per enemy pawn on the bishop's diagonals
   as they run on an empty board.
 
-## Bishop_on_King_Ring
-<!-- used-in -->
-Used in: `params.ts` BISHOP_KING_RING_MG; `pieces.ts` bishops.
-<!-- /used-in -->
-- 2020-05-25, Stockfish d40d04c1 RookOnKingRing: a rook that does not attack the enemy king ring, on a file that crosses
-  the ring, gets a bonus.
-- 2020-05-31, Stockfish d1ec10cd BishopOnKingRing: a like bonus for a bishop whose diagonals reach the ring when only
-  pawns block them; the commit names the rook term as its model.
-
 ## Bishops_of_Opposite_Colors
 <!-- used-in -->
 Used in: `eval.ts` endgameScale, kbppkbDraw.
@@ -663,13 +654,6 @@ Used in: `params.ts` SAFETY_FLANK_ATTACK_MG, FLANK_ATTACK_MG; `pieces.ts` KING_F
 - 2026-04-08, Clockwork bedb1e8 evaluate_king_safety: four flank counts in the king safety sum.
 - 2026-10-25, Clockwork 641d9f5 king_flank: the flank as files a to d, c to f or e to h.
 
-## Knight_In_Siberia
-<!-- used-in -->
-Used in: `params.ts` FAR_KNIGHT_MG; `pieces.ts` knights.
-<!-- /used-in -->
-- 2020-10-09, Ethereal 12.75 evaluateKnights KnightInSiberia: a knight whose distance to the nearer king is 4 to 7
-  pays by that distance, a value for each of the four.
-
 ## Late_Move_Reductions
 <!-- used-in -->
 Used in: `params.ts` LMR_MIN_DEPTH, LMR_TT_PV, LMR_CUT_NODE, LMR_NOISY_MIN_DEPTH; `search.ts` ssFailHigh, search.
@@ -1029,12 +1013,6 @@ Used in: `params.ts` ROOK_FILE_MG; `pieces.ts` rooks.
 - 2020-10-09, Ethereal 12.75 evaluateRooks RookFile: one (middlegame, endgame) value for a semi-open file and one for
   an open file.
 
-## Rook_on_Queen_File
-<!-- used-in -->
-Used in: `params.ts` ROOK_QUEEN_FILE_MG; `pieces.ts` rooks.
-<!-- /used-in -->
-- 2025-04-24, Stash 37 RookXrayQueen: a rook on a file that holds an enemy queen, whatever stands between them.
-
 ## Rule_of_the_Square
 <!-- used-in -->
 Used in: `params.ts` PASSED_SQUARE_EG; `pieces.ts` passers.
@@ -1079,18 +1057,6 @@ Used in: `params.ts` SE_DEPTH, SE_SEARCH_ADD, SE_DOUBLE_MARGIN, SE_TRIPLE_MARGIN
 - 2026-10-26, Stash f91e750 search: the bar is the TT score less 10/16 per ply; a fail low by more than 14 at a non-PV
   node extends two plies, at most 10 times on a line, and three for a quiet TT move past 120; a bar at or above beta
   is returned, and a TT score at or above beta takes a ply off.
-
-## Space
-<!-- used-in -->
-Used in: `explain-pieces.ts` header; `params.ts` SPACE_MG; `pieces.ts` space.
-<!-- /used-in -->
-- 2008-12-21, Stockfish 31d4f0b7 evaluate_space: in the middlegame, the safe squares on files c to f of the own
-  second to fourth ranks, counted again when up to three squares behind an own pawn, weighted by the minor pieces on
-  the board. The commit merges it from Glaurung's version 2.2.
-- 2020-04-13, Stockfish db59696a Evaluation::space: the weight becomes the side's men less 2, plus half the blocked
-  pawns.
-- 2026-09-16, Clockwork 958d0d0 evaluate_sf_space: the same count, weighted by the square of the side's men less 3
-  plus its blocked pawns, at most 9, and applied only at a phase of 18 or more.
 
 ## Static_Evaluation_Correction_History
 <!-- used-in -->
@@ -1345,22 +1311,6 @@ Used in: `params.ts` TT_CUT_NODE; `search.ts` search.
 - 2014-11-12, Stockfish 4739037f search: the PV-node cutoff on an exact entry is dropped, for an exact PV display.
 - 2019-12-12, Stockfish bae019b5 search: the table cuts only while the fifty-move count is under 90 plies.
 - 2023-07-26, Ethereal 311d110 search: at a node not expected to cut, an entry cuts on a fail low only.
-
-## Trapped_Pieces
-<!-- used-in -->
-Used in: `params.ts` ROOK_TRAPPED_MG; `pieces.ts` rooks.
-<!-- /used-in -->
-- 1987, Stanback, *GNU Chess*, comp.sources.games v03i038–041 (posted 1988-01-12): trapped marks a knight or slider
-  that has no safe square to go to, and it counts as one more hung man.
-- 1996-09-20, Crafty 10.18 evaluate.c Evaluate: a rook on a1, a2, b1, g1, h1 or h2 shut in by its own king pays
-  ROOK_TRAPPED, beside a knight in a corner and a bishop caught on a7 or h7. The `main.c` changelog puts the rook
-  case at version 9.16, after a change to rook scoring for it at version 2.3.
-- 2008-09-01, Stockfish bb751d6c evaluate_rook TrappedRookPenalty: in the import of Glaurung's version 2.1, a rook
-  with six moves or fewer between its king and the near edge, with no half-open file there, pays 180 less 16 per
-  move, half that while the king can still castle.
-- 2025-04-24, Stash 37 RookTrapped, RookBuried: a rook with four moves or fewer on its back two ranks, its king off
-  its file and between it and the center, pays one value while castling rights remain and another once they are
-  gone.
 
 ## Upcoming_Repetition_Detection
 <!-- used-in -->

@@ -1,18 +1,17 @@
 /**
  * Piece x Piece relative-offset tables read and written inside engines/ratchet/pprel-tables.ts,
- * for tools/psqt/terms-fit.ts and write.ts. Holds 3,376 dual-phase entries per phase in quarter-cp engine units.
+ * for tools/psqt/terms-fit.ts and write.ts. Holds 2,352 dual-phase entries per phase in quarter-cp engine units.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findDeclaration } from "../texel/source.ts";
 import type { Pieces } from "./records.ts";
 
-export const PP_OO_SAME_OFF = 0; // 4 * 64 = 256
-export const PP_OO_DIFF_OFF = 256; // 6 * 120 = 720
-export const PP_OE_DIFF_OFF = 976; // 12 * 120 = 1440
-export const PP_OE_SAME_OFF = 2416; // 4 * 2 * 120 = 960
-export const PP_REL_LEN = 3376;
-export const PP_REL_TABLE = PP_REL_LEN * 2; // 6,752 floats (MG then EG)
+export const PP_OO_SAME_OFF = 0; // 3 * 64 = 192 (N, B, R)
+export const PP_OO_DIFF_OFF = 192; // 6 * 120 = 720
+export const PP_OE_DIFF_OFF = 912; // 12 * 120 = 1440
+export const PP_REL_LEN = 2352;
+export const PP_REL_TABLE = PP_REL_LEN * 2; // 4,704 floats (MG then EG)
 
 const DIFF_OO_IDX = new Int8Array(16).fill(-1);
 {
@@ -63,6 +62,7 @@ export function ppRelSum(pieces: Pieces, tbl: PpRelTables, out: Float64Array): v
       const fi = si & 7;
       for (let j = i + 1; j < oT.length; j++) {
         const tj = oT[j];
+        if (ti === tj && ti === 3) continue;
         const sj = oS[j] ^ vflip;
         let slot: number;
         if (ti === tj) {
@@ -81,16 +81,13 @@ export function ppRelSum(pieces: Pieces, tbl: PpRelTables, out: Float64Array): v
         mg += sg * tbl.mg[slot];
         eg += sg * tbl.eg[slot];
       }
-      const ownHalf = ri >= 4 ? 1 : 0;
       for (let j = 0; j < eT.length; j++) {
         const tj = eT[j];
+        if (ti === tj) continue;
         const sj = eS[j] ^ vflip;
         const dr = (sj >> 3) - ri + 7;
         const df = Math.abs((sj & 7) - fi);
-        const slot =
-          ti !== tj
-            ? PP_OE_DIFF_OFF + (ti * 3 + (tj > ti ? tj - 1 : tj)) * 120 + dr * 8 + df
-            : PP_OE_SAME_OFF + (ti * 2 + ownHalf) * 120 + dr * 8 + df;
+        const slot = PP_OE_DIFF_OFF + (ti * 3 + (tj > ti ? tj - 1 : tj)) * 120 + dr * 8 + df;
         mg += sg * tbl.mg[slot];
         eg += sg * tbl.eg[slot];
       }
