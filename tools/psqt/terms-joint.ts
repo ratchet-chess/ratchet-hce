@@ -1,0 +1,794 @@
+/**
+ * WASM kernel wrapper, prior-weight builder, phase-freeze mask, hierarchical table folder, packed-bounds checker,
+ * and dataset evaluator shared by tools/psqt/terms-fit.ts and tools/psqt/terms-check.ts.
+ */
+import { PP_OE_LEN, PP_OO_LEN, type PawnPairTables, expandPawnPairs, pawnPairSum } from "./kp-tables.ts";
+import { PNP_LEN, type PnpTables, pnpSum } from "./pnp-tables.ts";
+import { PP_REL_LEN, type PpRelTables, ppRelSum } from "./pprel-tables.ts";
+import { KP_FM_LEN, KP_FM_PAR_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
+import { fitK } from "./loss.ts";
+import {
+  BUCKETS,
+  META,
+  NO_SCORE,
+  PHASE_MAX,
+  RECORD,
+  STRIDE,
+  UNITS_PER_CP,
+  blankPieces,
+  bucketOf,
+  compactEntryOff,
+  compactLayout,
+  mirrorOf,
+  qStateOf,
+  queenFlags,
+  readPieces,
+  scoreOf,
+} from "./records.ts";
+import { type EnginePsqTables, fitFormatOf } from "./tables.ts";
+import type { TermsSpec } from "./terms-map.ts";
+import * as ts from "./terms-slots.ts";
+
+export interface ComplexityParams {
+  pawns: number;
+  flanks: number;
+  endgame: number;
+  offset: number;
+}
+
+/** [basePair, binCount, pieceType] for each mobility curve in engines/ratchet/params.ts */
+export const MOB_BLOCKS: ReadonlyArray<readonly [pair: number, len: number, pieceType: number]> = [
+  [ts.F_MOB_KNIGHT, 9, 1],
+  [ts.F_MOB_BISHOP, 14, 2],
+  [ts.F_MOB_ROOK, 15, 3],
+  [ts.F_MOB_QUEEN, 28, 4],
+];
+
+export interface CurrentTables {
+  terms: Float32Array;
+  psq: EnginePsqTables;
+  pp: PawnPairTables;
+  pnp: PnpTables;
+  pprel: PpRelTables;
+  t3a: T3aTables;
+}
+
+export interface TermsKernel {
+  w: Float32Array;
+  grad: Float32Array;
+  rec: Uint8Array;
+  meta: Int16Array;
+  egRaw: Int16Array;
+  touch: Uint32Array;
+  evalOut: Float32Array;
+  featMg: Float32Array;
+  featEg: Float32Array;
+  featCur: Float32Array;
+  extractFeatures(): void;
+  stepBatch(
+    count: number,
+    unitsPerLogit: number,
+    scorePerCp: number | Float32Array,
+    wdl: number,
+    phaseMask: number,
+    useEgRaw: boolean,
+    comp: ComplexityParams,
+    jointTables: boolean,
+    fmOnly: boolean,
+    train: boolean,
+    zeroGrad: boolean,
+    recordTouch: boolean,
+    writeEval: boolean,
+  ): number;
+}
+
+// ---------------------------------------------------------------- kernel loader
+
+/** instantiates build/terms-kernel.wasm and maps its linear-memory buffers into typed arrays */
+export function loadTermsKernel(
+  bytes: Uint8Array<ArrayBuffer>,
+  weights: number,
+  maxPositions: number,
+  cur: CurrentTables,
+): TermsKernel {
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+    env: {
+      abort: () => {
+        throw new Error("terms-kernel abort");
+      },
+    },
+  });
+  const wasm = instance.exports as unknown as {
+    memory: WebAssembly.Memory;
+    base(): number;
+    init(): void;
+    extractFeatures(rec: number, outMg: number, outEg: number, outCur: number, curT: number): void;
+    stepBatch(
+      w: number,
+      grad: number,
+      weights: number,
+      rec: number,
+      meta: number,
+      egRaw: number,
+      count: number,
+      unitsPerLogit: number,
+      scoreKPtr: number,
+      wdl: number,
+      phaseMask: number,
+      compPawns: number,
+      compFlanks: number,
+      compEndgame: number,
+      compOffset: number,
+      jointTables: boolean,
+      fmOnly: boolean,
+      train: boolean,
+      zeroGrad: boolean,
+      curT: number,
+      curPsqMg: number,
+      curPsqEg: number,
+      curKingMg: number,
+      curKingEg: number,
+      curPpOoMg: number,
+      curPpOoEg: number,
+      curPpOeMg: number,
+      curPpOeEg: number,
+      curPnpMg: number,
+      curPnpEg: number,
+      curPpRelMg: number,
+      curPpRelEg: number,
+      curFmEg: number,
+      touchPtr: number,
+      evalOutPtr: number,
+    ): number;
+  };
+  wasm.init();
+  const align = (x: number) => (x + 15) & ~15;
+  let off = align(wasm.base());
+  const alloc = (bytesLen: number) => {
+    const p = off;
+    off = align(off + bytesLen);
+    return p;
+  };
+  const wPtr = alloc(4 * weights);
+  const gradPtr = alloc(4 * weights);
+  const recPtr = alloc(RECORD * maxPositions);
+  const metaPtr = alloc(META * 2 * maxPositions);
+  const egRawPtr = alloc(2 * maxPositions);
+  const scoreKPtr = alloc(4 * (PHASE_MAX + 1));
+  const touchPtr = alloc(4 * ts.TERM_PAIRS);
+  const evalOutPtr = alloc(4 * maxPositions);
+  const featMgPtr = alloc(4 * ts.TERM_PAIRS);
+  const featEgPtr = alloc(4 * ts.TERM_PAIRS);
+  const featCurPtr = alloc(8);
+  const curTPtr = alloc(4 * cur.terms.length);
+  const curPsqMgPtr = alloc(2 * cur.psq.mg.length);
+  const curPsqEgPtr = alloc(2 * cur.psq.eg.length);
+  const curKingMgPtr = alloc(2 * (cur.psq.kingMg?.length ?? 128));
+  const curKingEgPtr = alloc(2 * (cur.psq.kingEg?.length ?? 128));
+  const curPpOoMgPtr = alloc(2 * cur.pp.ooMg.length);
+  const curPpOoEgPtr = alloc(2 * cur.pp.ooEg.length);
+  const curPpOeMgPtr = alloc(2 * cur.pp.oeMg.length);
+  const curPpOeEgPtr = alloc(2 * cur.pp.oeEg.length);
+  const curPnpMgPtr = alloc(2 * cur.pnp.mg.length);
+  const curPnpEgPtr = alloc(2 * cur.pnp.eg.length);
+  const curPpRelMgPtr = alloc(2 * cur.pprel.mg.length);
+  const curPpRelEgPtr = alloc(2 * cur.pprel.eg.length);
+  const curFmEgPtr = alloc(2 * cur.t3a.fmEg.length);
+
+  const pages = Math.ceil((off - wasm.memory.buffer.byteLength) / 65536) + 1;
+  if (pages > 0) wasm.memory.grow(pages);
+  const buf = wasm.memory.buffer;
+
+  new Float32Array(buf, curTPtr, cur.terms.length).set(cur.terms);
+  new Int16Array(buf, curPsqMgPtr, cur.psq.mg.length).set(cur.psq.mg);
+  new Int16Array(buf, curPsqEgPtr, cur.psq.eg.length).set(cur.psq.eg);
+  if (cur.psq.kingMg) new Int16Array(buf, curKingMgPtr, cur.psq.kingMg.length).set(cur.psq.kingMg);
+  if (cur.psq.kingEg) new Int16Array(buf, curKingEgPtr, cur.psq.kingEg.length).set(cur.psq.kingEg);
+  new Int16Array(buf, curPpOoMgPtr, cur.pp.ooMg.length).set(cur.pp.ooMg);
+  new Int16Array(buf, curPpOoEgPtr, cur.pp.ooEg.length).set(cur.pp.ooEg);
+  new Int16Array(buf, curPpOeMgPtr, cur.pp.oeMg.length).set(cur.pp.oeMg);
+  new Int16Array(buf, curPpOeEgPtr, cur.pp.oeEg.length).set(cur.pp.oeEg);
+  new Int16Array(buf, curPnpMgPtr, cur.pnp.mg.length).set(cur.pnp.mg);
+  new Int16Array(buf, curPnpEgPtr, cur.pnp.eg.length).set(cur.pnp.eg);
+  new Int16Array(buf, curPpRelMgPtr, cur.pprel.mg.length).set(cur.pprel.mg);
+  new Int16Array(buf, curPpRelEgPtr, cur.pprel.eg.length).set(cur.pprel.eg);
+  new Int16Array(buf, curFmEgPtr, cur.t3a.fmEg.length).set(cur.t3a.fmEg);
+
+  const scoreKView = new Float32Array(buf, scoreKPtr, PHASE_MAX + 1);
+  return {
+    w: new Float32Array(buf, wPtr, weights),
+    grad: new Float32Array(buf, gradPtr, weights),
+    rec: new Uint8Array(buf, recPtr, RECORD * maxPositions),
+    meta: new Int16Array(buf, metaPtr, META * maxPositions),
+    egRaw: new Int16Array(buf, egRawPtr, maxPositions),
+    touch: new Uint32Array(buf, touchPtr, ts.TERM_PAIRS),
+    evalOut: new Float32Array(buf, evalOutPtr, maxPositions),
+    featMg: new Float32Array(buf, featMgPtr, ts.TERM_PAIRS),
+    featEg: new Float32Array(buf, featEgPtr, ts.TERM_PAIRS),
+    featCur: new Float32Array(buf, featCurPtr, 2),
+    extractFeatures: () => wasm.extractFeatures(recPtr, featMgPtr, featEgPtr, featCurPtr, curTPtr),
+    stepBatch: (
+      count,
+      unitsPerLogit,
+      scorePerCp,
+      wdl,
+      phaseMask,
+      useEgRaw,
+      comp,
+      jointTables,
+      fmOnly,
+      train,
+      zeroGrad,
+      recordTouch,
+      writeEval,
+    ) => {
+      if (typeof scorePerCp === "number") scoreKView.fill(scorePerCp);
+      else scoreKView.set(scorePerCp);
+      return wasm.stepBatch(
+        wPtr,
+        gradPtr,
+        weights,
+        recPtr,
+        metaPtr,
+        useEgRaw ? egRawPtr : 0,
+        count,
+        unitsPerLogit,
+        scoreKPtr,
+        wdl,
+        phaseMask,
+        comp.pawns,
+        comp.flanks,
+        comp.endgame,
+        comp.offset,
+        jointTables,
+        fmOnly,
+        train,
+        zeroGrad,
+        curTPtr,
+        curPsqMgPtr,
+        curPsqEgPtr,
+        curKingMgPtr,
+        curKingEgPtr,
+        curPpOoMgPtr,
+        curPpOoEgPtr,
+        curPpOeMgPtr,
+        curPpOeEgPtr,
+        curPnpMgPtr,
+        curPnpEgPtr,
+        curPpRelMgPtr,
+        curPpRelEgPtr,
+        curFmEgPtr,
+        recordTouch ? touchPtr : 0,
+        writeEval ? evalOutPtr : 0,
+      );
+    },
+  };
+}
+
+// ---------------------------------------------------------------- prior & freeze helpers
+
+/** fits per-phase (0..PHASE_MAX) search-score K on a validation split, falling back when count < minCount */
+export function fitPhaseScoreK(
+  records: Uint8Array,
+  meta: Int16Array,
+  fallbackK: number,
+  minCount = 500,
+): { ks: Float64Array<ArrayBuffer>; perCp: Float32Array<ArrayBuffer> } {
+  const n = records.byteLength / RECORD;
+  const scUnits = new Float64Array(n);
+  const counts = new Int32Array(PHASE_MAX + 1);
+  for (let i = 0; i < n; i++) {
+    const s = scoreOf(records, i * RECORD);
+    scUnits[i] = s === NO_SCORE ? 0 : s * UNITS_PER_CP;
+    const fl = meta[i * META + 2];
+    if (s !== NO_SCORE && ((fl >> 6) & 1) === 0 && meta[i * META + 3] >= 0) counts[fl & 31]++;
+  }
+  const ks = new Float64Array(PHASE_MAX + 1);
+  const perCp = new Float32Array(PHASE_MAX + 1);
+  for (let ph = 0; ph <= PHASE_MAX; ph++) {
+    const kVal =
+      counts[ph] >= minCount
+        ? fitK(
+            scUnits,
+            meta,
+            (i) =>
+              (meta[i * META + 2] & 31) === ph &&
+              scoreOf(records, i * RECORD) !== NO_SCORE &&
+              ((meta[i * META + 2] >> 6) & 1) === 0,
+          )
+        : fallbackK;
+    ks[ph] = kVal;
+    perCp[ph] = (kVal * Math.LN10) / 400;
+  }
+  return { ks, perCp };
+}
+
+/** reads COMPLEXITY_* constants from the loaded Texel map */
+export function readComplexityParams(spec: TermsSpec): ComplexityParams {
+  const byName = new Map(spec.map.elements.map((e) => [e.name, e.default]));
+  const get = (name: string) => {
+    const v = byName.get(name);
+    if (v === undefined) throw new Error(`terms-fit: missing ${name} in ratchet.json`);
+    return v;
+  };
+  return {
+    pawns: get("COMPLEXITY_PAWNS"),
+    flanks: get("COMPLEXITY_FLANKS"),
+    endgame: get("COMPLEXITY_ENDGAME"),
+    offset: get("COMPLEXITY_OFFSET"),
+  };
+}
+
+/**
+ * Builds the exact prior weight vector matching current engine terms and (when jointTables) all five tables.
+ * Parent weights stay 0 so prior-centered L2 shrinks shared hierarchical deltas toward 0 and leaves toward current
+ * engine values. When `mobZeroMean` is true, active-phase MOB_* means shift into J_LEAF with zero eval change.
+ */
+export function buildPriorWeights(
+  spec: TermsSpec,
+  psq: EnginePsqTables,
+  pp: PawnPairTables,
+  pnp: PnpTables,
+  pprel: PpRelTables,
+  t3a: T3aTables,
+  unitsPerLogit: number,
+  weightsCount: number,
+  jointTables: boolean,
+  fmOnly: boolean,
+  mobZeroMean: boolean,
+  phaseMask: number,
+): Float32Array {
+  const w = new Float32Array(weightsCount);
+  const inv = 1 / unitsPerLogit;
+  if (fmOnly) {
+    for (let i = 0; i < KP_FM_LEN; i++) w[KP_FM_PAR_LEN + i] = t3a.fmEg[i] * inv;
+    return w;
+  }
+  for (const e of spec.entries) w[e.slot] = e.current * inv;
+  if (!jointTables) return w;
+
+  const compact = compactLayout(2);
+  for (let qs = 0; qs < 2; qs++) {
+    const stOff = compact.stateOff[qs];
+    const bStride = compact.bucketStride[qs];
+    for (let bk = 0; bk < BUCKETS; bk++) {
+      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
+      const srcBase = stOff + bk * bStride;
+      for (let cls = 0; cls < 10; cls++) {
+        for (let sq = 0; sq < 64; sq++) {
+          const off = compactEntryOff(compact, qs, cls, sq);
+          if (off < 0) continue;
+          const entry = cls * 64 + sq;
+          w[lfW + entry] = psq.mg[srcBase + off] * inv;
+          w[lfW + STRIDE + entry] = psq.eg[srcBase + off] * inv;
+        }
+      }
+    }
+  }
+  if (psq.kingMg && psq.kingEg) {
+    for (let qs = 0; qs < 2; qs++) {
+      for (let s = 0; s < 64; s++) {
+        w[ts.J_KING_STATE_OFF + qs * 128 + s] = psq.kingMg[qs * 64 + s] * inv;
+        w[ts.J_KING_STATE_OFF + qs * 128 + 64 + s] = psq.kingEg[qs * 64 + s] * inv;
+      }
+    }
+  }
+  for (let i = 0; i < 48 * 48; i++) {
+    w[ts.J_PP_LEAF_OFF + i * 2] = pp.ooMg[i] * inv;
+    w[ts.J_PP_LEAF_OFF + i * 2 + 1] = pp.ooEg[i] * inv;
+  }
+  for (let i = 0; i < PP_OE_LEN; i++) {
+    w[ts.J_PP_LEAF_OFF + (2304 + i) * 2] = pp.oeMg[i] * inv;
+    w[ts.J_PP_LEAF_OFF + (2304 + i) * 2 + 1] = pp.oeEg[i] * inv;
+  }
+  for (let i = 0; i < PNP_LEN; i++) {
+    w[ts.J_PNP_LEAF_OFF + i * 2] = pnp.mg[i] * inv;
+    w[ts.J_PNP_LEAF_OFF + i * 2 + 1] = pnp.eg[i] * inv;
+  }
+  for (let i = 0; i < PP_REL_LEN; i++) {
+    w[ts.J_PPREL_LEAF_OFF + i * 2] = pprel.mg[i] * inv;
+    w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = pprel.eg[i] * inv;
+  }
+  for (let i = 0; i < KP_FM_LEN; i++) w[ts.J_FM_LEAF_OFF + i] = t3a.fmEg[i] * inv;
+
+  if (mobZeroMean) {
+    for (let ph = 0; ph < 2; ph++) {
+      if ((phaseMask === 2 && ph === 0) || (phaseMask === 1 && ph === 1)) continue;
+      for (const [basePair, len, pieceType] of MOB_BLOCKS) {
+        let sum = 0;
+        for (let k = 0; k < len; k++) sum += w[(basePair + k) * 2 + ph];
+        const mean = sum / len;
+        for (let k = 0; k < len; k++) w[(basePair + k) * 2 + ph] -= mean;
+        const half = 0.5 * mean;
+        const phOff = ph * STRIDE;
+        for (let qs = 0; qs < 2; qs++) {
+          for (let bk = 0; bk < BUCKETS; bk++) {
+            const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET + phOff;
+            for (let sq = 0; sq < 64; sq++) {
+              if (compactEntryOff(compact, qs, pieceType, sq) >= 0) w[lfW + pieceType * 64 + sq] += half;
+              if (compactEntryOff(compact, qs, 5 + pieceType, sq) >= 0) w[lfW + (5 + pieceType) * 64 + sq] -= half;
+            }
+          }
+        }
+      }
+    }
+  }
+  return w;
+}
+
+/** per-weight freeze mask for phase-locked training and zero-mean mobility parent clamping */
+export function buildFrozenMask(
+  weightsCount: number,
+  phaseMask: number,
+  mobZeroMean: boolean,
+  fmOnly = false,
+): Uint8Array {
+  const frozen = new Uint8Array(weightsCount);
+  if (fmOnly) {
+    if (phaseMask === 1) frozen.fill(1);
+    return frozen;
+  }
+  if (phaseMask !== 0) {
+    const targetPhase = phaseMask === 1 ? 1 : 0; // 1: mg-only freezes EG (1); 2: eg-only freezes MG (0)
+    for (let i = 0; i < weightsCount; i++) {
+      let ph: number;
+      if (i < ts.TERM_WEIGHTS) {
+        ph = i & 1;
+      } else if (i < ts.J_KING_BASE_OFF) {
+        ph = (i - ts.J_FLAT_OFF) % ts.J_BUCKET >= STRIDE ? 1 : 0;
+      } else if (i < ts.J_KING_STATE_OFF) {
+        ph = i - ts.J_KING_BASE_OFF >= 64 ? 1 : 0;
+      } else if (i < ts.J_PP_PAR_OFF) {
+        ph = ((i - ts.J_KING_STATE_OFF) & 127) >= 64 ? 1 : 0;
+      } else if (i < ts.J_FM_PAR_OFF) {
+        ph = (i - ts.J_PP_PAR_OFF) & 1;
+      } else {
+        ph = 1; // KP_FM_EG is endgame-only
+      }
+      if (ph === targetPhase) frozen[i] = 1;
+    }
+  }
+  if (mobZeroMean) {
+    for (let i = ts.T_MOB_PAR_OFF; i < ts.TERM_WEIGHTS; i++) frozen[i] = 1;
+  }
+  return frozen;
+}
+
+// ---------------------------------------------------------------- folding, packing & evaluation
+
+/** folds joint PSQT, pawnpair-kmir, pnp-pmir, pp-rel, and KP_FM_EG weights into write.ts .f32 layout */
+export function foldJointTables(w: Float32Array, unitsPerLogit: number, phaseMask = 0): Float32Array {
+  const fmt = fitFormatOf(2, true, true, true, true);
+  const compact = compactLayout(2);
+  const out = new Float32Array(fmt.totalFloats);
+  const frozenPh = phaseMask === 1 ? 1 : phaseMask === 2 ? 0 : -1;
+  for (let qs = 0; qs < 2; qs++) {
+    const stOff = compact.stateOff[qs];
+    const bStride = compact.bucketStride[qs];
+    const stW = ts.J_STATE_OFF + qs * ts.J_BUCKET;
+    for (let bk = 0; bk < BUCKETS; bk++) {
+      const kbW = ts.J_KB_OFF + bk * ts.J_BUCKET;
+      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
+      const dstBase = stOff + bk * bStride;
+      for (let cls = 0; cls < 10; cls++) {
+        for (let sq = 0; sq < 64; sq++) {
+          const off = compactEntryOff(compact, qs, cls, sq);
+          if (off < 0) continue;
+          const entry = cls * 64 + sq;
+          const mg = w[ts.J_FLAT_OFF + entry] + w[kbW + entry] + w[stW + entry] + w[lfW + entry];
+          const eg =
+            w[ts.J_FLAT_OFF + STRIDE + entry] +
+            w[kbW + STRIDE + entry] +
+            w[stW + STRIDE + entry] +
+            w[lfW + STRIDE + entry];
+          out[dstBase + off] = mg * unitsPerLogit;
+          out[fmt.psqEntries + dstBase + off] = eg * unitsPerLogit;
+        }
+      }
+    }
+  }
+  for (let ph = 0; ph < 2; ph++) {
+    for (let s = 0; s < 64; s++) {
+      const base = w[ts.J_KING_BASE_OFF + ph * 64 + s];
+      const v0 = base + w[ts.J_KING_STATE_OFF + ph * 64 + s];
+      const v1 = base + w[ts.J_KING_STATE_OFF + 128 + ph * 64 + s];
+      const mean = ph === frozenPh ? 0 : 0.5 * (v0 + v1);
+      out[fmt.kingBaseOff + ph * 64 + s] = mean * unitsPerLogit;
+      out[fmt.kingStateOff + ph * fmt.kingStateEntries + s] = (v0 - mean) * unitsPerLogit;
+      out[fmt.kingStateOff + ph * fmt.kingStateEntries + 64 + s] = (v1 - mean) * unitsPerLogit;
+    }
+  }
+  const ooPair = (q1: number, q2: number, ph: number) => {
+    const r1 = q1 >> 3;
+    const f1 = q1 & 7;
+    const mirP = f1 >= 4 ? 7 : 0;
+    const p1 = r1 * 4 + ((f1 ^ mirP) & 3);
+    const p2 = (q2 >> 3) * 8 + ((q2 & 7) ^ mirP);
+    return w[ts.J_PP_PAR_OFF + (p1 * 48 + p2) * 2 + ph] + w[ts.J_PP_LEAF_OFF + (q1 * 48 + q2) * 2 + ph];
+  };
+  let tri = 0;
+  for (let a = 0; a < 48; a++) {
+    for (let b = a + 1; b < 48; b++) {
+      out[fmt.ppOff + tri] = 0.5 * (ooPair(a, b, 0) + ooPair(b, a, 0)) * unitsPerLogit;
+      out[fmt.ppOff + PP_OO_LEN + tri] = 0.5 * (ooPair(a, b, 1) + ooPair(b, a, 1)) * unitsPerLogit;
+      tri++;
+    }
+  }
+  const oeOff = fmt.ppOff + 2 * PP_OO_LEN;
+  for (let q1 = 0; q1 < 48; q1++) {
+    const r1 = q1 >> 3;
+    const f1 = q1 & 7;
+    const mirP = f1 >= 4 ? 7 : 0;
+    const p1 = r1 * 4 + ((f1 ^ mirP) & 3);
+    for (let q2 = 0; q2 < 48; q2++) {
+      const p2 = (q2 >> 3) * 8 + ((q2 & 7) ^ mirP);
+      const pBase = ts.J_PP_PAR_OFF + (1152 + p1 * 48 + p2) * 2;
+      const lBase = ts.J_PP_LEAF_OFF + (2304 + q1 * 48 + q2) * 2;
+      const idx = q1 * 48 + q2;
+      out[oeOff + idx] = (w[pBase] + w[lBase]) * unitsPerLogit;
+      out[oeOff + PP_OE_LEN + idx] = (w[pBase + 1] + w[lBase + 1]) * unitsPerLogit;
+    }
+  }
+  const pnpMgOff = fmt.pnpOff;
+  const pnpEgOff = pnpMgOff + PNP_LEN;
+  for (let t = 0; t < 4; t++) {
+    for (let pIsEne = 0; pIsEne < 2; pIsEne++) {
+      for (let pIdx32 = 0; pIdx32 < 32; pIdx32++) {
+        const bPar = ((pIdx32 >> 2) + (pIdx32 & 3)) & 1;
+        const base32 = ((t * 2 + pIsEne) * 32 + pIdx32) * 48;
+        for (let mpP = 0; mpP < 48; mpP++) {
+          const idx = base32 + mpP;
+          let mg = w[ts.J_PNP_LEAF_OFF + idx * 2];
+          let eg = w[ts.J_PNP_LEAF_OFF + idx * 2 + 1];
+          if (t === 1) {
+            const pSq = mpP + 8;
+            const sameShade = (bPar ^ (((pSq >> 3) + (pSq & 7)) & 1)) === 0 ? 0 : 1;
+            const bBase = ts.J_PNP_BSHADE_OFF + ((sameShade * 2 + pIsEne) * 48 + mpP) * 2;
+            mg += w[bBase];
+            eg += w[bBase + 1];
+          }
+          out[pnpMgOff + idx] = mg * unitsPerLogit;
+          out[pnpEgOff + idx] = eg * unitsPerLogit;
+        }
+      }
+    }
+  }
+  const prMgOff = fmt.ppRelOff;
+  const prEgOff = prMgOff + PP_REL_LEN;
+  for (let i = 0; i < PP_REL_LEN; i++) {
+    out[prMgOff + i] = w[ts.J_PPREL_LEAF_OFF + i * 2] * unitsPerLogit;
+    out[prEgOff + i] = w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] * unitsPerLogit;
+  }
+  for (let g = 0; g < 4; g++) {
+    for (let kf = 0; kf < 4; kf++) {
+      const lBase = ((g << 2) | kf) << 8;
+      const pBase = g << 8;
+      for (let m = 0; m < 256; m++) {
+        out[fmt.t3aOff + lBase + m] =
+          (w[ts.J_FM_PAR_OFF + pBase + m] + w[ts.J_FM_LEAF_OFF + lBase + m]) * unitsPerLogit;
+      }
+    }
+  }
+  return out;
+}
+
+/** folds additive KP_FM_EG parent + leaf weights into a 4,096-float write.ts .f32 layout */
+export function foldFmOnly(w: Float32Array, unitsPerLogit: number): Float32Array {
+  const out = new Float32Array(KP_FM_LEN);
+  for (let g = 0; g < 4; g++) {
+    for (let kf = 0; kf < 4; kf++) {
+      const lBase = ((g << 2) | kf) << 8;
+      const pBase = g << 8;
+      for (let m = 0; m < 256; m++) {
+        out[lBase + m] = (w[pBase + m] + w[KP_FM_PAR_LEN + lBase + m]) * unitsPerLogit;
+      }
+    }
+  }
+  return out;
+}
+
+/** evaluates every position in (records, meta) using kernel weights `w`, returning float64 engine-unit evals */
+export function evaluateDataset(
+  kernel: TermsKernel,
+  w: Float32Array,
+  records: Uint8Array,
+  meta: Int16Array,
+  egRaw: Int16Array | null,
+  unitsPerLogit: number,
+  comp: ComplexityParams,
+  jointTables: boolean,
+  fmOnly = false,
+): Float64Array {
+  const count = records.byteLength / RECORD;
+  const out = new Float64Array(count);
+  const chunk = kernel.evalOut.length;
+  const useEgRaw = egRaw !== null;
+  kernel.w.set(w);
+  for (let at = 0; at < count; at += chunk) {
+    const n = Math.min(chunk, count - at);
+    kernel.rec.set(records.subarray(at * RECORD, (at + n) * RECORD), 0);
+    kernel.meta.set(meta.subarray(at * META, (at + n) * META), 0);
+    if (useEgRaw) kernel.egRaw.set(egRaw.subarray(at, at + n), 0);
+    kernel.stepBatch(n, unitsPerLogit, 0, 1.0, 0, useEgRaw, comp, jointTables, fmOnly, false, false, false, true);
+    for (let i = 0; i < n; i++) out[at + i] = kernel.evalOut[i];
+  }
+  return out;
+}
+
+/** checks packed i16 table bounds across `records` for folded joint tables */
+export function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
+  const fmt = fitFormatOf(2, true, true, true, true);
+  const compact = compactLayout(2);
+  const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+  const mg = Int16Array.from(foldedTbl.subarray(0, fmt.psqEntries), clamp);
+  const eg = Int16Array.from(foldedTbl.subarray(fmt.psqEntries, fmt.psqEntries * 2), clamp);
+  const kingMg = Int16Array.from(foldedTbl.subarray(fmt.kingStateOff, fmt.kingStateOff + fmt.kingStateEntries), clamp);
+  const kingEg = Int16Array.from(
+    foldedTbl.subarray(fmt.kingStateOff + fmt.kingStateEntries, fmt.kingStateOff + fmt.kingStateEntries * 2),
+    clamp,
+  );
+  const o0 = fmt.ppOff;
+  const o1 = o0 + PP_OO_LEN;
+  const o2 = o1 + PP_OO_LEN;
+  const o3 = o2 + PP_OE_LEN;
+  const pp = expandPawnPairs(
+    Int16Array.from(foldedTbl.subarray(o0, o1), clamp),
+    Int16Array.from(foldedTbl.subarray(o1, o2), clamp),
+    Int16Array.from(foldedTbl.subarray(o2, o3), clamp),
+    Int16Array.from(foldedTbl.subarray(o3, o3 + PP_OE_LEN), clamp),
+  );
+  const pnpTables: PnpTables = {
+    mg: Int16Array.from(foldedTbl.subarray(fmt.pnpOff, fmt.pnpOff + PNP_LEN), clamp),
+    eg: Int16Array.from(foldedTbl.subarray(fmt.pnpOff + PNP_LEN, fmt.pnpOff + 2 * PNP_LEN), clamp),
+  };
+  const ppRelTables: PpRelTables = {
+    mg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff, fmt.ppRelOff + PP_REL_LEN), clamp),
+    eg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff + PP_REL_LEN, fmt.ppRelOff + 2 * PP_REL_LEN), clamp),
+  };
+  const t3aTables: T3aTables = {
+    fmEg: Int16Array.from(foldedTbl.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), clamp),
+  };
+  let maxEntry = 0;
+  for (let i = 0; i < mg.length; i++) maxEntry = Math.max(maxEntry, Math.abs(mg[i]), Math.abs(eg[i]));
+  let maxPnpEntry = 0;
+  for (let i = 0; i < pnpTables.mg.length; i++) {
+    maxPnpEntry = Math.max(maxPnpEntry, Math.abs(pnpTables.mg[i]), Math.abs(pnpTables.eg[i]));
+  }
+  let maxPpRelEntry = 0;
+  for (let i = 0; i < ppRelTables.mg.length; i++) {
+    maxPpRelEntry = Math.max(maxPpRelEntry, Math.abs(ppRelTables.mg[i]), Math.abs(ppRelTables.eg[i]));
+  }
+  let maxFmEntry = 0;
+  for (let i = 0; i < KP_FM_LEN; i++) maxFmEntry = Math.max(maxFmEntry, Math.abs(t3aTables.fmEg[i]));
+  let maxKingState = 0;
+  for (let i = 0; i < kingMg.length; i++) {
+    maxKingState = Math.max(maxKingState, Math.abs(kingMg[i]), Math.abs(kingEg[i]));
+  }
+  let maxView = 0;
+  let maxKp = 0;
+  let maxPnp = 0;
+  let maxPpRel = 0;
+  let maxFm = 0;
+  const pieces = blankPieces();
+  const ppOut = new Float64Array(2);
+  const pnpOut = new Float64Array(2);
+  const ppRelOut = new Float64Array(2);
+  const fmOut = new Float64Array(2);
+  const count = records.byteLength / RECORD;
+  for (let p = 0; p < count; p++) {
+    readPieces(records, p * RECORD, pieces);
+    const qf = queenFlags(pieces);
+    const wQ = qf & 1;
+    const bQ = (qf >> 1) & 1;
+    for (let view = 0; view < 2; view++) {
+      const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
+      const mirror = mirrorOf(king);
+      const qs = qStateOf(2, view === 0 ? wQ : bQ, view === 0 ? bQ : wQ);
+      const base = compact.stateOff[qs] + bucketOf(king, mirror) * compact.bucketStride[qs];
+      let vMg = kingMg[qs * 64 + king];
+      let vEg = kingEg[qs * 64 + king];
+      for (let j = 0; j < pieces.count; j++) {
+        const type = pieces.types[j];
+        if (type === 5) continue;
+        const cls = (pieces.colors[j] === view ? 0 : 5) + type;
+        const sq = (view ? pieces.squares[j] ^ 56 : pieces.squares[j]) ^ mirror;
+        const off = compactEntryOff(compact, qs, cls, sq);
+        if (off < 0) continue;
+        vMg += mg[base + off];
+        vEg += eg[base + off];
+      }
+      maxView = Math.max(maxView, Math.abs(vMg), Math.abs(vEg));
+    }
+    pawnPairSum(pieces, pp, ppOut);
+    maxKp = Math.max(maxKp, Math.abs(ppOut[0]), Math.abs(ppOut[1]));
+    pnpSum(pieces, pnpTables, pnpOut);
+    maxPnp = Math.max(maxPnp, Math.abs(pnpOut[0]), Math.abs(pnpOut[1]));
+    ppRelSum(pieces, ppRelTables, ppRelOut);
+    maxPpRel = Math.max(maxPpRel, Math.abs(ppRelOut[0]), Math.abs(ppRelOut[1]));
+    kpFmSum(pieces, t3aTables, fmOut);
+    maxFm = Math.max(maxFm, Math.abs(fmOut[1]));
+  }
+  return {
+    maxEntry,
+    maxKingState,
+    maxView,
+    maxKp,
+    maxPnpEntry,
+    maxPnp,
+    maxPpRelEntry,
+    maxPpRel,
+    maxFmEntry,
+    maxFm,
+  };
+}
+
+/** packs folded integer-rounded weights back into a flat kernel weight vector for exact rounded-eval checking */
+export function packFoldedFlat(
+  foldedTerms: Float32Array,
+  foldedTbl: Float32Array | null,
+  unitsPerLogit: number,
+  weights: number,
+): Float32Array {
+  const w = new Float32Array(weights);
+  const inv = 1 / unitsPerLogit;
+  for (let i = 0; i < ts.TERM_PAIRS * 2; i++) w[i] = Math.round(foldedTerms[i]) * inv;
+  if (!foldedTbl) return w;
+  const fmt = fitFormatOf(2, true, true, true, true);
+  const compact = compactLayout(2);
+  const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+  for (let qs = 0; qs < 2; qs++) {
+    const stOff = compact.stateOff[qs];
+    const bStride = compact.bucketStride[qs];
+    for (let bk = 0; bk < BUCKETS; bk++) {
+      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
+      const srcBase = stOff + bk * bStride;
+      for (let cls = 0; cls < 10; cls++) {
+        for (let sq = 0; sq < 64; sq++) {
+          const off = compactEntryOff(compact, qs, cls, sq);
+          if (off < 0) continue;
+          const entry = cls * 64 + sq;
+          w[lfW + entry] = clamp(foldedTbl[srcBase + off]) * inv;
+          w[lfW + STRIDE + entry] = clamp(foldedTbl[fmt.psqEntries + srcBase + off]) * inv;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < 128; i++) w[ts.J_KING_BASE_OFF + i] = clamp(foldedTbl[fmt.kingBaseOff + i]) * inv;
+  for (let qs = 0; qs < 2; qs++) {
+    for (let s = 0; s < 64; s++) {
+      w[ts.J_KING_STATE_OFF + qs * 128 + s] = clamp(foldedTbl[fmt.kingStateOff + qs * 64 + s]) * inv;
+      w[ts.J_KING_STATE_OFF + qs * 128 + 64 + s] =
+        clamp(foldedTbl[fmt.kingStateOff + fmt.kingStateEntries + qs * 64 + s]) * inv;
+    }
+  }
+  const o0 = fmt.ppOff;
+  const o1 = o0 + PP_OO_LEN;
+  const o2 = o1 + PP_OO_LEN;
+  const o3 = o2 + PP_OE_LEN;
+  let tri = 0;
+  for (let a = 0; a < 48; a++) {
+    for (let b = a + 1; b < 48; b++) {
+      const mVal = clamp(foldedTbl[o0 + tri]) * inv;
+      const eVal = clamp(foldedTbl[o1 + tri]) * inv;
+      w[ts.J_PP_LEAF_OFF + (a * 48 + b) * 2] = mVal;
+      w[ts.J_PP_LEAF_OFF + (b * 48 + a) * 2] = mVal;
+      w[ts.J_PP_LEAF_OFF + (a * 48 + b) * 2 + 1] = eVal;
+      w[ts.J_PP_LEAF_OFF + (b * 48 + a) * 2 + 1] = eVal;
+      tri++;
+    }
+  }
+  for (let i = 0; i < PP_OE_LEN; i++) {
+    w[ts.J_PP_LEAF_OFF + (2304 + i) * 2] = clamp(foldedTbl[o2 + i]) * inv;
+    w[ts.J_PP_LEAF_OFF + (2304 + i) * 2 + 1] = clamp(foldedTbl[o3 + i]) * inv;
+  }
+  for (let i = 0; i < PNP_LEN; i++) {
+    w[ts.J_PNP_LEAF_OFF + i * 2] = clamp(foldedTbl[fmt.pnpOff + i]) * inv;
+    w[ts.J_PNP_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.pnpOff + PNP_LEN + i]) * inv;
+  }
+  for (let i = 0; i < PP_REL_LEN; i++) {
+    w[ts.J_PPREL_LEAF_OFF + i * 2] = clamp(foldedTbl[fmt.ppRelOff + i]) * inv;
+    w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.ppRelOff + PP_REL_LEN + i]) * inv;
+  }
+  for (let i = 0; i < KP_FM_LEN; i++) w[ts.J_FM_LEAF_OFF + i] = clamp(foldedTbl[fmt.t3aOff + i]) * inv;
+  return w;
+}

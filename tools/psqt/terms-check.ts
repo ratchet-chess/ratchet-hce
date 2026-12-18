@@ -16,6 +16,7 @@ import { KP_FM_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import {
   BUCKETS,
   META,
+  NO_SCORE,
   PHASE_MAX,
   RECORD,
   STRIDE,
@@ -27,9 +28,16 @@ import {
   compactLayout,
   readMeta,
   readPieces,
+  scoreOf,
 } from "./records.ts";
 import { type EnginePsqTables, fitFormatOf } from "./tables.ts";
-import type { CurrentTables, TermsKernel } from "./terms-fit.ts";
+import {
+  type ComplexityParams,
+  buildFrozenMask,
+  buildPriorWeights,
+  foldJointTables,
+  loadTermsKernel,
+} from "./terms-joint.ts";
 import type { TermsSpec } from "./terms-map.ts";
 import * as ts from "./terms-slots.ts";
 
@@ -69,20 +77,12 @@ function colorMirrorRecord(src: Uint8Array, at: number, dst: Uint8Array): void {
   dst[30] = 2 - src[at + 30];
 }
 
-export interface TermsCheckDeps {
-  loadTermsKernel: (
-    bytes: Uint8Array<ArrayBuffer>,
-    weights: number,
-    maxPositions: number,
-    cur: CurrentTables,
-  ) => TermsKernel;
-  foldJointTables: (w: Float32Array, unitsPerLogit: number) => Float32Array;
-}
+// ---------------------------------------------------------------- verification suite
 
 export async function runTermsCheck(
-  deps: TermsCheckDeps,
   kernelBytes: Uint8Array<ArrayBuffer>,
   spec: TermsSpec,
+  comp: ComplexityParams,
   psq: EnginePsqTables,
   pp: PawnPairTables,
   pnp: PnpTables,
@@ -131,7 +131,7 @@ export async function runTermsCheck(
   }
 
   const N = sampleRecs.length;
-  const kernel = deps.loadTermsKernel(kernelBytes, ts.JOINT_WEIGHTS, N, {
+  const kernel = loadTermsKernel(kernelBytes, ts.JOINT_WEIGHTS, N, {
     terms: spec.currentVec,
     psq,
     pp,
@@ -143,11 +143,14 @@ export async function runTermsCheck(
   const pieces = blankPieces();
 
   interface PosInfo {
+    rec: Uint8Array;
     board: Uint8Array;
     side: number;
     baseEval: number;
     mg: number;
     eg: number;
+    egRaw: number;
+    compVal: number;
     scale: number;
     phase: number;
     whole: boolean;
@@ -227,13 +230,34 @@ export async function runTermsCheck(
       }
     }
 
+    let nPawns = 0;
+    let kSide = false;
+    let qSide = false;
+    let pure = true;
+    for (let j = 0; j < pieces.count; j++) {
+      const t = pieces.types[j];
+      if (t === 0) {
+        nPawns++;
+        if ((pieces.squares[j] & 7) >= 4) kSide = true;
+        else qSide = true;
+      } else if (t !== 5) {
+        pure = false;
+      }
+    }
+    const compVal = comp.pawns * nPawns + (kSide && qSide ? comp.flanks : 0) + (pure ? comp.endgame : 0) + comp.offset;
+    const eg = word(slots.E_EG);
+    const egRaw = phase < PHASE_MAX ? eg - word(slots.E_COMPLEXITY_EG) : 0;
+
     const idx = infos.length;
     infos.push({
+      rec,
       board: new Uint8Array(board),
       side,
       baseEval,
       mg: word(slots.E_MG),
-      eg: word(slots.E_EG),
+      eg,
+      egRaw,
+      compVal,
       scale,
       phase,
       whole: isWhole(branch),
@@ -285,10 +309,9 @@ export async function runTermsCheck(
       const u = tuneEngine.evaluateUnits();
       const got = info.side ? -u : u;
       const want = recombine(info, e.phase === 0 ? Math.round(dRaw) : 0, e.phase === 1 ? Math.round(dRaw) : 0);
-      const tol = e.pair === ts.F_SPACE ? 2 : 0;
       paramTests++;
       checkedHere++;
-      if (Math.abs(got - want) > tol) {
+      if (Math.abs(got - want) > (e.pair === ts.F_SPACE ? 2 : 0)) {
         paramDiffs++;
         if (paramDiffs <= 10) {
           console.error(
@@ -306,23 +329,296 @@ export async function runTermsCheck(
   );
   if (paramDiffs > 0) throw new Error(`per-param buildTuning parity failed with ${paramDiffs} diffs`);
 
+  const fillKernelBatch = (list: PosInfo[]) => {
+    for (let i = 0; i < list.length; i++) {
+      const info = list[i];
+      kernel.rec.set(info.rec, i * RECORD);
+      const scored = scoreOf(info.rec, 0) !== NO_SCORE ? 1 : 0;
+      const mAt = i * META;
+      kernel.meta[mAt] = info.baseEval;
+      kernel.meta[mAt + 1] = info.scale;
+      kernel.meta[mAt + 2] = info.phase | ((info.whole ? 1 : 0) << 5) | (info.side << 7) | (scored << 8);
+      kernel.meta[mAt + 3] = info.rec[30] * 5000;
+      kernel.egRaw[i] = info.egRaw;
+    }
+  };
+
+  // ---------------------------------------------------------------- check 1c: warm-start prior & live complexity
+  const priorSample = infos.slice(0, Math.min(256, infos.length));
+  fillKernelBatch(priorSample);
+  let maxPriorErr = 0;
+  let maxPriorNoSpaceErr = 0;
+  const checkPriorOut = () => {
+    for (let i = 0; i < priorSample.length; i++) {
+      const err = Math.abs(kernel.evalOut[i] - priorSample[i].baseEval);
+      maxPriorErr = Math.max(maxPriorErr, err);
+      if (priorSample[i].featMg[ts.F_SPACE] === 0 && priorSample[i].featEg[ts.F_SPACE] === 0) {
+        maxPriorNoSpaceErr = Math.max(maxPriorNoSpaceErr, err);
+      }
+    }
+  };
+  for (const mobZM of [false, true]) {
+    const wPrior = buildPriorWeights(
+      spec,
+      psq,
+      pp,
+      pnp,
+      pprel,
+      t3a,
+      unitsPerLogit,
+      ts.JOINT_WEIGHTS,
+      true,
+      false,
+      mobZM,
+      0,
+    );
+    kernel.w.set(wPrior);
+    for (const useEgRaw of [false, true]) {
+      kernel.stepBatch(
+        priorSample.length,
+        unitsPerLogit,
+        scorePerCp,
+        1.0,
+        0,
+        useEgRaw,
+        comp,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      checkPriorOut();
+    }
+  }
+  const wPriorEgOnly = buildPriorWeights(
+    spec,
+    psq,
+    pp,
+    pnp,
+    pprel,
+    t3a,
+    unitsPerLogit,
+    ts.JOINT_WEIGHTS,
+    true,
+    false,
+    true,
+    2,
+  );
+  const invUpl = 1 / unitsPerLogit;
+  for (let kIdx = 0; kIdx < 9; kIdx++) {
+    const mgSlot = (ts.F_MOB_KNIGHT + kIdx) * 2;
+    const diff = Math.abs(wPriorEgOnly[mgSlot] - spec.currentVec[mgSlot] * invUpl);
+    if (diff > 1e-6) throw new Error(`eg-only mobZeroMean altered MG MOB_KNIGHT[${kIdx}] by ${diff}`);
+  }
+  kernel.w.set(wPriorEgOnly);
+  kernel.stepBatch(
+    priorSample.length,
+    unitsPerLogit,
+    scorePerCp,
+    1.0,
+    2,
+    true,
+    comp,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+  );
+  checkPriorOut();
+
+  // live complexity forward parity against tuneEngine on large EG shifts crossing or inside the dead zone
+  const compTestTerms = ["BISHOP_PAIR_EG", "PAWN_ISOLATED_EG", "ROOK_FILE_EG[0]", "PAWN_PASSED_EG[4]"];
+  const compDelta = 400;
+  const wShift = buildPriorWeights(
+    spec,
+    psq,
+    pp,
+    pnp,
+    pprel,
+    t3a,
+    unitsPerLogit,
+    ts.JOINT_WEIGHTS,
+    true,
+    false,
+    false,
+    0,
+  );
+  const shiftEntries = compTestTerms.map((name) => {
+    const entry = spec.entries.find((e) => e.name === name)!;
+    const el = elemByName.get(name)!;
+    wShift[entry.slot] += compDelta * invUpl;
+    tuneSet(el.id, entry.current + compDelta);
+    return { entry, el };
+  });
+  kernel.w.set(wShift);
+  kernel.stepBatch(
+    priorSample.length,
+    unitsPerLogit,
+    scorePerCp,
+    1.0,
+    0,
+    true,
+    comp,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+  );
+  let compChecked = 0;
+  let compDeadTested = 0;
+  let maxCompErr = 0;
+  for (let i = 0; i < priorSample.length; i++) {
+    const info = priorSample[i];
+    if (info.phase === PHASE_MAX || Math.abs(info.baseEval) > 25000) continue;
+    let dEg = 0;
+    for (const { entry } of shiftEntries) dEg += info.featEg[entry.pair] * compDelta;
+    if (dEg === 0) continue;
+    const egNewRaw = info.egRaw + dEg;
+    if ((info.egRaw > 0 && egNewRaw <= 0) || (info.egRaw < 0 && egNewRaw >= 0) || info.egRaw === 0) continue;
+    const egOldEff = info.egRaw > 0 ? Math.max(info.egRaw + info.compVal, 0) : Math.min(info.egRaw - info.compVal, 0);
+    const egNewEff = egNewRaw > 0 ? Math.max(egNewRaw + info.compVal, 0) : Math.min(egNewRaw - info.compVal, 0);
+    if ((egOldEff === 0) !== (egNewEff === 0) || egOldEff === 0) {
+      // endgameScale uses `eg > 0 ? 0 : 1`, so crossing 0 -> >0 flips which side supplies `scale`
+      if ((egOldEff === 0 && egNewEff > 0) || (egOldEff > 0 && egNewEff === 0 && info.whole)) continue;
+      if ((info.mg > 0 && info.egRaw < 0) || (info.mg < 0 && info.egRaw > 0)) continue;
+      compDeadTested++;
+    }
+    tuneEngine.setBoard(info.board, info.side, 0, -1, 0, 1);
+    const u = tuneEngine.evaluateUnits();
+    const got = info.side ? -u : u;
+    const err = Math.abs(kernel.evalOut[i] - got);
+    if (err > 2.0) {
+      console.error(
+        `comp mismatch i=${i}: got=${got} kern=${kernel.evalOut[i].toFixed(2)} ` +
+          `egRaw=${info.egRaw} dEg=${dEg} comp=${info.compVal} oldEff=${egOldEff} newEff=${egNewEff} ` +
+          `ph=${info.phase} sc=${info.scale} whole=${info.whole} mg=${info.mg}`,
+      );
+    }
+    maxCompErr = Math.max(maxCompErr, err);
+    compChecked++;
+  }
+  for (const { entry, el } of shiftEntries) tuneSet(el.id, entry.current);
+  console.log(
+    `check 1c (warm-start prior & live complexity: priorErr=${maxPriorErr.toExponential(2)} ` +
+      `(noSpace=${maxPriorNoSpaceErr.toExponential(2)}), ` +
+      `compErr=${maxCompErr.toFixed(2)} over ${compChecked} shifted / ${compDeadTested} dead-zone probes)`,
+  );
+  if (maxPriorErr > 1.5 || maxPriorNoSpaceErr > 5e-2) {
+    throw new Error(`warm-start prior parity failed (${maxPriorErr}, noSpace=${maxPriorNoSpaceErr})`);
+  }
+  if (compChecked === 0 || maxCompErr > 2.0) {
+    throw new Error(`live complexity parity failed (err=${maxCompErr}, checked=${compChecked})`);
+  }
+
+  // ---------------------------------------------------------------- check 2: finite-difference gradients
   let seed = 0x12345678;
   const rand = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 0x100000000;
   };
   const gN = 128;
-  for (let i = 0; i < gN; i++) {
-    kernel.rec.set(vRecFull.subarray(i * RECORD, (i + 1) * RECORD), i * RECORD);
-    kernel.meta.set(vMetaFull.subarray(i * META, (i + 1) * META), i * META);
-  }
-  for (const joint of [false, true]) {
-    const nW = joint ? ts.JOINT_WEIGHTS : ts.TERM_WEIGHTS;
+  const wPriorFull = buildPriorWeights(
+    spec,
+    psq,
+    pp,
+    pnp,
+    pprel,
+    t3a,
+    unitsPerLogit,
+    ts.JOINT_WEIGHTS,
+    true,
+    false,
+    false,
+    0,
+  );
+  const gradConfigs: Array<{ label: string; joint: boolean; phaseMask: number; useEgRaw: boolean }> = [
+    { label: "terms-only", joint: false, phaseMask: 0, useEgRaw: false },
+    { label: "joint", joint: true, phaseMask: 0, useEgRaw: false },
+    { label: "joint+liveComp", joint: true, phaseMask: 0, useEgRaw: true },
+    { label: "joint+mg-only", joint: true, phaseMask: 1, useEgRaw: true },
+    { label: "joint+eg-only", joint: true, phaseMask: 2, useEgRaw: true },
+  ];
+  for (const cfg of gradConfigs) {
+    const nW = cfg.joint ? ts.JOINT_WEIGHTS : ts.TERM_WEIGHTS;
     const wTest = new Float32Array(nW);
-    for (let i = 0; i < nW; i++) wTest[i] = (rand() - 0.5) * 0.2;
+    for (let i = 0; i < nW; i++) {
+      wTest[i] = cfg.useEgRaw ? wPriorFull[i] + (rand() - 0.5) * 0.04 : (rand() - 0.5) * 0.2;
+    }
+
+    let batchList = infos.slice(0, Math.min(gN, infos.length));
+    let deadZoneInBatch = 0;
+    if (cfg.useEgRaw) {
+      // keep only positions away from applyComplexity's piecewise kinks at wTest so central FD is strictly smooth
+      const cand = infos.slice(0, Math.min(256, infos.length));
+      fillKernelBatch(cand);
+      kernel.w.set(wTest);
+      kernel.stepBatch(
+        cand.length,
+        unitsPerLogit,
+        scorePerCp,
+        1.0,
+        2,
+        false,
+        comp,
+        cfg.joint,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      batchList = [];
+      for (let i = 0; i < cand.length && batchList.length < gN; i++) {
+        const info = cand[i];
+        if (info.phase < PHASE_MAX) {
+          const emitEg = (info.scale / 256) * ((PHASE_MAX - info.phase) / PHASE_MAX);
+          const dEgRaw = emitEg > 0 ? (kernel.evalOut[i] - info.baseEval) / emitEg : 0;
+          const egRawNew = info.egRaw + dEgRaw;
+          const c = info.compVal;
+          if (c < 0 && Math.abs(Math.abs(egRawNew) - -c) < 15) continue;
+          if (c > 0 && Math.abs(egRawNew) < 15) continue;
+          if (c < 0 && Math.abs(egRawNew) < -c - 15) deadZoneInBatch++;
+        }
+        batchList.push(info);
+      }
+    }
+    fillKernelBatch(batchList);
+
+    const phaseSpc = new Float32Array(PHASE_MAX + 1);
+    for (let ph = 0; ph <= PHASE_MAX; ph++) phaseSpc[ph] = scorePerCp * (0.4 + (0.7 * ph) / PHASE_MAX);
+    const spcArg = cfg.useEgRaw ? phaseSpc : scorePerCp;
+
     kernel.w.set(wTest);
-    kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, true, true, false, false);
+    kernel.stepBatch(
+      batchList.length,
+      unitsPerLogit,
+      spcArg,
+      0.5,
+      cfg.phaseMask,
+      cfg.useEgRaw,
+      comp,
+      cfg.joint,
+      false,
+      true,
+      true,
+      false,
+      false,
+    );
     const ana = new Float32Array(kernel.grad.subarray(0, nW));
+
+    if (cfg.phaseMask !== 0) {
+      const frozen = buildFrozenMask(nW, cfg.phaseMask, false, false);
+      let maxFrozenGrad = 0;
+      for (let i = 0; i < nW; i++) if (frozen[i]) maxFrozenGrad = Math.max(maxFrozenGrad, Math.abs(ana[i]));
+      if (maxFrozenGrad > 0) throw new Error(`${cfg.label}: frozen phase had nonzero grad ${maxFrozenGrad}`);
+    }
+
     const nonzero: number[] = [];
     for (let i = 0; i < nW; i++) if (Math.abs(ana[i]) > 1e-6) nonzero.push(i);
     let maxGradErr = 0;
@@ -333,26 +629,61 @@ export async function runTermsCheck(
       const orig = wTest[idx];
       kernel.w.set(wTest);
       kernel.w[idx] = orig + eps;
-      const lp = kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, false, false, false, false);
+      const lp = kernel.stepBatch(
+        batchList.length,
+        unitsPerLogit,
+        spcArg,
+        0.5,
+        cfg.phaseMask,
+        cfg.useEgRaw,
+        comp,
+        cfg.joint,
+        false,
+        false,
+        false,
+        false,
+        false,
+      );
       kernel.w[idx] = orig - eps;
-      const lm = kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 0.5, joint, false, false, false, false, false);
+      const lm = kernel.stepBatch(
+        batchList.length,
+        unitsPerLogit,
+        spcArg,
+        0.5,
+        cfg.phaseMask,
+        cfg.useEgRaw,
+        comp,
+        cfg.joint,
+        false,
+        false,
+        false,
+        false,
+        false,
+      );
       const num = (lp - lm) / (2 * eps);
       maxGradErr = Math.max(maxGradErr, Math.abs(num - ana[idx]));
     }
+    const dzNote = cfg.useEgRaw ? ` deadZone=${deadZoneInBatch}` : "";
     console.log(
-      `check 2 (${joint ? "joint" : "terms-only"} gradient over ${probes} active weights, ` +
-        `${nonzero.length} nonzero): maxErr ${maxGradErr.toExponential(2)}`,
+      `check 2 (${cfg.label} gradient over ${probes} active weights, ` +
+        `${nonzero.length} nonzero${dzNote}): maxErr ${maxGradErr.toExponential(2)}`,
     );
-    if (maxGradErr > 5e-3) throw new Error(`gradient check failed (${maxGradErr})`);
+    if (maxGradErr > 5e-3) throw new Error(`${cfg.label} gradient check failed (${maxGradErr})`);
   }
 
+  for (let i = 0; i < gN; i++) {
+    kernel.rec.set(vRecFull.subarray(i * RECORD, (i + 1) * RECORD), i * RECORD);
+    kernel.meta.set(vMetaFull.subarray(i * META, (i + 1) * META), i * META);
+  }
+
+  // ---------------------------------------------------------------- check 3: fold parity & color-swap
   const wRand = new Float32Array(ts.JOINT_WEIGHTS);
   for (let i = 0; i < ts.JOINT_WEIGHTS; i++) wRand[i] = (rand() - 0.5) * 0.4;
   const unroundedFlat = new Float32Array(ts.JOINT_WEIGHTS);
   for (const e of spec.entries) {
     unroundedFlat[e.slot] = wRand[e.slot] + (e.parentSlot >= 0 ? wRand[e.parentSlot] : 0);
   }
-  const tblFold = deps.foldJointTables(wRand, unitsPerLogit);
+  const tblFold = foldJointTables(wRand, unitsPerLogit);
   const fmt = fitFormatOf(2, true, true, true, true);
   const compact = compactLayout(2);
   const inv = 1 / unitsPerLogit;
@@ -409,17 +740,30 @@ export async function runTermsCheck(
     unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2] = tblFold[fmt.ppRelOff + i] * inv;
     unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = tblFold[fmt.ppRelOff + PP_REL_LEN + i] * inv;
   }
-  for (let i = 0; i < KP_FM_LEN; i++) {
-    unroundedFlat[ts.J_FM_LEAF_OFF + i] = tblFold[fmt.t3aOff + i] * inv;
-  }
+  for (let i = 0; i < KP_FM_LEN; i++) unroundedFlat[ts.J_FM_LEAF_OFF + i] = tblFold[fmt.t3aOff + i] * inv;
 
   kernel.w.set(wRand);
-  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, true, false, false, false, false, true);
+  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, 0, false, comp, true, false, false, false, false, true);
   const hierEval = new Float32Array(kernel.evalOut.subarray(0, gN));
   kernel.w.set(unroundedFlat);
-  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, true, false, false, false, false, true);
+  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, 0, false, comp, true, false, false, false, false, true);
   let maxFoldErr = 0;
   for (let i = 0; i < gN; i++) maxFoldErr = Math.max(maxFoldErr, Math.abs(hierEval[i] - kernel.evalOut[i]));
+
+  // verify phase-locked foldJointTables keeps frozen MG king base delta == 0 and KB_KING_MG exact
+  const egOnlyFold = foldJointTables(wPriorEgOnly, unitsPerLogit, 2);
+  for (let s = 0; s < 64; s++) {
+    if (egOnlyFold[fmt.kingBaseOff + s] !== 0) {
+      throw new Error(`eg-only foldJointTables altered MG kingBase[${s}] = ${egOnlyFold[fmt.kingBaseOff + s]}`);
+    }
+    if (psq.kingMg) {
+      const got0 = Math.round(egOnlyFold[fmt.kingStateOff + s]);
+      const got1 = Math.round(egOnlyFold[fmt.kingStateOff + 64 + s]);
+      if (got0 !== psq.kingMg[s] || got1 !== psq.kingMg[64 + s]) {
+        throw new Error(`eg-only foldJointTables altered MG KB_KING[${s}]`);
+      }
+    }
+  }
 
   const mirRec = new Uint8Array(RECORD);
   let maxSwapErr = 0;

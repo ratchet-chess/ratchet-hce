@@ -300,11 +300,19 @@ export function foldTermWeights(
   w: Float32Array,
   unitsPerLogit: number,
   touches?: Float64Array,
+  opts?: { phaseMask?: number; forceMob?: boolean },
 ): { folded: Float32Array; values: Record<string, number> } {
   const folded = new Float32Array(ts.TERM_PAIRS * 2);
   const values: Record<string, number> = {};
+  const frozenPhase = opts?.phaseMask === 1 ? 1 : opts?.phaseMask === 2 ? 0 : -1;
+  const forceMob = opts?.forceMob ?? false;
   for (const e of spec.entries) {
-    if (touches && touches[e.pair] === 0) {
+    if (e.phase === frozenPhase) {
+      folded[e.slot] = e.current;
+      continue;
+    }
+    const isMob = e.pair >= ts.F_MOB_KNIGHT && e.pair < ts.F_MOB_QUEEN + 28;
+    if (touches && touches[e.pair] === 0 && !(forceMob && isMob)) {
       folded[e.slot] = e.current;
       continue;
     }
