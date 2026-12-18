@@ -9,6 +9,8 @@ import { BISHOP, FILE_A, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/cons
 import { bb, board, inCheck, side } from "../../core/position";
 import { KING_ATT, bit } from "../../core/tables";
 import {
+  kbnkScore,
+  kbnkStrong,
   kbppkbDraw,
   knnkpScore,
   kpskDraw,
@@ -35,7 +37,6 @@ import {
   MAT_EG,
   MAT_MG,
   MOPUP_CLOSE,
-  MOPUP_CORNER,
   MOPUP_EDGE,
   PASSED_OUR_KING_EG,
   PASSED_OUR_KING_MG,
@@ -95,6 +96,7 @@ import {
   B_DRAWN,
   B_FORTRESS,
   B_FULL_PHASE,
+  B_KBNK,
   B_KNNKP,
   B_KPK,
   B_MINORS_ONE_PAWN,
@@ -352,11 +354,6 @@ export function addMotif(
   return max(3 - f, f - 4) + max(3 - r, r - 4);
 }
 
-@inline function cornerDistance(s: i32, dark: bool): i32 {
-  const d = (dark ? s & 7 : 7 - (s & 7)) + (s >> 3);
-  return min(d, 14 - d);
-}
-
 function exMaterial(c: i32): i32 {
   const o = c << 3;
   return (
@@ -433,7 +430,7 @@ export function resetAnalysis(): void {
   exLeafInCheck = inCheck();
 }
 
-/** checks insufficient material and KPK bitbase short-circuits; returns true when analysis finished early */
+/** checks the insufficient material, KBNK and KPK bitbase short-circuits; returns true when analysis finished early */
 export function checkEarlyEndgame(pawns: u64, rooks: u64, queens: u64, minors: u64): bool {
   if (rooks | queens) return false;
   if (!pawns) {
@@ -447,7 +444,16 @@ export function checkEarlyEndgame(pawns: u64, rooks: u64, queens: u64, minors: u
       exBranch = B_DRAWN;
       return true;
     }
-    return false;
+    const strong = kbnkStrong();
+    if (strong < 0) return false;
+    const sc = kbnkScore(strong, <i32>ctz(bb[KING]), <i32>ctz(bb[8 | KING]));
+    exBranch = B_KBNK;
+    exScale = 0;
+    exMopup = strong == 0 ? sc : -sc;
+    exTaperedWhite = exMopup;
+    exFinalWhite = exMopup;
+    exFinalSide = side == strong ? sc : -sc;
+    return true;
   }
   if (!minors && !(pawns & (pawns - 1))) {
     const strong = bb[PAWN] != 0 ? 0 : 1;
@@ -962,7 +968,7 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
     exTotalEg = egSum;
   }
 
-  // KXK / KBNK mop-up
+  // KXK mop-up
   const wAlone = bb[0] == bb[KING];
   const bAlone = bb[8] == bb[8 | KING];
   if (wAlone != bAlone) {
@@ -971,11 +977,7 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
     const strongPieces = bb[o] & ~bb[o | PAWN] & ~bb[o | KING];
     if (strongPieces && !wrongBishop(o >> 3, wk, bk)) {
       const dist = abs((wk & 7) - (bk & 7)) + abs((wk >> 3) - (bk >> 3));
-      let mop = MOPUP_EDGE * centerDistance(weak) + MOPUP_CLOSE * (14 - dist);
-      const bishops = bb[o | BISHOP];
-      if (!pawns && popcnt(strongPieces) == 2 && popcnt(bishops) == 1 && bb[o | KNIGHT] != 0) {
-        mop += MOPUP_CORNER * (7 - cornerDistance(weak, (bishops & DARK) != 0));
-      }
+      const mop = MOPUP_EDGE * centerDistance(weak) + MOPUP_CLOSE * (14 - dist);
       exMopup = wAlone ? -mop : mop;
       v += exMopup;
     }

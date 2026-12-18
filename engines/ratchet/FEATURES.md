@@ -549,7 +549,7 @@ Used in: `search.ts` searchWindow.
 
 ## KBNK_Endgame
 <!-- used-in -->
-Used in: `eval.ts` cornerDistance, evalWith.
+Used in: `eval.ts` cornerDistance, kbnkScore, evalWith.
 <!-- /used-in -->
 - 1977-05-14, Tech II 614 chess2.614 EVEGPC, TENT: in a pawnless ending with exactly a knight and a bishop, a term
   drives the bare king toward a corner of the bishop's color, beside its centrality and the kings' closeness.
@@ -770,7 +770,7 @@ Used in: `explain-pieces.ts` header; `params.ts` MOB_KNIGHT_MG; `pieces.ts` knig
 
 ## Mop-up_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, evalWith; `explain-trace.ts` header.
+Used in: `eval.ts` header, kbnkScore, evalWith; `explain-trace.ts` header.
 <!-- /used-in -->
 - 1976, Hayes & Levy, *The World Computer Chess Championship, Stockholm 1974*: in the authors' notes on CHESS 4.0
   (1974), separate endgame heuristics drive the opponent's king to a corner when one side is far ahead.

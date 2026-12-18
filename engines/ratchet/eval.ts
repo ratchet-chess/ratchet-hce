@@ -52,6 +52,7 @@ import {
   ppRelScratch,
 } from "./pprel";
 import { initPsq, recordPsqParts, scratchMat, scratchPsq } from "./psq";
+import { KB_BASE_EG } from "./psq-tables";
 import { mat, resolvePsq } from "./state";
 import { S, egOf, egOf64, mgOf, mgOf64 } from "./score";
 import {
@@ -59,6 +60,7 @@ import {
   B_DRAWN,
   B_FORTRESS,
   B_FULL_PHASE,
+  B_KBNK,
   B_KNNKP,
   B_KPK,
   B_MINORS_ONE_PAWN,
@@ -580,6 +582,35 @@ export function knnkpScore(weak: i32, wKing: i32, bKing: i32, wpSq: i32): i32 {
   return 400 + 32 * centerDistance(wk) - 60 * relRank(wpSq, weak);
 }
 
+/** the side with exactly a bishop and a knight against a bare king, or -1, on a board with no pawn, rook or queen */
+export function kbnkStrong(): i32 {
+  if (bb[8] == bb[8 | KING] && popcnt(bb[BISHOP]) == 1 && popcnt(bb[KNIGHT]) == 1) return 0;
+  if (bb[0] == bb[KING] && popcnt(bb[8 | BISHOP]) == 1 && popcnt(bb[8 | KNIGHT]) == 1) return 1;
+  return -1;
+}
+
+/**
+ * The KBNK score in engine units for `strong`: the two pieces' material and the mop-up alone, with the corner of the
+ * bishop's color (`cornerDistance`). Stockfish 11 Endgame<KBNK> and Stash 37 eval_kbnk also return a score of their
+ * own; Stockfish's 64-entry table is the form not taken. Nor is the mop-up added to the tapered eval: the
+ * piece-square and piece terms vary more over the bare king's squares than the mop-up, and can favor the wrong corner.
+ * Features: KBNK_Endgame, Mop-up_Evaluation.
+ */
+export function kbnkScore(strong: i32, wKing: i32, bKing: i32): i32 {
+  const weak = strong == 0 ? bKing : wKing;
+  const dist = abs((wKing & 7) - (bKing & 7)) + abs((wKing >> 3) - (bKing >> 3));
+  const dark = (bb[(strong << 3) | BISHOP] & DARK) != 0;
+  return (
+    MAT_EG[KNIGHT] +
+    KB_BASE_EG[KNIGHT] +
+    MAT_EG[BISHOP] +
+    KB_BASE_EG[BISHOP] +
+    MOPUP_EDGE * centerDistance(weak) +
+    MOPUP_CLOSE * (14 - dist) +
+    MOPUP_CORNER * (7 - cornerDistance(weak, dark))
+  );
+}
+
 // ---------------------------------------------------------------- complexity and top-level eval
 
 /** the eval's bound, below the search's mate range by more than the correction history can add */
@@ -605,9 +636,8 @@ function complexity(eg: i32, pawns: u64): i32 {
  * psq-tables.ts. Without pawns, rooks or queens, at most one minor each, or two knights
  * against at most one minor, is a draw (CPW "Draw Evaluation"). Against a bare king, the stronger side is paid for
  * driving it to the edge and bringing its own king close (KXK mop-up, CPW "Mop-up
- * Evaluation"). With a bishop and a knight it is also paid for a corner of the bishop's color, where the mate is
- * (`cornerDistance`); Stockfish 11 Endgame<KBNK>'s 64-entry table is the form not taken. It is paid nothing when its
- * bishops and rook pawns cannot win (`wrongBishop`).
+ * Evaluation"). It is paid nothing when its bishops and rook pawns cannot win (`wrongBishop`). A bishop and a knight
+ * against a bare king have a score of their own (`kbnkScore`).
  * Features: Draw_Evaluation, Mop-up_Evaluation, KBNK_Endgame, Wrong_Color_Bishop_and_Rook_Pawn, Tapered_Eval, Tempo.
  */
 export function evalWith(cached: bool): i32 {
@@ -638,6 +668,23 @@ function evalScratch(): i32 {
       // already holds those endings near a draw
       if (wMinors == 2 && popcnt(bb[KNIGHT]) == 2 && bMinors <= 1) return 0;
       if (bMinors == 2 && popcnt(bb[8 | KNIGHT]) == 2 && wMinors <= 1) return 0;
+      const strong = kbnkStrong();
+      if (strong >= 0) {
+        const sc = kbnkScore(strong, <i32>ctz(bb[KING]), <i32>ctz(bb[8 | KING]));
+        if (isDefined(STATS)) {
+          statSet(X_EVAL + E_MG, 0);
+          statSet(X_EVAL + E_EG, 0);
+          statSet(X_EVAL + E_SCALE, 0);
+          statSet(X_EVAL + E_PHASE, 0);
+          statSet(X_EVAL + E_BRANCH, B_KBNK);
+          statSet(X_EVAL + E_MOP, strong == 0 ? sc : -sc);
+          for (let i = 0; i < E_SUB_COUNT * 4; i++) statSet(X_EVAL + E_SUB_BASE + i, 0);
+          statSet(X_EVAL + E_TEMPO_MG, 0);
+          statSet(X_EVAL + E_TEMPO_EG, 0);
+          statSet(X_EVAL + E_COMPLEXITY_EG, 0);
+        }
+        return side == strong ? sc : -sc;
+      }
     } else if (!minors && !(pawns & (pawns - 1))) {
       // exact 24 KB KPK bitbase (kpk.ts): drawn KPK returns 0, won KPK returns a known-win progress score
       // (Stockfish 15 Endgame<KPK> and Stash 37 eval_kpk). Feature: KPK.
@@ -747,11 +794,7 @@ function evalScratch(): i32 {
     const strongPieces = bb[o] & ~bb[o | PAWN] & ~bb[o | KING];
     if (strongPieces && !wrongBishop(o >> 3, wKing, bKing)) {
       const dist = abs((wKing & 7) - (bKing & 7)) + abs((wKing >> 3) - (bKing >> 3));
-      let mop = MOPUP_EDGE * centerDistance(weak) + MOPUP_CLOSE * (14 - dist);
-      const bishops = bb[o | BISHOP];
-      if (!pawns && popcnt(strongPieces) == 2 && popcnt(bishops) == 1 && bb[o | KNIGHT] != 0) {
-        mop += MOPUP_CORNER * (7 - cornerDistance(weak, (bishops & DARK) != 0));
-      }
+      const mop = MOPUP_EDGE * centerDistance(weak) + MOPUP_CLOSE * (14 - dist);
       v += wAlone ? -mop : mop;
       if (isDefined(STATS)) statSet(X_EVAL + E_MOP, wAlone ? -mop : mop);
     }

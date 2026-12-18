@@ -176,7 +176,7 @@ function mirror(fen: string): string {
 function recombineUnits(j: ExplainJson): number {
   const e = j.eval;
   if (e.branch === "drawn") return 0;
-  if (e.branch === "kpk" || e.branch === "knnkp") return Math.round(e.mopup * j.unitsPerCp);
+  if (e.branch === "kpk" || e.branch === "knnkp" || e.branch === "kbnk") return Math.round(e.mopup * j.unitsPerCp);
   let v = Math.round(e.total.mg * j.unitsPerCp);
   const phase = e.phase;
   if (phase < e.phaseMax) {
@@ -349,11 +349,11 @@ const stale = JSON.parse(engine.explain({ json: true, quiet: true })) as Explain
 assert(stale.quiet!.terminal === "stalemate" && stale.quiet!.scoreCp === 0, `expected stalemate`);
 
 assert(
-  seenBranches.size === 17,
-  `expected all 17 endgame branches, saw ${seenBranches.size}: ${[...seenBranches].sort().join(",")}`,
+  seenBranches.size === 18,
+  `expected all 18 endgame branches, saw ${seenBranches.size}: ${[...seenBranches].sort().join(",")}`,
 );
 
 console.log(
-  `ok   explain: ${checked} static positions (${seenBranches.size}/17 branches), ` +
+  `ok   explain: ${checked} static positions (${seenBranches.size}/18 branches), ` +
     `${quietChecked} quiet-leaf checks (${quietResolvedMoves} with tactical resolution)`,
 );

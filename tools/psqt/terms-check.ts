@@ -177,7 +177,8 @@ export async function runTermsCheck(
     const baseEval = side ? -units : units;
     const word = (e: number) => statsEngine.stats.statScratch(slots.X_EVAL + e);
     const branch = word(slots.E_BRANCH);
-    if (branch === slots.B_DRAWN || branch === slots.B_KPK || branch === slots.B_KNNKP) continue;
+    if (branch === slots.B_DRAWN || branch === slots.B_KPK || branch === slots.B_KNNKP || branch === slots.B_KBNK)
+      continue;
     const phase = word(slots.E_PHASE);
     const scale = word(slots.E_SCALE);
     if (scale === 0) continue;

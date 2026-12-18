@@ -119,6 +119,7 @@ import {
   B_DRAWN,
   B_FORTRESS,
   B_FULL_PHASE,
+  B_KBNK,
   B_KNNKP,
   B_KPK,
   B_MINORS_ONE_PAWN,
@@ -408,6 +409,7 @@ function branchName(b: i32): string {
     case B_ROOK_PAWN_DRAW: return "rook-pawn-draw";
     case B_KPK: return "kpk";
     case B_KNNKP: return "knnkp";
+    case B_KBNK: return "kbnk";
     case B_FORTRESS: return "fortress";
     default: return "unknown";
   }
@@ -651,7 +653,7 @@ function formatDetail(quiet: bool, rootSide: i32, rootInCheck: bool, rootSideUni
   const finalWhiteCp = exLeafSide == 0 ? finalSideCp : -finalSideCp;
   putCpAsPawns(finalWhiteCp);
   putStr(" (white side)");
-  if (exBranch == B_DRAWN || exBranch == B_KPK || exBranch == B_KNNKP) {
+  if (exBranch == B_DRAWN || exBranch == B_KPK || exBranch == B_KNNKP || exBranch == B_KBNK) {
     putStr(" [");
     putStr(branchName(exBranch));
     putCh(93);

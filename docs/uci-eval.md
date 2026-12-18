@@ -75,7 +75,7 @@ Sums therefore reconcile with zero rounding error.
 | `mopup` | `number` | KXK / KBNK mop-up or KPK bitbase term in exact quarter-cp (White POV) |
 | `total` | `{ mg, eg }` | Sum of all `terms` in exact quarter-cp (White POV) |
 
-On non-terminal positions outside `drawn`, `kpk`, and `knnkp`, the integer recombination from `eval.total` reproduces
+On non-terminal positions outside `drawn`, `kpk`, `knnkp`, and `kbnk`, the integer recombination from `eval.total` reproduces
 `eval.whiteUnits` exactly:
 
 ```text
@@ -144,6 +144,7 @@ Summing `material`, `psqt`, and `mobility` across `pieces` per color equals `ter
 | `drawn` | Insufficient material or drawn KPK bitbase |
 | `kpk` | Won KPK bitbase position (`mopup` holds the exact KPK score) |
 | `knnkp` | Specialized KNNvKP score (`mopup` holds the exact KNNvKP score) |
+| `kbnk` | Specialized KBNK score (`mopup` holds the exact KBNK score) |
 | `fortress` | Recognized endgame fortress or draw scaling (`KQKRPs` b–g, `KPsK`, `KRPKB`, `KBPPKB`; `scaleWhole: true`) |
 | `full-phase` | Maximum phase (`24/24`); no complexity or endgame scaling applied |
 | `no-pawns-minor` | Stronger side has no pawns and at most one minor (`scale: 0`, `scaleWhole: true`) |

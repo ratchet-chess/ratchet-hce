@@ -277,6 +277,8 @@ export const B_KPK = 14;
 export const B_KNNKP = 15;
 /** cannotWin, a recognized endgame fortress or draw scaling (KQKRPs, KPsK, KRPKB, KBPPKB) */
 export const B_FORTRESS = 16;
+/** evalWith, a KBNK ending scored in E_MOP */
+export const B_KBNK = 17;
 
 // ---- counters: a test's slots are 32 by depth (core/stat.ts statBin), its count reached and its hits fired ----
 

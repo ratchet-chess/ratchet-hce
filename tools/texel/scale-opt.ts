@@ -45,7 +45,8 @@ for (let i = 0; i < p.count; i++) {
     p.branch[i] === slots.B_DRAWN ||
     p.branch[i] === slots.B_FULL_PHASE ||
     p.branch[i] === slots.B_KPK ||
-    p.branch[i] === slots.B_KNNKP
+    p.branch[i] === slots.B_KNNKP ||
+    p.branch[i] === slots.B_KBNK
   ) {
     continue;
   }
