@@ -173,11 +173,20 @@ let nfEg = 0;
 }
 
 /** compact qstates=2 layout constants (matches tools/psqt/records.ts compactLayout(2)) */
-const Q2_OFF_0 = 0;
-const Q2_OFF_1 = 32 * 544;
 const Q2_STRIDE_0 = 544;
 const Q2_STRIDE_1 = 608;
 const Q2_ENE_OFF = 304;
+
+@inline function kbQ0Buckets(layoutId: i32): i32 {
+  return layoutId == 2 ? 28 : 32;
+}
+
+@inline function kbBucket(layoutId: i32, qs: i32, relKingSq: i32): i32 {
+  const mir = (relKingSq & 7) >= 4 ? relKingSq ^ 7 : relKingSq;
+  const r = mir >> 3;
+  const maxR = qs == 0 ? (layoutId == 2 ? 6 : 7) : layoutId == 1 ? 2 : layoutId == 2 ? 1 : 7;
+  return ((r > maxR ? maxR : r) << 2) | (mir & 3);
+}
 
 export function base(): usize {
   return __heap_base;
@@ -812,6 +821,8 @@ function emitKpFmEg(hasEg: bool, curFmEgPtr: usize, parOff: i32, leafOff: i32, c
 function emitJointTables(
   hasMg: bool,
   hasEg: bool,
+  curKbLayoutId: i32,
+  fitKbLayoutId: i32,
   curPsqMgPtr: usize,
   curPsqEgPtr: usize,
   curKingMgPtr: usize,
@@ -829,25 +840,26 @@ function emitJointTables(
 ): void {
   const wQ = unchecked(bb[QUEEN]) != 0 ? 1 : 0;
   const bQ = unchecked(bb[8 | QUEEN]) != 0 ? 1 : 0;
+  const curQ0Off = kbQ0Buckets(curKbLayoutId) * Q2_STRIDE_0;
   let sumMg: f32 = 0.0;
   let sumEg: f32 = 0.0;
 
   for (let view = 0; view < 2; view++) {
     const king = view == 0 ? wKing : bKing ^ 56;
     const mir = (king & 7) >= 4 ? 7 : 0;
-    const ms = king ^ mir;
-    const bk = (ms >> 3) * 4 + (ms & 7);
     const qs = view == 0 ? bQ : wQ;
+    const curBk = kbBucket(curKbLayoutId, qs, king);
+    const fitBk = kbBucket(fitKbLayoutId, qs, king);
     const sign: f32 = view == 0 ? 1.0 : -1.0;
 
-    const cBase = (qs == 0 ? Q2_OFF_0 : Q2_OFF_1) + bk * (qs == 0 ? Q2_STRIDE_0 : Q2_STRIDE_1);
+    const cBase = (qs == 0 ? 0 : curQ0Off) + curBk * (qs == 0 ? Q2_STRIDE_0 : Q2_STRIDE_1);
     const kOff = (qs << 6) + king;
     let vMg: i32 = hasMg ? <i32>load<i16>(curKingMgPtr + (<usize>kOff << 1)) : 0;
     let vEg: i32 = hasEg ? <i32>load<i16>(curKingEgPtr + (<usize>kOff << 1)) : 0;
 
-    const kbBase = J_KB_OFF + bk * J_BUCKET;
+    const kbBase = J_KB_OFF + fitBk * J_BUCKET;
     const stBase = J_STATE_OFF + qs * J_BUCKET;
-    const lfBase = J_LEAF_OFF + (bk * 2 + qs) * J_BUCKET;
+    const lfBase = J_LEAF_OFF + (qs * 32 + fitBk) * J_BUCKET;
 
     for (let j = 0; j < pCount; j++) {
       const type = unchecked(pType[j]);
@@ -1129,6 +1141,8 @@ export function stepBatch(
   compOffset: i32,
   jointTables: bool,
   fmOnly: bool,
+  curKbLayoutId: i32,
+  fitKbLayoutId: i32,
   train: bool,
   zeroGrad: bool,
   curTermsPtr: usize,
@@ -1217,6 +1231,8 @@ export function stepBatch(
         emitJointTables(
           hasMg,
           hasEg,
+          curKbLayoutId,
+          fitKbLayoutId,
           curPsqMgPtr,
           curPsqEgPtr,
           curKingMgPtr,

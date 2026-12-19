@@ -37,6 +37,7 @@
  *   --mg-only             freeze endgame at current engine values and fit middlegame only (implies --warm-start)
  *   --mob-zero-mean       keep MOB_* curves zero-mean by folding mean shifts into J_FLAT (requires --joint-tables)
  *   --mob-smooth <x>      second-difference roughness penalty on MOB_* curves (default 0)
+ *   --kb-layout <name>    target KB_PSQ bucket layout: full64, compact44, or compact36 (default: engine's)
  *   --no-live-complexity  disable live complexity() even when *.eg raw endgame files exist beside *.meta
  *   --check               verify exact feature parity vs evaluateScratch, gradients, fold parity, and antisymmetry
  */
@@ -52,12 +53,14 @@ import { fitK, lossAt } from "./loss.ts";
 import {
   CHUNK_MASK,
   CHUNK_SHIFT,
+  type KbLayoutSpec,
   META,
   RECORD,
   STRIDE,
   UNITS_PER_CP,
   blankPieces,
   loadSharedChunks,
+  parseKbLayout,
   queenFlags,
   readPieces,
 } from "./records.ts";
@@ -94,6 +97,7 @@ const root = join(import.meta.dirname, "../..");
 interface Settings {
   jointTables: boolean;
   fmOnly: boolean;
+  kbLayout: KbLayoutSpec;
   zeroPnpCur: boolean;
   zeroPpRelCur: boolean;
   zeroT3aCur: boolean;
@@ -235,7 +239,13 @@ function runWorker(): void {
   const lo = Math.floor((settings.weights * thread) / threads);
   const hi = Math.floor((settings.weights * (thread + 1)) / threads);
   const chunk = Math.ceil(BATCH / threads) + 64;
-  const k = loadTermsKernel(data.kernel, settings.weights, chunk, { terms: spec.currentVec, psq, pp, pnp, pprel, t3a });
+  const k = loadTermsKernel(
+    data.kernel,
+    settings.weights,
+    chunk,
+    { terms: spec.currentVec, psq, pp, pnp, pprel, t3a },
+    settings.kbLayout,
+  );
   const share = (count: number) => [
     Math.floor((count * thread) / threads),
     Math.floor((count * (thread + 1)) / threads),
@@ -430,6 +440,7 @@ async function main(): Promise<void> {
     "--terms-l2",
     "--lr",
     "--mob-smooth",
+    "--kb-layout",
     "--scored",
     "--unscored",
     "--threads",
@@ -470,6 +481,8 @@ async function main(): Promise<void> {
   const comp = readComplexityParams(spec);
   const psq = readEngineTables();
   if (psq.qstates !== 2) throw new Error(`terms-fit requires KB_QSTATES=2, got ${psq.qstates}`);
+  const kbLayoutArg = opt("--kb-layout");
+  const targetLayout = kbLayoutArg ? parseKbLayout(kbLayoutArg) : psq.kbLayout;
   const pp = readPawnPairTables();
   const pnp = zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
   const pprel = zeroPpRelCur ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) } : readPpRelTables();
@@ -498,7 +511,22 @@ async function main(): Promise<void> {
   const kernelBytes = new Uint8Array(readFileSync(join(root, "build/terms-kernel.wasm")));
 
   if (check) {
-    await runTermsCheck(kernelBytes, spec, comp, psq, pp, pnp, pprel, t3a, posDir, metaDir, egPosDir, k, scoreK);
+    await runTermsCheck(
+      kernelBytes,
+      spec,
+      comp,
+      psq,
+      pp,
+      pnp,
+      pprel,
+      t3a,
+      posDir,
+      metaDir,
+      egPosDir,
+      k,
+      scoreK,
+      targetLayout,
+    );
     return;
   }
 
@@ -559,6 +587,7 @@ async function main(): Promise<void> {
   const settings: Settings = {
     jointTables,
     fmOnly,
+    kbLayout: targetLayout,
     zeroPnpCur,
     zeroPpRelCur,
     zeroT3aCur,
@@ -636,6 +665,7 @@ async function main(): Promise<void> {
         fmOnly,
         mobZeroMean,
         phaseMask,
+        targetLayout,
       ),
     );
     if (warmStart) wMain.set(wPrior);
@@ -645,7 +675,7 @@ async function main(): Promise<void> {
   const modeLabel = fmOnly
     ? "fm-only(KP_FM_EG)"
     : jointTables
-      ? "joint(terms+kb32-oppq+pp+pnp+pprel+fm)"
+      ? `joint(terms+kb:${psq.kbLayout.name}->${targetLayout.name}+pp+pnp+pprel+fm)`
       : "terms-only";
   console.log(
     `terms-fit: mode=${modeLabel} ` +
@@ -754,7 +784,7 @@ async function main(): Promise<void> {
   const foldedTbl = fmOnly
     ? foldFmOnly(wMain, unitsPerLogit)
     : jointTables
-      ? foldJointTables(wMain, unitsPerLogit, phaseMask)
+      ? foldJointTables(wMain, unitsPerLogit, phaseMask, targetLayout)
       : null;
 
   const flatW = fmOnly
@@ -765,15 +795,21 @@ async function main(): Promise<void> {
         for (let i = 0; i < KP_FM_LEN; i++) w[KP_FM_PAR_LEN + i] = clamp(foldedTbl![i]) * inv;
         return w;
       })()
-    : packFoldedFlat(foldedTerms, foldedTbl, unitsPerLogit, weightsCount);
-  const evalKernel = loadTermsKernel(kernelBytes, weightsCount, 4096, {
-    terms: spec.currentVec,
-    psq,
-    pp,
-    pnp,
-    pprel,
-    t3a,
-  });
+    : packFoldedFlat(foldedTerms, foldedTbl, unitsPerLogit, weightsCount, targetLayout);
+  const evalKernel = loadTermsKernel(
+    kernelBytes,
+    weightsCount,
+    4096,
+    {
+      terms: spec.currentVec,
+      psq,
+      pp,
+      pnp,
+      pprel,
+      t3a,
+    },
+    targetLayout,
+  );
 
   const vRec = new Uint8Array(valid.records[0]);
   const vMeta = new Int16Array(valid.meta[0]);
@@ -865,7 +901,7 @@ async function main(): Promise<void> {
   }
 
   if (foldedTbl && !fmOnly) {
-    const bounds = measureTableBounds(foldedTbl, vRec);
+    const bounds = measureTableBounds(foldedTbl, vRec, targetLayout);
     console.log(
       `\nTable bounds on valid.pos: maxEntry=${bounds.maxEntry} maxKingState=${bounds.maxKingState} ` +
         `maxView=${bounds.maxView} maxKp=${bounds.maxKp} maxPnpEntry=${bounds.maxPnpEntry} maxPnp=${bounds.maxPnp} ` +
@@ -924,6 +960,7 @@ async function main(): Promise<void> {
   const record = {
     format: "ratchet-terms-fit-v1",
     jointTables,
+    kbLayout: targetLayout.name,
     k,
     scoreK,
     egScoreK,

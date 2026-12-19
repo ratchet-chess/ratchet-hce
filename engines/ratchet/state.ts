@@ -91,12 +91,14 @@ const MAJOR_TYPES = (1 << ROOK) | (1 << QUEEN) | (1 << KING);
 /** returns the packed queen-state king-bucketed PSQT sum (without material), refreshing any dirty perspective */
 export function resolvePsq(wKing: i32, bKing: i32): i32 {
   if (wBase < 0) {
-    wBase = STATE_W[wKing] + (wQState() << 16);
-    psqW = refreshPsqW(wBase);
+    const wIdx = (wQState() << 6) | wKing;
+    wBase = STATE_W[wIdx];
+    psqW = refreshPsqW(wBase, wIdx);
   }
   if (bBase < 0) {
-    bBase = STATE_B[bKing] + (bQState() << 16);
-    psqB = refreshPsqB(bBase);
+    const bIdx = (bQState() << 6) | bKing;
+    bBase = STATE_B[bIdx];
+    psqB = refreshPsqB(bBase, bIdx);
   }
   return psqW + psqB;
 }
@@ -104,10 +106,12 @@ export function resolvePsq(wKing: i32, bKing: i32): i32 {
 /** sets the accumulators and the keys from the board, at a search's root */
 export function refresh(): void {
   mat = scratchMat();
-  wBase = STATE_W[<i32>ctz(bb[KING])] + (wQState() << 16);
-  psqW = refreshPsqW(wBase);
-  bBase = STATE_B[<i32>ctz(bb[8 | KING])] + (bQState() << 16);
-  psqB = refreshPsqB(bBase);
+  const wIdx = (wQState() << 6) | <i32>ctz(bb[KING]);
+  wBase = STATE_W[wIdx];
+  psqW = refreshPsqW(wBase, wIdx);
+  const bIdx = (bQState() << 6) | <i32>ctz(bb[8 | KING]);
+  bBase = STATE_B[bIdx];
+  psqB = refreshPsqB(bBase, bIdx);
   pawnKey = scratchPawnKey();
   nonPawnKey[0] = scratchNonPawnKey(0);
   nonPawnKey[1] = scratchNonPawnKey(1);

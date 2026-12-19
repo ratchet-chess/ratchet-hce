@@ -1,15 +1,17 @@
 /**
  * Material and queen-state king-bucketed piece-square tables: horizontally mirrored to
- * files a-d (Caissa 1.2 PSQT.cpp: 32 mirrored king squares x 10 own+enemy non-king
+ * files a-d (Caissa 1.2 PSQT.cpp: mirrored king squares x 10 own+enemy non-king
  * classes), split by queen-presence state (extending net queen-state buckets in
  * Velvet 478d191 calc_bucket, Caissa 123e8de GetNetworkVariant, and Starzix 92f84f0
- * setInputBucket to linear tables), and expanded at init into direct-indexed per-state
- * tables for branchless incremental updates with lazy invalidation (Lynx 251e2b12
- * Position.cs IsIncrementalEval). Static tables omit pawn ranks 1/8 and absent queen
- * classes. Rejected: unmirrored 23-bucket layout (Lynx 251e2b12 PSQT.cs PSQTBucketLayout),
- * 16 king buckets (regressed endgames), any-queen and opposite-wing splits (trailed
- * enemy-queen and 4-state queen splits), 3-anchor phase (broke single-i32 SWAR), and
- * on-demand bitboard scans on every eval (Caissa 1.2 Evaluate.cpp).
+ * setInputBucket to linear tables), with rank-clamped compaction on rare upper king
+ * ranks, and expanded at init into direct-indexed per-state tables for branchless
+ * incremental updates with lazy invalidation (Lynx 251e2b12 Position.cs
+ * IsIncrementalEval). Static tables omit pawn ranks 1/8 and absent queen classes.
+ * Rejected: unmirrored 23-bucket layout (Lynx 251e2b12 PSQT.cs PSQTBucketLayout),
+ * 16 king buckets (regressed endgames), any-queen splits (trailed enemy-queen splits),
+ * enemy-king-wing splits on qs=1 ranks 1-2 (sub-2 Elo for extra state and table size),
+ * 3-anchor phase (broke single-i32 SWAR), and on-demand bitboard scans on every eval
+ * (Caissa 1.2 Evaluate.cpp).
  * Feature: Piece-Square_Tables.
  */
 import { BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
@@ -18,7 +20,8 @@ import { KING_EG, KING_MG, MAT_EG, MAT_MG } from "./params";
 import {
   KB_BASE_EG,
   KB_BASE_MG,
-  KB_BUCKETS,
+  KB_BUCKETS_Q0,
+  KB_BUCKETS_Q1,
   KB_KING_EG,
   KB_KING_MG,
   KB_PSQ_EG,
@@ -30,31 +33,41 @@ import { ppRelSideScratch } from "./pprel";
 import { S, S64, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
-/** number of expanded (qstate, bucket, flip) states: 64 per queen state */
-const KB_STATES = KB_QSTATES * KB_BUCKETS * 2;
+/** max relative rank stored separately per queen state (higher ranks clamp here) */
+const Q0_MAX_RANK: i32 = (KB_BUCKETS_Q0 >> 2) - 1;
+const Q1_MAX_RANK: i32 = (KB_BUCKETS_Q1 >> 2) - 1;
+/** total static buckets across both queen states and expanded (bucket, flip) states */
+const KB_BUCKETS_TOTAL: i32 = KB_BUCKETS_Q0 + KB_BUCKETS_Q1;
+const KB_STATES: i32 = KB_BUCKETS_TOTAL * 2;
 /** stride of one expanded state: 16 piece codes x 64 board squares */
 const STATE_STRIDE = 16 * 64;
 
 /** wide packed signed (MAT + KB_BASE) per piece code (0..15): positive for White, negative for Black, 0 for kings */
 export const MAT_SIGNED = changetype<StaticArray<i64>>(memory.data(sizeof<i64>() * 16, 8));
-/** packed king PSQT (KING + KB_KING) indexed by expanded state (wBase >> 10 / bBase >> 10); KING_B is pre-negated */
-export const KING_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_STATES));
-export const KING_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_STATES));
+/** packed king PSQT (KING + KB_KING) indexed by (qstate << 6) | kingSq; KING_B is pre-negated */
+export const KING_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES * 64));
+export const KING_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES * 64));
 /** expanded direct-indexed packed tables: [state << 10 | pieceCode << 6 | sq]; KB_B is pre-negated */
 export const KB_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_STATES * STATE_STRIDE));
 export const KB_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_STATES * STATE_STRIDE));
-/** king board square (0..63) -> within-qstate offset (((bucket << 1) | flip) << 10) for White and Black kings */
-export const STATE_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
-export const STATE_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
+/** (qstate << 6) | kingSq -> expanded table offset */
+export const STATE_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES * 64));
+export const STATE_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES * 64));
 /** compact static-table geometry per queen state, for scratchPsq and recordPsqParts */
 const STATE_SRC_OFF = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES));
 const STATE_BUCKET_STRIDE = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES));
 const STATE_ENE_OFF = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES));
 
-/** horizontally mirrored king bucket index (0..31) for a relative king square (0..63) */
-@inline function bucketOf(relKingSq: i32): i32 {
+/** horizontally mirrored king bucket index for a relative king square, clamped to `maxRank` */
+@inline function clampedBucket(relKingSq: i32, maxRank: i32): i32 {
   const mir = (relKingSq & 7) >= 4 ? relKingSq ^ 7 : relKingSq;
-  return ((mir >> 3) << 2) | (mir & 7);
+  const r = mir >> 3;
+  return ((r > maxRank ? maxRank : r) << 2) | (mir & 3);
+}
+
+/** bucket index within `qs` for a view's relative king square */
+@inline function qBucketOf(qs: i32, relKingSq: i32): i32 {
+  return clampedBucket(relKingSq, qs == 0 ? Q0_MAX_RANK : Q1_MAX_RANK);
 }
 
 /** White's queen-presence state (0..KB_QSTATES-1): oppQ for 2-state, (ownQ<<1)|oppQ for 4-state */
@@ -77,13 +90,29 @@ export function initPsq(): void {
     MAT_SIGNED[type] = v;
     MAT_SIGNED[8 | type] = -v;
   }
+  for (let qs = 0; qs < KB_QSTATES; qs++) {
+    const kingOff = qs << 6;
+    for (let s = 0; s < 64; s++) {
+      const wv = S(KING_MG[s] + <i32>KB_KING_MG[kingOff + s], KING_EG[s] + <i32>KB_KING_EG[kingOff + s]);
+      KING_W[kingOff + s] = wv;
+      const bRel = s ^ 56;
+      const bv = S(KING_MG[bRel] + <i32>KB_KING_MG[kingOff + bRel], KING_EG[bRel] + <i32>KB_KING_EG[kingOff + bRel]);
+      KING_B[kingOff + s] = -bv;
+    }
+  }
   for (let s = 0; s < 64; s++) {
     const bRel = s ^ 56;
-    STATE_W[s] = ((bucketOf(s) << 1) | ((s & 7) >= 4 ? 1 : 0)) << 10;
-    STATE_B[s] = ((bucketOf(bRel) << 1) | ((bRel & 7) >= 4 ? 1 : 0)) << 10;
+    const wFlip = (s & 7) >= 4 ? 1 : 0;
+    const bFlip = (bRel & 7) >= 4 ? 1 : 0;
+    STATE_W[s] = ((clampedBucket(s, Q0_MAX_RANK) << 1) | wFlip) << 10;
+    STATE_B[s] = ((clampedBucket(bRel, Q0_MAX_RANK) << 1) | bFlip) << 10;
+    STATE_W[64 + s] = (((KB_BUCKETS_Q0 + clampedBucket(s, Q1_MAX_RANK)) << 1) | wFlip) << 10;
+    STATE_B[64 + s] = (((KB_BUCKETS_Q0 + clampedBucket(bRel, Q1_MAX_RANK)) << 1) | bFlip) << 10;
   }
   let stateOff = 0;
+  let stBucketOff = 0;
   for (let qs = 0; qs < KB_QSTATES; qs++) {
+    const nBuckets = qs == 0 ? KB_BUCKETS_Q0 : KB_BUCKETS_Q1;
     const hasOwnQ = KB_QSTATES == 4 ? ((qs >> 1) & 1) != 0 : true;
     const hasOppQ = (qs & 1) != 0;
     const eneOff = hasOwnQ ? 304 : 240;
@@ -91,18 +120,12 @@ export function initPsq(): void {
     STATE_SRC_OFF[qs] = stateOff;
     STATE_BUCKET_STRIDE[qs] = stride;
     STATE_ENE_OFF[qs] = eneOff;
-    const kingOff = qs << 6;
-    for (let bk = 0; bk < KB_BUCKETS; bk++) {
+    for (let bk = 0; bk < nBuckets; bk++) {
       const srcBase = stateOff + bk * stride;
-      const kMir = ((bk >> 2) << 3) | (bk & 3);
       for (let flip = 0; flip < 2; flip++) {
-        const st = (qs << 6) | (bk << 1) | flip;
+        const st = ((stBucketOff + bk) << 1) | flip;
         const fXor = flip != 0 ? 7 : 0;
         const bXor = 56 ^ fXor;
-        const kSq = kMir ^ fXor;
-        const kv = S(KING_MG[kSq] + <i32>KB_KING_MG[kingOff + kSq], KING_EG[kSq] + <i32>KB_KING_EG[kingOff + kSq]);
-        KING_W[st] = kv;
-        KING_B[st] = -kv;
         const dstBase = st << 10;
         for (let i = 0; i < STATE_STRIDE; i++) {
           KB_W[dstBase + i] = 0;
@@ -151,14 +174,15 @@ export function initPsq(): void {
         }
       }
     }
-    stateOff += KB_BUCKETS * stride;
+    stateOff += nBuckets * stride;
+    stBucketOff += nBuckets;
   }
 }
 
 /** refreshes White's king-perspective packed sum (including White's king PSQT) from the bitboards */
-export function refreshPsqW(wBase: i32): i32 {
+export function refreshPsqW(wBase: i32, wKingIdx: i32): i32 {
   const kb = KB_W;
-  let acc = KING_W[wBase >> 10];
+  let acc = KING_W[wKingIdx];
   for (let type = PAWN; type <= QUEEN; type++) {
     let m = bb[type];
     let off = wBase + (type << 6);
@@ -179,9 +203,9 @@ export function refreshPsqW(wBase: i32): i32 {
 }
 
 /** refreshes Black's pre-negated king-perspective packed sum (including Black's king PSQT) from the bitboards */
-export function refreshPsqB(bBase: i32): i32 {
+export function refreshPsqB(bBase: i32, bKingIdx: i32): i32 {
   const kb = KB_B;
-  let acc = KING_B[bBase >> 10];
+  let acc = KING_B[bKingIdx];
   for (let type = PAWN; type <= QUEEN; type++) {
     let m = bb[type];
     let off = bBase + (type << 6);
@@ -232,10 +256,10 @@ export function scratchPsq(): i32 {
     S(KING_MG[wKing] + <i32>KB_KING_MG[wkIdx], KING_EG[wKing] + <i32>KB_KING_EG[wkIdx]) -
     S(KING_MG[bRel] + <i32>KB_KING_MG[bkIdx], KING_EG[bRel] + <i32>KB_KING_EG[bkIdx]);
 
-  const wBase = STATE_SRC_OFF[wQs] + bucketOf(wKing) * STATE_BUCKET_STRIDE[wQs];
+  const wBase = STATE_SRC_OFF[wQs] + qBucketOf(wQs, wKing) * STATE_BUCKET_STRIDE[wQs];
   const wEneOff = STATE_ENE_OFF[wQs];
   const wFlip = (wKing & 7) >= 4 ? 7 : 0;
-  const bBase = STATE_SRC_OFF[bQs] + bucketOf(bRel) * STATE_BUCKET_STRIDE[bQs];
+  const bBase = STATE_SRC_OFF[bQs] + qBucketOf(bQs, bRel) * STATE_BUCKET_STRIDE[bQs];
   const bEneOff = STATE_ENE_OFF[bQs];
   const bXor = (bRel & 7) >= 4 ? 63 : 56;
 
@@ -273,10 +297,10 @@ export function recordPsqParts(wKing: i32, bKing: i32): void {
   let bMg = KING_MG[bRel] + <i32>KB_KING_MG[bkIdx];
   let bEg = KING_EG[bRel] + <i32>KB_KING_EG[bkIdx];
 
-  const wBase = STATE_SRC_OFF[wQs] + bucketOf(wKing) * STATE_BUCKET_STRIDE[wQs];
+  const wBase = STATE_SRC_OFF[wQs] + qBucketOf(wQs, wKing) * STATE_BUCKET_STRIDE[wQs];
   const wEneOff = STATE_ENE_OFF[wQs];
   const wFlip = (wKing & 7) >= 4 ? 7 : 0;
-  const bBase = STATE_SRC_OFF[bQs] + bucketOf(bRel) * STATE_BUCKET_STRIDE[bQs];
+  const bBase = STATE_SRC_OFF[bQs] + qBucketOf(bQs, bRel) * STATE_BUCKET_STRIDE[bQs];
   const bEneOff = STATE_ENE_OFF[bQs];
   const bXor = (bRel & 7) >= 4 ? 63 : 56;
 

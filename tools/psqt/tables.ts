@@ -10,7 +10,7 @@ import { KP_PP_TABLE } from "./kp-tables.ts";
 import { PNP_TABLE } from "./pnp-tables.ts";
 import { PP_REL_TABLE } from "./pprel-tables.ts";
 import { T3A_TABLE } from "./t3a-tables.ts";
-import { type QStates, compactLayout } from "./records.ts";
+import { KB_LAYOUTS, KB_LAYOUT_LIST, type KbLayoutSpec, type QStates, compactLayout } from "./records.ts";
 
 const FILE = join(import.meta.dirname, "../../engines/ratchet/psq-tables.ts");
 const SYMBOLS = ["KB_PSQ_MG", "KB_PSQ_EG"] as const;
@@ -18,6 +18,7 @@ const KING_SYMBOLS = ["KB_KING_MG", "KB_KING_EG"] as const;
 
 export interface FitFormat {
   qstates: QStates;
+  kbLayout: KbLayoutSpec;
   jointPp: boolean;
   jointPnp: boolean;
   jointPpRel: boolean;
@@ -40,8 +41,10 @@ export function fitFormatOf(
   jointPnp = false,
   jointPpRel = false,
   jointT3a = false,
+  kbLayout: KbLayoutSpec = KB_LAYOUTS.full64,
 ): FitFormat {
-  const psqEntries = compactLayout(qstates).totalEntries;
+  const layout = qstates === 2 ? kbLayout : KB_LAYOUTS.full64;
+  const psqEntries = compactLayout(qstates, layout).totalEntries;
   const kingBaseOff = psqEntries * 2;
   const kingStateOff = kingBaseOff + 128;
   const kingStateEntries = qstates > 1 ? qstates * 64 : 0;
@@ -52,6 +55,7 @@ export function fitFormatOf(
   const totalFloats = t3aOff + (jointT3a ? T3A_TABLE : 0);
   return {
     qstates,
+    kbLayout: layout,
     jointPp,
     jointPnp,
     jointPpRel,
@@ -68,15 +72,21 @@ export function fitFormatOf(
   };
 }
 
-/** detects the fit format from a .f32 float count */
-export function detectFitFormat(floatCount: number): FitFormat {
-  for (const q of [1, 2, 4] as const) {
-    for (const jointPp of [false, true]) {
-      for (const jointPnp of [false, true]) {
-        for (const jointPpRel of [false, true]) {
-          for (const jointT3a of [false, true]) {
-            const fmt = fitFormatOf(q, jointPp, jointPnp, jointPpRel, jointT3a);
-            if (fmt.totalFloats === floatCount) return fmt;
+/** detects the fit format from a .f32 float count, checking `preferredLayout` first when provided */
+export function detectFitFormat(floatCount: number, preferredLayout?: KbLayoutSpec): FitFormat {
+  const layouts = preferredLayout
+    ? [preferredLayout, ...KB_LAYOUT_LIST.filter((l) => l.name !== preferredLayout.name)]
+    : KB_LAYOUT_LIST;
+  for (const layout of layouts) {
+    for (const q of [2, 1, 4] as const) {
+      if (q !== 2 && layout.name !== "full64") continue;
+      for (const jointPp of [false, true]) {
+        for (const jointPnp of [false, true]) {
+          for (const jointPpRel of [false, true]) {
+            for (const jointT3a of [false, true]) {
+              const fmt = fitFormatOf(q, jointPp, jointPnp, jointPpRel, jointT3a, layout);
+              if (fmt.totalFloats === floatCount) return fmt;
+            }
           }
         }
       }
@@ -87,6 +97,7 @@ export function detectFitFormat(floatCount: number): FitFormat {
 
 export interface EnginePsqTables {
   qstates: QStates;
+  kbLayout: KbLayoutSpec;
   mg: Int16Array;
   eg: Int16Array;
   kingMg: Int16Array | null;
@@ -102,19 +113,34 @@ export function readQStates(): QStates {
   return q;
 }
 
+/** detects the KB_PSQ bucket layout from KB_BUCKETS_Q0/Q1 in engines/ratchet/psq-tables.ts */
+export function readKbLayout(): KbLayoutSpec {
+  const text = readFileSync(FILE, "utf8");
+  const m0 = text.match(/export const KB_BUCKETS_Q0\s*(?::\s*i32)?\s*=\s*(\d+)/);
+  const m1 = text.match(/export const KB_BUCKETS_Q1\s*(?::\s*i32)?\s*=\s*(\d+)/);
+  const q0 = m0 ? Number(m0[1]) : 32;
+  const q1 = m1 ? Number(m1[1]) : 32;
+  const found = KB_LAYOUT_LIST.find((l) => l.q0Buckets === q0 && l.q1Buckets === q1);
+  if (!found) throw new Error(`unsupported KB_PSQ layout q0=${q0} q1=${q1} in ${FILE}`);
+  return found;
+}
+
 /** reads the engine's present king-bucketed PSQT and optional per-state king residual tables */
 export function readEngineTables(): EnginePsqTables {
   const text = readFileSync(FILE, "utf8");
   const qstates = readQStates();
-  const expected = compactLayout(qstates).totalEntries;
+  const kbLayout = qstates === 2 ? readKbLayout() : KB_LAYOUTS.full64;
+  const expected = compactLayout(qstates, kbLayout).totalEntries;
   const [mg, eg] = SYMBOLS.map((symbol) => {
     const values = findDeclaration(text, symbol, FILE).literals.map((l) => l.value);
     if (values.length !== expected) {
-      throw new Error(`${symbol} has ${values.length} entries, expected ${expected} for qstates=${qstates}`);
+      throw new Error(
+        `${symbol} has ${values.length} entries, expected ${expected} for qstates=${qstates} (${kbLayout.name})`,
+      );
     }
     return Int16Array.from(values);
   });
-  if (qstates === 1) return { qstates, mg, eg, kingMg: null, kingEg: null };
+  if (qstates === 1) return { qstates, kbLayout, mg, eg, kingMg: null, kingEg: null };
   const [kingMg, kingEg] = KING_SYMBOLS.map((symbol) => {
     const values = findDeclaration(text, symbol, FILE).literals.map((l) => l.value);
     if (values.length !== qstates * 64) {
@@ -122,7 +148,7 @@ export function readEngineTables(): EnginePsqTables {
     }
     return Int16Array.from(values);
   });
-  return { qstates, mg, eg, kingMg, kingEg };
+  return { qstates, kbLayout, mg, eg, kingMg, kingEg };
 }
 
 /** legacy helper for 1-state tables: [middlegame, endgame] */

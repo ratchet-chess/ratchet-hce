@@ -74,6 +74,39 @@ export const TABLE = BUCKETS * 2 * STRIDE + 128;
 /** supported queen-presence bucket counts: 1 (none), 2 (enemy queen), 4 (own x enemy queen) */
 export type QStates = 1 | 2 | 4;
 
+/** supported KB_PSQ bucket geometries for qstates=2 */
+export type KbLayoutName = "full64" | "compact44" | "compact36";
+
+export interface KbLayoutSpec {
+  name: KbLayoutName;
+  /** integer id passed to tools/psqt/terms-kernel.ts (0=full64, 1=compact44, 2=compact36) */
+  id: number;
+  q0Buckets: number;
+  q1Buckets: number;
+}
+
+export const KB_LAYOUTS: Record<KbLayoutName, KbLayoutSpec> = {
+  full64: { name: "full64", id: 0, q0Buckets: 32, q1Buckets: 32 },
+  compact44: { name: "compact44", id: 1, q0Buckets: 32, q1Buckets: 12 },
+  compact36: { name: "compact36", id: 2, q0Buckets: 28, q1Buckets: 8 },
+};
+
+export const KB_LAYOUT_LIST: readonly KbLayoutSpec[] = [KB_LAYOUTS.full64, KB_LAYOUTS.compact44, KB_LAYOUTS.compact36];
+
+/** resolves a KbLayoutName string or throws on unknown name */
+export function parseKbLayout(name: string): KbLayoutSpec {
+  if (name === "full64" || name === "compact44" || name === "compact36") return KB_LAYOUTS[name];
+  throw new Error(`unknown --kb-layout ${name} (expected full64, compact44, or compact36)`);
+}
+
+/** bucket index within `qs` for `spec`, given a view's relative king square */
+export function kbBucketOf(spec: KbLayoutSpec, qs: number, relKingSq: number): number {
+  const mir = (relKingSq & 7) >= 4 ? relKingSq ^ 7 : relKingSq;
+  const r = mir >> 3;
+  const maxR = ((qs === 0 ? spec.q0Buckets : spec.q1Buckets) >> 2) - 1;
+  return ((r > maxR ? maxR : r) << 2) | (mir & 3);
+}
+
 /** whether queen state `qs` under `qstates` can hold an own queen */
 export function hasOwnQueen(qstates: QStates, qs: number): boolean {
   return qstates === 4 ? ((qs >> 1) & 1) !== 0 : true;
@@ -93,22 +126,34 @@ export function qStateOf(qstates: QStates, ownQ: number, oppQ: number): number {
 /** compact per-state layout inside KB_PSQ_MG/EG: pawns omit ranks 1 & 8 (48 sq); dead queen classes omitted */
 export interface CompactLayout {
   qstates: QStates;
+  kbLayout: KbLayoutSpec;
+  buckets: Int32Array;
   stateOff: Int32Array;
   bucketStride: Int32Array;
   eneOff: Int32Array;
   totalEntries: number;
 }
 
-/** computes the compact KB_PSQ_MG/EG layout for `qstates` (legacy 1-state keeps uncompacted 32 * 640) */
-export function compactLayout(qstates: QStates): CompactLayout {
+/** computes the compact KB_PSQ_MG/EG layout for `qstates` and `kbLayout` (legacy 1-state keeps uncompacted 32 * 640) */
+export function compactLayout(qstates: QStates, kbLayout: KbLayoutSpec = KB_LAYOUTS.full64): CompactLayout {
+  const buckets = new Int32Array(qstates);
   const stateOff = new Int32Array(qstates);
   const bucketStride = new Int32Array(qstates);
   const eneOff = new Int32Array(qstates);
   if (qstates === 1) {
+    buckets[0] = BUCKETS;
     stateOff[0] = 0;
     bucketStride[0] = STRIDE;
     eneOff[0] = 5 * 64;
-    return { qstates, stateOff, bucketStride, eneOff, totalEntries: BUCKETS * STRIDE };
+    return {
+      qstates,
+      kbLayout: KB_LAYOUTS.full64,
+      buckets,
+      stateOff,
+      bucketStride,
+      eneOff,
+      totalEntries: BUCKETS * STRIDE,
+    };
   }
   let off = 0;
   for (let qs = 0; qs < qstates; qs++) {
@@ -116,12 +161,14 @@ export function compactLayout(qstates: QStates): CompactLayout {
     const oppQ = hasOppQueen(qstates, qs);
     const eOff = ownQ ? 304 : 240;
     const stride = eOff + (oppQ ? 304 : 240);
+    const nBuckets = qstates === 2 ? (qs === 0 ? kbLayout.q0Buckets : kbLayout.q1Buckets) : BUCKETS;
+    buckets[qs] = nBuckets;
     stateOff[qs] = off;
     bucketStride[qs] = stride;
     eneOff[qs] = eOff;
-    off += BUCKETS * stride;
+    off += nBuckets * stride;
   }
-  return { qstates, stateOff, bucketStride, eneOff, totalEntries: off };
+  return { qstates, kbLayout, buckets, stateOff, bucketStride, eneOff, totalEntries: off };
 }
 
 /** offset of (class 0..9, square 0..63) within one bucket of state `qs`, or -1 when impossible */
@@ -356,7 +403,8 @@ export function tableSumQ(
     const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
     const mirror = mirrorOf(king);
     const qs = qStateOf(layout.qstates, view === 0 ? wQ : bQ, view === 0 ? bQ : wQ);
-    const base = layout.stateOff[qs] + bucketOf(king, mirror) * layout.bucketStride[qs];
+    const bk = layout.qstates === 2 ? kbBucketOf(layout.kbLayout, qs, king) : bucketOf(king, mirror);
+    const base = layout.stateOff[qs] + bk * layout.bucketStride[qs];
     let viewMg = kingMg ? kingMg[qs * 64 + king] : 0;
     let viewEg = kingEg ? kingEg[qs * 64 + king] : 0;
     for (let k = 0; k < pieces.count; k++) {

@@ -8,7 +8,8 @@ import { PP_REL_LEN, type PpRelTables, ppRelSum } from "./pprel-tables.ts";
 import { KP_FM_LEN, KP_FM_PAR_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import { fitK } from "./loss.ts";
 import {
-  BUCKETS,
+  KB_LAYOUTS,
+  type KbLayoutSpec,
   META,
   NO_SCORE,
   PHASE_MAX,
@@ -16,9 +17,9 @@ import {
   STRIDE,
   UNITS_PER_CP,
   blankPieces,
-  bucketOf,
   compactEntryOff,
   compactLayout,
+  kbBucketOf,
   mirrorOf,
   qStateOf,
   queenFlags,
@@ -90,6 +91,7 @@ export function loadTermsKernel(
   weights: number,
   maxPositions: number,
   cur: CurrentTables,
+  fitLayout: KbLayoutSpec = cur.psq.kbLayout,
 ): TermsKernel {
   const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
     env: {
@@ -121,6 +123,8 @@ export function loadTermsKernel(
       compOffset: number,
       jointTables: boolean,
       fmOnly: boolean,
+      curKbLayoutId: number,
+      fitKbLayoutId: number,
       train: boolean,
       zeroGrad: boolean,
       curT: number,
@@ -242,6 +246,8 @@ export function loadTermsKernel(
         comp.offset,
         jointTables,
         fmOnly,
+        cur.psq.kbLayout.id,
+        fitLayout.id,
         train,
         zeroGrad,
         curTPtr,
@@ -337,6 +343,7 @@ export function buildPriorWeights(
   fmOnly: boolean,
   mobZeroMean: boolean,
   phaseMask: number,
+  targetLayout: KbLayoutSpec = psq.kbLayout,
 ): Float32Array {
   const w = new Float32Array(weightsCount);
   const inv = 1 / unitsPerLogit;
@@ -347,16 +354,24 @@ export function buildPriorWeights(
   for (const e of spec.entries) w[e.slot] = e.current * inv;
   if (!jointTables) return w;
 
-  const compact = compactLayout(2);
+  const curLayout = psq.kbLayout;
+  const curCompact = compactLayout(2, curLayout);
+  const tgtCompact = compactLayout(2, targetLayout);
+  const srcBucketOf = (qs: number, bk: number): number => {
+    const maxR = ((qs === 0 ? curLayout.q0Buckets : curLayout.q1Buckets) >> 2) - 1;
+    const r = bk >> 2;
+    return ((r > maxR ? maxR : r) << 2) | (bk & 3);
+  };
   for (let qs = 0; qs < 2; qs++) {
-    const stOff = compact.stateOff[qs];
-    const bStride = compact.bucketStride[qs];
-    for (let bk = 0; bk < BUCKETS; bk++) {
-      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
-      const srcBase = stOff + bk * bStride;
+    const stOff = curCompact.stateOff[qs];
+    const bStride = curCompact.bucketStride[qs];
+    const nBk = tgtCompact.buckets[qs];
+    for (let bk = 0; bk < nBk; bk++) {
+      const lfW = ts.J_LEAF_OFF + (qs * 32 + bk) * ts.J_BUCKET;
+      const srcBase = stOff + srcBucketOf(qs, bk) * bStride;
       for (let cls = 0; cls < 10; cls++) {
         for (let sq = 0; sq < 64; sq++) {
-          const off = compactEntryOff(compact, qs, cls, sq);
+          const off = compactEntryOff(tgtCompact, qs, cls, sq);
           if (off < 0) continue;
           const entry = cls * 64 + sq;
           w[lfW + entry] = psq.mg[srcBase + off] * inv;
@@ -402,11 +417,12 @@ export function buildPriorWeights(
         const half = 0.5 * mean;
         const phOff = ph * STRIDE;
         for (let qs = 0; qs < 2; qs++) {
-          for (let bk = 0; bk < BUCKETS; bk++) {
-            const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET + phOff;
+          const nBk = tgtCompact.buckets[qs];
+          for (let bk = 0; bk < nBk; bk++) {
+            const lfW = ts.J_LEAF_OFF + (qs * 32 + bk) * ts.J_BUCKET + phOff;
             for (let sq = 0; sq < 64; sq++) {
-              if (compactEntryOff(compact, qs, pieceType, sq) >= 0) w[lfW + pieceType * 64 + sq] += half;
-              if (compactEntryOff(compact, qs, 5 + pieceType, sq) >= 0) w[lfW + (5 + pieceType) * 64 + sq] -= half;
+              if (compactEntryOff(tgtCompact, qs, pieceType, sq) >= 0) w[lfW + pieceType * 64 + sq] += half;
+              if (compactEntryOff(tgtCompact, qs, 5 + pieceType, sq) >= 0) w[lfW + (5 + pieceType) * 64 + sq] -= half;
             }
           }
         }
@@ -457,18 +473,24 @@ export function buildFrozenMask(
 // ---------------------------------------------------------------- folding, packing & evaluation
 
 /** folds joint PSQT, pawnpair-kmir, pnp-pmir, pp-rel, and KP_FM_EG weights into write.ts .f32 layout */
-export function foldJointTables(w: Float32Array, unitsPerLogit: number, phaseMask = 0): Float32Array {
-  const fmt = fitFormatOf(2, true, true, true, true);
-  const compact = compactLayout(2);
+export function foldJointTables(
+  w: Float32Array,
+  unitsPerLogit: number,
+  phaseMask = 0,
+  targetLayout: KbLayoutSpec = KB_LAYOUTS.full64,
+): Float32Array {
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const compact = compactLayout(2, targetLayout);
   const out = new Float32Array(fmt.totalFloats);
   const frozenPh = phaseMask === 1 ? 1 : phaseMask === 2 ? 0 : -1;
   for (let qs = 0; qs < 2; qs++) {
     const stOff = compact.stateOff[qs];
     const bStride = compact.bucketStride[qs];
     const stW = ts.J_STATE_OFF + qs * ts.J_BUCKET;
-    for (let bk = 0; bk < BUCKETS; bk++) {
+    const nBk = compact.buckets[qs];
+    for (let bk = 0; bk < nBk; bk++) {
       const kbW = ts.J_KB_OFF + bk * ts.J_BUCKET;
-      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
+      const lfW = ts.J_LEAF_OFF + (qs * 32 + bk) * ts.J_BUCKET;
       const dstBase = stOff + bk * bStride;
       for (let cls = 0; cls < 10; cls++) {
         for (let sq = 0; sq < 64; sq++) {
@@ -616,9 +638,13 @@ export function evaluateDataset(
 }
 
 /** checks packed i16 table bounds across `records` for folded joint tables */
-export function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array) {
-  const fmt = fitFormatOf(2, true, true, true, true);
-  const compact = compactLayout(2);
+export function measureTableBounds(
+  foldedTbl: Float32Array,
+  records: Uint8Array,
+  targetLayout: KbLayoutSpec = KB_LAYOUTS.full64,
+) {
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const compact = compactLayout(2, targetLayout);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   const mg = Int16Array.from(foldedTbl.subarray(0, fmt.psqEntries), clamp);
   const eg = Int16Array.from(foldedTbl.subarray(fmt.psqEntries, fmt.psqEntries * 2), clamp);
@@ -684,7 +710,7 @@ export function measureTableBounds(foldedTbl: Float32Array, records: Uint8Array)
       const king = view === 0 ? pieces.whiteKing : pieces.blackKing ^ 56;
       const mirror = mirrorOf(king);
       const qs = qStateOf(2, view === 0 ? wQ : bQ, view === 0 ? bQ : wQ);
-      const base = compact.stateOff[qs] + bucketOf(king, mirror) * compact.bucketStride[qs];
+      const base = compact.stateOff[qs] + kbBucketOf(targetLayout, qs, king) * compact.bucketStride[qs];
       let vMg = kingMg[qs * 64 + king];
       let vEg = kingEg[qs * 64 + king];
       for (let j = 0; j < pieces.count; j++) {
@@ -728,19 +754,21 @@ export function packFoldedFlat(
   foldedTbl: Float32Array | null,
   unitsPerLogit: number,
   weights: number,
+  targetLayout: KbLayoutSpec = KB_LAYOUTS.full64,
 ): Float32Array {
   const w = new Float32Array(weights);
   const inv = 1 / unitsPerLogit;
   for (let i = 0; i < ts.TERM_PAIRS * 2; i++) w[i] = Math.round(foldedTerms[i]) * inv;
   if (!foldedTbl) return w;
-  const fmt = fitFormatOf(2, true, true, true, true);
-  const compact = compactLayout(2);
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const compact = compactLayout(2, targetLayout);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   for (let qs = 0; qs < 2; qs++) {
     const stOff = compact.stateOff[qs];
     const bStride = compact.bucketStride[qs];
-    for (let bk = 0; bk < BUCKETS; bk++) {
-      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
+    const nBk = compact.buckets[qs];
+    for (let bk = 0; bk < nBk; bk++) {
+      const lfW = ts.J_LEAF_OFF + (qs * 32 + bk) * ts.J_BUCKET;
       const srcBase = stOff + bk * bStride;
       for (let cls = 0; cls < 10; cls++) {
         for (let sq = 0; sq < 64; sq++) {

@@ -20,7 +20,7 @@ import { PP_OE_LEN, PP_OO_LEN, writePawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, writePnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, writePpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, writeT3aTables } from "./t3a-tables.ts";
-import { detectFitFormat, readQStates, writeTables } from "./tables.ts";
+import { detectFitFormat, readKbLayout, readQStates, writeTables } from "./tables.ts";
 
 const path = process.argv[2];
 if (!path) {
@@ -35,10 +35,14 @@ if (fit.length === KP_FM_LEN) {
   console.log("wrote engines/ratchet/kp-tables.ts (KP_FM_EG only)");
   process.exit(0);
 }
-const fmt = detectFitFormat(fit.length);
 const engineQStates = readQStates();
+const engineLayout = readKbLayout();
+const fmt = detectFitFormat(fit.length, engineLayout);
 if (fmt.qstates !== engineQStates) {
   throw new Error(`fit has qstates=${fmt.qstates}, but engines/ratchet/psq-tables.ts has KB_QSTATES=${engineQStates}`);
+}
+if (engineQStates === 2 && fmt.kbLayout.name !== engineLayout.name) {
+  throw new Error(`fit has kbLayout=${fmt.kbLayout.name}, but engines/ratchet/psq-tables.ts has ${engineLayout.name}`);
 }
 
 const mg = Int16Array.from(fit.subarray(0, fmt.psqEntries), stored);
@@ -103,4 +107,7 @@ if (fmt.jointT3a) {
   writeT3aTables(Int16Array.from(fit.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), stored));
   extras.push("kp-tables.ts(fmEg)");
 }
-console.log(`wrote engines/ratchet/psq-tables.ts (qstates=${fmt.qstates})${extras.map((f) => ` and ${f}`).join("")}`);
+console.log(
+  `wrote engines/ratchet/psq-tables.ts (qstates=${fmt.qstates}, ` +
+    `layout=${fmt.kbLayout.name})${extras.map((f) => ` and ${f}`).join("")}`,
+);

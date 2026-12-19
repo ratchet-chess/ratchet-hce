@@ -496,8 +496,8 @@ export function setTracePhase(phase: i32): void {
 export function analyzePsq(wKing: i32, bKing: i32): void {
   const wQs = wQState();
   const bQs = bQState();
-  const wBase = (wQs << 16) + STATE_W[wKing];
-  const bBase = (bQs << 16) + STATE_B[bKing];
+  const wBase = STATE_W[(wQs << 6) | wKing];
+  const bBase = STATE_B[(bQs << 6) | bKing];
   const bRel = bKing ^ 56;
   const wkMg = KING_MG[wKing] + <i32>KB_KING_MG[(wQs << 6) + wKing];
   const wkEg = KING_EG[wKing] + <i32>KB_KING_EG[(wQs << 6) + wKing];

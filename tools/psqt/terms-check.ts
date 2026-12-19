@@ -14,7 +14,7 @@ import { PNP_LEN, type PnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, type PpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import {
-  BUCKETS,
+  type KbLayoutSpec,
   META,
   NO_SCORE,
   PHASE_MAX,
@@ -93,6 +93,7 @@ export async function runTermsCheck(
   egPosDir: string | undefined,
   k: number,
   scoreK: number,
+  targetLayout: KbLayoutSpec = psq.kbLayout,
 ): Promise<void> {
   const statsBuild = spawnSync("sh", ["tools/build.sh", "stats"], { cwd: root, stdio: "inherit" });
   if (statsBuild.status !== 0) throw new Error("stats build failed");
@@ -131,14 +132,20 @@ export async function runTermsCheck(
   }
 
   const N = sampleRecs.length;
-  const kernel = loadTermsKernel(kernelBytes, ts.JOINT_WEIGHTS, N, {
-    terms: spec.currentVec,
-    psq,
-    pp,
-    pnp,
-    pprel,
-    t3a,
-  });
+  const kernel = loadTermsKernel(
+    kernelBytes,
+    ts.JOINT_WEIGHTS,
+    N,
+    {
+      terms: spec.currentVec,
+      psq,
+      pp,
+      pnp,
+      pprel,
+      t3a,
+    },
+    targetLayout,
+  );
   const board = new Uint8Array(64);
   const pieces = blankPieces();
 
@@ -345,6 +352,7 @@ export async function runTermsCheck(
   };
 
   // ---------------------------------------------------------------- check 1c: warm-start prior & live complexity
+  const sameLayout = targetLayout.name === psq.kbLayout.name;
   const priorSample = infos.slice(0, Math.min(256, infos.length));
   fillKernelBatch(priorSample);
   let maxPriorErr = 0;
@@ -353,41 +361,6 @@ export async function runTermsCheck(
       maxPriorErr = Math.max(maxPriorErr, Math.abs(kernel.evalOut[i] - priorSample[i].baseEval));
     }
   };
-  for (const mobZM of [false, true]) {
-    const wPrior = buildPriorWeights(
-      spec,
-      psq,
-      pp,
-      pnp,
-      pprel,
-      t3a,
-      unitsPerLogit,
-      ts.JOINT_WEIGHTS,
-      true,
-      false,
-      mobZM,
-      0,
-    );
-    kernel.w.set(wPrior);
-    for (const useEgRaw of [false, true]) {
-      kernel.stepBatch(
-        priorSample.length,
-        unitsPerLogit,
-        scorePerCp,
-        1.0,
-        0,
-        useEgRaw,
-        comp,
-        true,
-        false,
-        false,
-        false,
-        false,
-        true,
-      );
-      checkPriorOut();
-    }
-  }
   const wPriorEgOnly = buildPriorWeights(
     spec,
     psq,
@@ -401,6 +374,7 @@ export async function runTermsCheck(
     false,
     true,
     2,
+    targetLayout,
   );
   const invUpl = 1 / unitsPerLogit;
   for (let kIdx = 0; kIdx < 9; kIdx++) {
@@ -408,105 +382,146 @@ export async function runTermsCheck(
     const diff = Math.abs(wPriorEgOnly[mgSlot] - spec.currentVec[mgSlot] * invUpl);
     if (diff > 1e-6) throw new Error(`eg-only mobZeroMean altered MG MOB_KNIGHT[${kIdx}] by ${diff}`);
   }
-  kernel.w.set(wPriorEgOnly);
-  kernel.stepBatch(
-    priorSample.length,
-    unitsPerLogit,
-    scorePerCp,
-    1.0,
-    2,
-    true,
-    comp,
-    true,
-    false,
-    false,
-    false,
-    false,
-    true,
-  );
-  checkPriorOut();
-
-  // live complexity forward parity against tuneEngine on large EG shifts crossing or inside the dead zone
-  const compTestTerms = ["BISHOP_PAIR_EG", "PAWN_ISOLATED_EG", "ROOK_FILE_EG[0]", "PAWN_PASSED_EG[4]"];
-  const compDelta = 400;
-  const wShift = buildPriorWeights(
-    spec,
-    psq,
-    pp,
-    pnp,
-    pprel,
-    t3a,
-    unitsPerLogit,
-    ts.JOINT_WEIGHTS,
-    true,
-    false,
-    false,
-    0,
-  );
-  const shiftEntries = compTestTerms.map((name) => {
-    const entry = spec.entries.find((e) => e.name === name)!;
-    const el = elemByName.get(name)!;
-    wShift[entry.slot] += compDelta * invUpl;
-    tuneSet(el.id, entry.current + compDelta);
-    return { entry, el };
-  });
-  kernel.w.set(wShift);
-  kernel.stepBatch(
-    priorSample.length,
-    unitsPerLogit,
-    scorePerCp,
-    1.0,
-    0,
-    true,
-    comp,
-    true,
-    false,
-    false,
-    false,
-    false,
-    true,
-  );
-  let compChecked = 0;
-  let compDeadTested = 0;
-  let maxCompErr = 0;
-  for (let i = 0; i < priorSample.length; i++) {
-    const info = priorSample[i];
-    if (info.phase === PHASE_MAX || Math.abs(info.baseEval) > 25000) continue;
-    let dEg = 0;
-    for (const { entry } of shiftEntries) dEg += info.featEg[entry.pair] * compDelta;
-    if (dEg === 0) continue;
-    const egNewRaw = info.egRaw + dEg;
-    if ((info.egRaw > 0 && egNewRaw <= 0) || (info.egRaw < 0 && egNewRaw >= 0) || info.egRaw === 0) continue;
-    const egOldEff = info.egRaw > 0 ? Math.max(info.egRaw + info.compVal, 0) : Math.min(info.egRaw - info.compVal, 0);
-    const egNewEff = egNewRaw > 0 ? Math.max(egNewRaw + info.compVal, 0) : Math.min(egNewRaw - info.compVal, 0);
-    if ((egOldEff === 0) !== (egNewEff === 0) || egOldEff === 0) {
-      // endgameScale uses `eg > 0 ? 0 : 1`, so crossing 0 -> >0 flips which side supplies `scale`
-      if ((egOldEff === 0 && egNewEff > 0) || (egOldEff > 0 && egNewEff === 0 && info.whole)) continue;
-      if ((info.mg > 0 && info.egRaw < 0) || (info.mg < 0 && info.egRaw > 0)) continue;
-      compDeadTested++;
-    }
-    tuneEngine.setBoard(info.board, info.side, 0, -1, 0, 1);
-    const u = tuneEngine.evaluateUnits();
-    const got = info.side ? -u : u;
-    const err = Math.abs(kernel.evalOut[i] - got);
-    if (err > 2.0) {
-      console.error(
-        `comp mismatch i=${i}: got=${got} kern=${kernel.evalOut[i].toFixed(2)} ` +
-          `egRaw=${info.egRaw} dEg=${dEg} comp=${info.compVal} oldEff=${egOldEff} newEff=${egNewEff} ` +
-          `ph=${info.phase} sc=${info.scale} whole=${info.whole} mg=${info.mg}`,
+  if (sameLayout) {
+    for (const mobZM of [false, true]) {
+      const wPrior = buildPriorWeights(
+        spec,
+        psq,
+        pp,
+        pnp,
+        pprel,
+        t3a,
+        unitsPerLogit,
+        ts.JOINT_WEIGHTS,
+        true,
+        false,
+        mobZM,
+        0,
+        targetLayout,
       );
+      kernel.w.set(wPrior);
+      for (const useEgRaw of [false, true]) {
+        kernel.stepBatch(
+          priorSample.length,
+          unitsPerLogit,
+          scorePerCp,
+          1.0,
+          0,
+          useEgRaw,
+          comp,
+          true,
+          false,
+          false,
+          false,
+          false,
+          true,
+        );
+        checkPriorOut();
+      }
     }
-    maxCompErr = Math.max(maxCompErr, err);
-    compChecked++;
-  }
-  for (const { entry, el } of shiftEntries) tuneSet(el.id, entry.current);
-  console.log(
-    `check 1c (warm-start prior & live complexity: priorErr=${maxPriorErr.toExponential(2)}, ` +
-      `compErr=${maxCompErr.toFixed(2)} over ${compChecked} shifted / ${compDeadTested} dead-zone probes)`,
-  );
-  if (maxPriorErr > 5e-2) throw new Error(`warm-start prior parity failed (${maxPriorErr})`);
-  if (compChecked === 0 || maxCompErr > 2.0) {
-    throw new Error(`live complexity parity failed (err=${maxCompErr}, checked=${compChecked})`);
+    kernel.w.set(wPriorEgOnly);
+    kernel.stepBatch(
+      priorSample.length,
+      unitsPerLogit,
+      scorePerCp,
+      1.0,
+      2,
+      true,
+      comp,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+    checkPriorOut();
+
+    // live complexity forward parity against tuneEngine on large EG shifts crossing or inside the dead zone
+    const compTestTerms = ["BISHOP_PAIR_EG", "PAWN_ISOLATED_EG", "ROOK_FILE_EG[0]", "PAWN_PASSED_EG[4]"];
+    const compDelta = 400;
+    const wShift = buildPriorWeights(
+      spec,
+      psq,
+      pp,
+      pnp,
+      pprel,
+      t3a,
+      unitsPerLogit,
+      ts.JOINT_WEIGHTS,
+      true,
+      false,
+      false,
+      0,
+      targetLayout,
+    );
+    const shiftEntries = compTestTerms.map((name) => {
+      const entry = spec.entries.find((e) => e.name === name)!;
+      const el = elemByName.get(name)!;
+      wShift[entry.slot] += compDelta * invUpl;
+      tuneSet(el.id, entry.current + compDelta);
+      return { entry, el };
+    });
+    kernel.w.set(wShift);
+    kernel.stepBatch(
+      priorSample.length,
+      unitsPerLogit,
+      scorePerCp,
+      1.0,
+      0,
+      true,
+      comp,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+    let compChecked = 0;
+    let compDeadTested = 0;
+    let maxCompErr = 0;
+    for (let i = 0; i < priorSample.length; i++) {
+      const info = priorSample[i];
+      if (info.phase === PHASE_MAX || Math.abs(info.baseEval) > 25000) continue;
+      let dEg = 0;
+      for (const { entry } of shiftEntries) dEg += info.featEg[entry.pair] * compDelta;
+      if (dEg === 0) continue;
+      const egNewRaw = info.egRaw + dEg;
+      if ((info.egRaw > 0 && egNewRaw <= 0) || (info.egRaw < 0 && egNewRaw >= 0) || info.egRaw === 0) continue;
+      const egOldEff = info.egRaw > 0 ? Math.max(info.egRaw + info.compVal, 0) : Math.min(info.egRaw - info.compVal, 0);
+      const egNewEff = egNewRaw > 0 ? Math.max(egNewRaw + info.compVal, 0) : Math.min(egNewRaw - info.compVal, 0);
+      if ((egOldEff === 0) !== (egNewEff === 0) || egOldEff === 0) {
+        // endgameScale uses `eg > 0 ? 0 : 1`, so crossing 0 -> >0 flips which side supplies `scale`
+        if ((egOldEff === 0 && egNewEff > 0) || (egOldEff > 0 && egNewEff === 0 && info.whole)) continue;
+        if ((info.mg > 0 && info.egRaw < 0) || (info.mg < 0 && info.egRaw > 0)) continue;
+        compDeadTested++;
+      }
+      tuneEngine.setBoard(info.board, info.side, 0, -1, 0, 1);
+      const u = tuneEngine.evaluateUnits();
+      const got = info.side ? -u : u;
+      const err = Math.abs(kernel.evalOut[i] - got);
+      if (err > 2.0) {
+        console.error(
+          `comp mismatch i=${i}: got=${got} kern=${kernel.evalOut[i].toFixed(2)} ` +
+            `egRaw=${info.egRaw} dEg=${dEg} comp=${info.compVal} oldEff=${egOldEff} newEff=${egNewEff} ` +
+            `ph=${info.phase} sc=${info.scale} whole=${info.whole} mg=${info.mg}`,
+        );
+      }
+      maxCompErr = Math.max(maxCompErr, err);
+      compChecked++;
+    }
+    for (const { entry, el } of shiftEntries) tuneSet(el.id, entry.current);
+    console.log(
+      `check 1c (prior & live complexity [${targetLayout.name}]: priorErr=${maxPriorErr.toExponential(2)}, ` +
+        `compErr=${maxCompErr.toFixed(2)} over ${compChecked} shifted / ${compDeadTested} dead-zone probes)`,
+    );
+    if (maxPriorErr > 5e-2) throw new Error(`warm-start prior parity failed (${maxPriorErr})`);
+    if (compChecked === 0 || maxCompErr > 2.0) {
+      throw new Error(`live complexity parity failed (err=${maxCompErr}, checked=${compChecked})`);
+    }
+  } else {
+    console.log(`check 1c (cross-layout ${psq.kbLayout.name}->${targetLayout.name}: skipped same-engine prior parity)`);
   }
 
   // ---------------------------------------------------------------- check 2: finite-difference gradients
@@ -529,6 +544,7 @@ export async function runTermsCheck(
     false,
     false,
     0,
+    targetLayout,
   );
   const gradConfigs: Array<{ label: string; joint: boolean; phaseMask: number; useEgRaw: boolean }> = [
     { label: "terms-only", joint: false, phaseMask: 0, useEgRaw: false },
@@ -676,15 +692,16 @@ export async function runTermsCheck(
   for (const e of spec.entries) {
     unroundedFlat[e.slot] = wRand[e.slot] + (e.parentSlot >= 0 ? wRand[e.parentSlot] : 0);
   }
-  const tblFold = foldJointTables(wRand, unitsPerLogit);
-  const fmt = fitFormatOf(2, true, true, true, true);
-  const compact = compactLayout(2);
+  const tblFold = foldJointTables(wRand, unitsPerLogit, 0, targetLayout);
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const compact = compactLayout(2, targetLayout);
   const inv = 1 / unitsPerLogit;
   for (let qs = 0; qs < 2; qs++) {
     const stOff = compact.stateOff[qs];
     const bStride = compact.bucketStride[qs];
-    for (let bk = 0; bk < BUCKETS; bk++) {
-      const lfW = ts.J_LEAF_OFF + (bk * 2 + qs) * ts.J_BUCKET;
+    const nBk = compact.buckets[qs];
+    for (let bk = 0; bk < nBk; bk++) {
+      const lfW = ts.J_LEAF_OFF + (qs * 32 + bk) * ts.J_BUCKET;
       const srcBase = stOff + bk * bStride;
       for (let cls = 0; cls < 10; cls++) {
         for (let sq = 0; sq < 64; sq++) {
@@ -744,7 +761,7 @@ export async function runTermsCheck(
   for (let i = 0; i < gN; i++) maxFoldErr = Math.max(maxFoldErr, Math.abs(hierEval[i] - kernel.evalOut[i]));
 
   // verify phase-locked foldJointTables keeps frozen MG king base delta == 0 and KB_KING_MG exact
-  const egOnlyFold = foldJointTables(wPriorEgOnly, unitsPerLogit, 2);
+  const egOnlyFold = foldJointTables(wPriorEgOnly, unitsPerLogit, 2, targetLayout);
   for (let s = 0; s < 64; s++) {
     if (egOnlyFold[fmt.kingBaseOff + s] !== 0) {
       throw new Error(`eg-only foldJointTables altered MG kingBase[${s}] = ${egOnlyFold[fmt.kingBaseOff + s]}`);

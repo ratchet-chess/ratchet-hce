@@ -418,7 +418,7 @@ function fill(
 
 function presentTables(jointPp: boolean): Present {
   const cur = readEngineTables();
-  const curLayout = compactLayout(cur.qstates);
+  const curLayout = compactLayout(cur.qstates, cur.kbLayout);
   const pp = jointPp ? readPawnPairTables() : null;
   const ppTmp = new Float64Array(2);
   return (pieces, out) => {
