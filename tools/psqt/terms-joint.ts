@@ -62,10 +62,12 @@ export interface TermsKernel {
   egRaw: Int16Array;
   touch: Uint32Array;
   evalOut: Float32Array;
+  stmAudit: Float64Array;
   featMg: Float32Array;
   featEg: Float32Array;
   featCur: Float32Array;
   extractFeatures(): void;
+  auditStmBatch(count: number, unitsPerLogit: number): void;
   stepBatch(
     count: number,
     unitsPerLogit: number,
@@ -105,6 +107,7 @@ export function loadTermsKernel(
     base(): number;
     init(): void;
     extractFeatures(rec: number, outMg: number, outEg: number, outCur: number, curT: number): void;
+    auditStmBatch(rec: number, meta: number, ev: number, count: number, unitsPerLogit: number, out: number): void;
     stepBatch(
       w: number,
       grad: number,
@@ -161,6 +164,7 @@ export function loadTermsKernel(
   const scoreKPtr = alloc(4 * (PHASE_MAX + 1));
   const touchPtr = alloc(4 * ts.TERM_PAIRS);
   const evalOutPtr = alloc(4 * maxPositions);
+  const stmAuditPtr = alloc(8 * 4 * ts.TERM_PAIRS);
   const featMgPtr = alloc(4 * ts.TERM_PAIRS);
   const featEgPtr = alloc(4 * ts.TERM_PAIRS);
   const featCurPtr = alloc(8);
@@ -207,10 +211,13 @@ export function loadTermsKernel(
     egRaw: new Int16Array(buf, egRawPtr, maxPositions),
     touch: new Uint32Array(buf, touchPtr, ts.TERM_PAIRS),
     evalOut: new Float32Array(buf, evalOutPtr, maxPositions),
+    stmAudit: new Float64Array(buf, stmAuditPtr, 4 * ts.TERM_PAIRS),
     featMg: new Float32Array(buf, featMgPtr, ts.TERM_PAIRS),
     featEg: new Float32Array(buf, featEgPtr, ts.TERM_PAIRS),
     featCur: new Float32Array(buf, featCurPtr, 2),
     extractFeatures: () => wasm.extractFeatures(recPtr, featMgPtr, featEgPtr, featCurPtr, curTPtr),
+    auditStmBatch: (count, unitsPerLogit) =>
+      wasm.auditStmBatch(recPtr, metaPtr, evalOutPtr, count, unitsPerLogit, stmAuditPtr),
     stepBatch: (
       count,
       unitsPerLogit,
@@ -635,6 +642,67 @@ export function evaluateDataset(
     for (let i = 0; i < n; i++) out[at + i] = kernel.evalOut[i];
   }
   return out;
+}
+
+export interface StmAuditRow {
+  pair: number;
+  name: string;
+  alignedW: number;
+  antiW: number;
+  totalW: number;
+  pAligned: number;
+  resAligned: number;
+  resAnti: number;
+  resGap: number;
+}
+
+/** runs a single validation-set pass collecting per-pair STM skew and owner-oriented residual asymmetry */
+export function auditStmDataset(
+  kernel: TermsKernel,
+  spec: TermsSpec,
+  records: Uint8Array,
+  meta: Int16Array,
+  evals: Float64Array,
+  unitsPerLogit: number,
+): StmAuditRow[] {
+  const count = records.byteLength / RECORD;
+  const chunk = kernel.evalOut.length;
+  kernel.stmAudit.fill(0);
+  for (let at = 0; at < count; at += chunk) {
+    const n = Math.min(chunk, count - at);
+    kernel.rec.set(records.subarray(at * RECORD, (at + n) * RECORD), 0);
+    kernel.meta.set(meta.subarray(at * META, (at + n) * META), 0);
+    for (let i = 0; i < n; i++) kernel.evalOut[i] = evals[at + i];
+    kernel.auditStmBatch(n, unitsPerLogit);
+  }
+  const pairName = new Map<number, string>();
+  for (const e of spec.entries) {
+    if (!pairName.has(e.pair)) {
+      pairName.set(e.pair, e.name.replace(/_(MG|EG)(?=\[|$)/, ""));
+    }
+  }
+  const rows: StmAuditRow[] = [];
+  const raw = kernel.stmAudit;
+  for (let p = 0; p < ts.TERM_PAIRS; p++) {
+    const alignedW = raw[p * 4];
+    const antiW = raw[p * 4 + 1];
+    const totalW = alignedW + antiW;
+    if (totalW === 0) continue;
+    const resAligned = alignedW > 0 ? raw[p * 4 + 2] / alignedW : 0;
+    const resAnti = antiW > 0 ? raw[p * 4 + 3] / antiW : 0;
+    rows.push({
+      pair: p,
+      name: pairName.get(p) ?? `pair_${p}`,
+      alignedW,
+      antiW,
+      totalW,
+      pAligned: alignedW / totalW,
+      resAligned,
+      resAnti,
+      resGap: resAligned - resAnti,
+    });
+  }
+  return rows;
 }
 
 /** checks packed i16 table bounds across `records` for folded joint tables */

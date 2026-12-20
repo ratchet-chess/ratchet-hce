@@ -39,6 +39,8 @@
  *   --mob-smooth <x>      second-difference roughness penalty on MOB_* curves (default 0)
  *   --kb-layout <name>    target KB_PSQ bucket layout: full64, compact44, or compact36 (default: engine's)
  *   --no-live-complexity  disable live complexity() even when *.eg raw endgame files exist beside *.meta
+ *   --diff-against <json> compare fitted params.ts deltas against this fit JSON instead of current params.ts
+ *   --audit               skip training; run phase-K, block/sign, and STM-censoring diagnostics on valid.pos
  *   --check               verify exact feature parity vs evaluateScratch, gradients, fold parity, and antisymmetry
  */
 import { spawnSync } from "node:child_process";
@@ -69,6 +71,8 @@ import { runTermsCheck } from "./terms-check.ts";
 import {
   type ComplexityParams,
   MOB_BLOCKS,
+  type TermsKernel,
+  auditStmDataset,
   buildFrozenMask,
   buildPriorWeights,
   evaluateDataset,
@@ -80,7 +84,7 @@ import {
   packFoldedFlat,
   readComplexityParams,
 } from "./terms-joint.ts";
-import { foldTermWeights, loadTermsSpec } from "./terms-map.ts";
+import { type TermsSpec, auditTermBlocks, foldTermWeights, loadTermsSpec } from "./terms-map.ts";
 import * as ts from "./terms-slots.ts";
 
 const BATCH = 16384;
@@ -423,6 +427,96 @@ function subsetLoss(evals: Float64Array, meta: Int16Array, k: number, pred: (p: 
   return n > 0 ? sum / n : 0;
 }
 
+function meanAbsCp(evals: Float64Array, meta: Int16Array, pred: (p: number) => boolean): number {
+  let sum = 0;
+  let n = 0;
+  for (let p = 0; p < evals.length; p++) {
+    if (meta[p * META + 3] < 0 || !pred(p)) continue;
+    sum += Math.abs(evals[p]);
+    n++;
+  }
+  return n > 0 ? sum / (n * UNITS_PER_CP) : 0;
+}
+
+/** prints per-phase bestK / |eval| drift, per-block sign/range summary, and STM censoring audit */
+function printTermDiagnostics(
+  evalKernel: TermsKernel,
+  spec: TermsSpec,
+  vRec: Uint8Array,
+  vMeta: Int16Array,
+  baseEvals: Float64Array,
+  fitEvals: Float64Array,
+  termValues: Record<string, number>,
+  unitsPerLogit: number,
+  touches?: Float64Array,
+): void {
+  const bands: ReadonlyArray<readonly [string, number, number]> = [
+    ["open(ph>=20)", 20, 24],
+    ["mid(12-19)", 12, 19],
+    ["late(6-11)", 6, 11],
+    ["end(0-5)", 0, 5],
+  ];
+  console.log("\nPhase scale & |eval| check (valid.pos, pure result bestK):");
+  for (const [label, lo, hi] of bands) {
+    const pred = (p: number) => {
+      const ph = vMeta[p * META + 2] & 31;
+      return ((vMeta[p * META + 2] >> 6) & 1) === 0 && ph >= lo && ph <= hi;
+    };
+    const bK = fitK(baseEvals, vMeta, pred);
+    const fK = fitK(fitEvals, vMeta, pred);
+    const bAbs = meanAbsCp(baseEvals, vMeta, pred);
+    const fAbs = meanAbsCp(fitEvals, vMeta, pred);
+    const kPct = bK > 0 ? ((fK - bK) / bK) * 100 : 0;
+    const kSign = kPct >= 0 ? "+" : "";
+    console.log(
+      `  ${label.padEnd(14)} bestK=${bK.toFixed(4)}->${fK.toFixed(4)} (${kSign}${kPct.toFixed(1)}%)  ` +
+        `mean|ev|=${bAbs.toFixed(1)}->${fAbs.toFixed(1)} cp`,
+    );
+  }
+
+  const { blocks, violations } = auditTermBlocks(spec, termValues, touches);
+  const shownBlocks = blocks.filter((b) => b.count > 1 || b.signViols > 0 || b.phaseFlips > 0);
+  console.log("\nTerm block summary (multi-element blocks, sign violations, or MG/EG flips >= 5 cp):");
+  for (const b of shownBlocks) {
+    const sgn = b.expectedSign > 0 ? "+" : b.expectedSign < 0 ? "-" : ".";
+    const mg = b.hasMg
+      ? `MG[${String(b.mgMin).padStart(5)}..${String(b.mgMax).padStart(5)}](${b.mgNeg}neg)`
+      : "MG[   --..   --]      ";
+    const eg = `EG[${String(b.egMin).padStart(5)}..${String(b.egMax).padStart(5)}](${b.egNeg}neg)`;
+    const warn = `${b.signViols > 0 ? ` VIOL=${b.signViols}` : ""}${b.phaseFlips > 0 ? ` FLIP=${b.phaseFlips}` : ""}`;
+    console.log(`  ${b.stem.padEnd(24)} (${sgn}) n=${String(b.count).padStart(3)}  ${mg}  ${eg}${warn}`);
+  }
+  if (violations.length > 0) {
+    console.log(`\nSign-inversion warnings (${violations.length} elements opposite expected chess sign):`);
+    for (const v of violations.slice(0, 20)) {
+      const exp = v.expectedSign > 0 ? ">0" : "<0";
+      const tStr = touches ? ` touches=${v.touches}` : "";
+      console.log(`  ${v.name.padEnd(28)} val=${String(v.value).padStart(6)} (expected ${exp})${tStr}`);
+    }
+  } else {
+    console.log("\nSign-inversion warnings: 0");
+  }
+
+  const stmRows = auditStmDataset(evalKernel, spec, vRec, vMeta, fitEvals, unitsPerLogit);
+  const flaggedStm = stmRows
+    .filter((r) => r.totalW >= 500 && (Math.abs(r.pAligned - 0.5) >= 0.04 || Math.abs(r.resGap) >= 0.02))
+    .sort((a, b) => Math.abs(b.pAligned - 0.5) - Math.abs(a.pAligned - 0.5));
+  console.log(`\nSTM censoring & residual-asymmetry audit (valid.pos, |P(stmAligned)-0.5|>=0.04 or |resGap|>=0.02):`);
+  if (flaggedStm.length === 0) {
+    console.log("  none flagged");
+  } else {
+    for (const r of flaggedStm.slice(0, 20)) {
+      const pPct = (r.pAligned * 100).toFixed(1).padStart(5);
+      const rA = (r.resAligned * 100).toFixed(2).padStart(6);
+      const rO = (r.resAnti * 100).toFixed(2).padStart(6);
+      const gap = (r.resGap * 100).toFixed(2).padStart(6);
+      console.log(
+        `  ${r.name.padEnd(26)} P(stm)=${pPct}%  resOwn=${rA}  resOpp=${rO}  gap=${gap}  w=${Math.round(r.totalW)}`,
+      );
+    }
+  }
+}
+
 // ---------------------------------------------------------------- main
 
 async function main(): Promise<void> {
@@ -441,6 +535,7 @@ async function main(): Promise<void> {
     "--lr",
     "--mob-smooth",
     "--kb-layout",
+    "--diff-against",
     "--scored",
     "--unscored",
     "--threads",
@@ -451,6 +546,8 @@ async function main(): Promise<void> {
   const values = new Set(names.map(opt));
   const [posDir, metaDir, outPrefix] = args.filter((a) => !a.startsWith("--") && !values.has(a));
   const check = args.includes("--check");
+  const audit = args.includes("--audit");
+  const diffAgainstPath = opt("--diff-against");
   const fmOnly = args.includes("--fm-only");
   const jointTables = !fmOnly && args.includes("--joint-tables");
   const zeroPnpCur = args.includes("--zero-pnp-cur");
@@ -472,7 +569,7 @@ async function main(): Promise<void> {
   const rateLow = Math.min(RATE_LOW, peakLr * 0.05);
   const rateSpan = Math.max(0, peakLr - rateLow);
 
-  if (!posDir || !metaDir || (!outPrefix && !check)) {
+  if (!posDir || !metaDir || (!outPrefix && !check && !audit)) {
     console.error("usage: bun tools/psqt/terms-fit.ts <positions-dir> <meta-dir> <out-prefix> [options]");
     process.exit(1);
   }
@@ -527,6 +624,31 @@ async function main(): Promise<void> {
       scoreK,
       targetLayout,
     );
+    return;
+  }
+
+  if (audit) {
+    const vRec = readFileSync(join(posDir, "valid.pos"));
+    const vMetaBuf = readFileSync(join(metaDir, "valid.meta"));
+    const vMeta = new Int16Array(vMetaBuf.buffer, vMetaBuf.byteOffset, vMetaBuf.byteLength / 2);
+    const vCount = vRec.byteLength / RECORD;
+    const baseEvals = new Float64Array(vCount);
+    for (let i = 0; i < vCount; i++) baseEvals[i] = vMeta[i * META];
+    const unitsPerLogit = (400 * UNITS_PER_CP) / (k * Math.LN10);
+    const evalKernel = loadTermsKernel(
+      kernelBytes,
+      ts.TERM_WEIGHTS,
+      4096,
+      { terms: spec.currentVec, psq, pp, pnp, pprel, t3a },
+      targetLayout,
+    );
+    const curValues: Record<string, number> = {};
+    for (const e of spec.entries) curValues[e.name] = e.current;
+    console.log(
+      `terms-fit --audit: valid=${vCount} K=${k} validLoss=${lossAt(baseEvals, vMeta, k).toFixed(6)} ` +
+        `bestK=${fitK(baseEvals, vMeta).toFixed(4)}`,
+    );
+    printTermDiagnostics(evalKernel, spec, vRec, vMeta, baseEvals, baseEvals, curValues, unitsPerLogit);
     return;
   }
 
@@ -930,17 +1052,29 @@ async function main(): Promise<void> {
     return;
   }
 
+  const diffBaseValues: Record<string, number> | null = diffAgainstPath
+    ? ((JSON.parse(readFileSync(diffAgainstPath, "utf8")) as { values?: Record<string, number> }).values ?? null)
+    : null;
+  if (diffAgainstPath && !diffBaseValues) {
+    throw new Error(`--diff-against ${diffAgainstPath} has no values object`);
+  }
+
   const diffs = spec.entries
-    .map((e) => ({
-      name: e.name,
-      old: e.current,
-      next: termValues[e.name] ?? e.current,
-      delta: (termValues[e.name] ?? e.current) - e.current,
-      touches: touches[e.pair],
-    }))
+    .map((e) => {
+      const oldVal = diffBaseValues && diffBaseValues[e.name] !== undefined ? diffBaseValues[e.name] : e.current;
+      const nextVal = termValues[e.name] ?? e.current;
+      return {
+        name: e.name,
+        old: oldVal,
+        next: nextVal,
+        delta: nextVal - oldVal,
+        touches: touches[e.pair],
+      };
+    })
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
 
-  console.log("\nTop 20 largest params.ts deltas (engine units; 4 units = 1 cp):");
+  const diffLabel = diffAgainstPath ? ` vs ${diffAgainstPath}` : "";
+  console.log(`\nTop 20 largest params.ts deltas${diffLabel} (engine units; 4 units = 1 cp):`);
   for (const d of diffs.slice(0, 20)) {
     console.log(
       `  ${d.name.padEnd(28)} ${String(d.old).padStart(6)} -> ${String(d.next).padStart(6)} ` +
@@ -954,6 +1088,8 @@ async function main(): Promise<void> {
       `  ${d.name.padEnd(28)} ${String(d.old).padStart(6)} -> ${String(d.next).padStart(6)} touches=${d.touches}`,
     );
   }
+
+  printTermDiagnostics(evalKernel, spec, vRec, vMeta, baseEvals, fitEvals, termValues, unitsPerLogit, touches);
 
   const touchMap: Record<string, number> = {};
   for (const e of spec.entries) touchMap[e.name] = touches[e.pair];

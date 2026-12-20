@@ -23,6 +23,8 @@ export interface TermEntry {
   current: number;
   /** optional parent weight slot added when folding hierarchical weights, or -1 */
   parentSlot: number;
+  /** unambiguous chess sign for audit warnings (+1 bonus, -1 penalty, 0 unconstrained) */
+  expectedSign: -1 | 0 | 1;
 }
 
 export interface TermsSpec {
@@ -39,19 +41,42 @@ interface PairBinding {
   egBlock: string;
   count: number;
   indexOffset: number;
+  expectedSign?: -1 | 0 | 1;
 }
 
 const BINDINGS: PairBinding[] = [
-  { pair: ts.F_PAWN_BACKWARD, mgBlock: "PAWN_BACKWARD_MG", egBlock: "PAWN_BACKWARD_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_PAWN_BACKWARD,
+    mgBlock: "PAWN_BACKWARD_MG",
+    egBlock: "PAWN_BACKWARD_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
   {
     pair: ts.F_PAWN_BACKWARD_OPEN,
     mgBlock: "PAWN_BACKWARD_OPEN_MG",
     egBlock: "PAWN_BACKWARD_OPEN_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
-  { pair: ts.F_PAWN_DOUBLED, mgBlock: "PAWN_DOUBLED_MG", egBlock: "PAWN_DOUBLED_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_PAWN_DOUBLED2, mgBlock: "PAWN_DOUBLED2_MG", egBlock: "PAWN_DOUBLED2_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_PAWN_DOUBLED,
+    mgBlock: "PAWN_DOUBLED_MG",
+    egBlock: "PAWN_DOUBLED_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
+  {
+    pair: ts.F_PAWN_DOUBLED2,
+    mgBlock: "PAWN_DOUBLED2_MG",
+    egBlock: "PAWN_DOUBLED2_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
   { pair: ts.F_PAWN_ISOLATED, mgBlock: "PAWN_ISOLATED_MG", egBlock: "PAWN_ISOLATED_EG", count: 1, indexOffset: 0 },
   {
     pair: ts.F_PAWN_ISOLATED_OPEN,
@@ -59,6 +84,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "PAWN_ISOLATED_OPEN_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   { pair: ts.F_PAWN_BLOCKED_5, mgBlock: "PAWN_BLOCKED_5_MG", egBlock: "PAWN_BLOCKED_5_EG", count: 1, indexOffset: 0 },
   { pair: ts.F_PAWN_BLOCKED_6, mgBlock: "PAWN_BLOCKED_6_MG", egBlock: "PAWN_BLOCKED_6_EG", count: 1, indexOffset: 0 },
@@ -100,12 +126,47 @@ const BINDINGS: PairBinding[] = [
     count: 4,
     indexOffset: 0,
   },
-  { pair: ts.F_BEHIND_KNIGHT, mgBlock: "BEHIND_KNIGHT_MG", egBlock: "BEHIND_KNIGHT_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_BEHIND_BISHOP, mgBlock: "BEHIND_BISHOP_MG", egBlock: "BEHIND_BISHOP_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_BISHOP_PAIR, mgBlock: "BISHOP_PAIR_MG", egBlock: "BISHOP_PAIR_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_BISHOP_LONG, mgBlock: "BISHOP_LONG_MG", egBlock: "BISHOP_LONG_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_BEHIND_KNIGHT,
+    mgBlock: "BEHIND_KNIGHT_MG",
+    egBlock: "BEHIND_KNIGHT_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
+  {
+    pair: ts.F_BEHIND_BISHOP,
+    mgBlock: "BEHIND_BISHOP_MG",
+    egBlock: "BEHIND_BISHOP_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
+  {
+    pair: ts.F_BISHOP_PAIR,
+    mgBlock: "BISHOP_PAIR_MG",
+    egBlock: "BISHOP_PAIR_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
+  {
+    pair: ts.F_BISHOP_LONG,
+    mgBlock: "BISHOP_LONG_MG",
+    egBlock: "BISHOP_LONG_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
   { pair: ts.F_BISHOP_PAWNS, mgBlock: "BISHOP_PAWNS_MG", egBlock: "BISHOP_PAWNS_EG", count: 1, indexOffset: 0 },
-  { pair: ts.F_BISHOP_RAMMED, mgBlock: "BISHOP_RAMMED_MG", egBlock: "BISHOP_RAMMED_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_BISHOP_RAMMED,
+    mgBlock: "BISHOP_RAMMED_MG",
+    egBlock: "BISHOP_RAMMED_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
   {
     pair: ts.F_BISHOP_BAD_PAWNS,
     mgBlock: "BISHOP_BAD_PAWNS_MG",
@@ -121,7 +182,14 @@ const BINDINGS: PairBinding[] = [
     indexOffset: 0,
   },
   { pair: ts.F_ROOK_FILE, mgBlock: "ROOK_FILE_MG", egBlock: "ROOK_FILE_EG", count: 2, indexOffset: 0 },
-  { pair: ts.F_FLANK_ATTACK, mgBlock: "FLANK_ATTACK_MG", egBlock: "FLANK_ATTACK_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_FLANK_ATTACK,
+    mgBlock: "FLANK_ATTACK_MG",
+    egBlock: "FLANK_ATTACK_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
   { pair: ts.F_PASSED_ADVANCE, mgBlock: "PASSED_ADVANCE_MG", egBlock: "PASSED_ADVANCE_EG", count: 32, indexOffset: 0 },
   {
     pair: ts.F_PASSED_SAFE_PATH,
@@ -129,6 +197,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "PASSED_SAFE_PATH_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: 1,
   },
   {
     pair: ts.F_PASSED_ROOK_BEHIND,
@@ -150,14 +219,23 @@ const BINDINGS: PairBinding[] = [
     egBlock: "PASSED_DEFENDED_STOP_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: 1,
   },
-  { pair: ts.F_PASSED_SQUARE, mgBlock: null, egBlock: "PASSED_SQUARE_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_PASSED_SQUARE,
+    mgBlock: null,
+    egBlock: "PASSED_SQUARE_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
   {
     pair: ts.F_THREAT_WEAK_PAWN,
     mgBlock: "THREAT_WEAK_PAWN_MG",
     egBlock: "THREAT_WEAK_PAWN_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   {
     pair: ts.F_THREAT_MINOR_BY_PAWN,
@@ -165,6 +243,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "THREAT_MINOR_BY_PAWN_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   {
     pair: ts.F_THREAT_MINOR_BY_MINOR,
@@ -172,6 +251,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "THREAT_MINOR_BY_MINOR_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   {
     pair: ts.F_THREAT_MINOR_BY_MAJOR,
@@ -179,6 +259,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "THREAT_MINOR_BY_MAJOR_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   {
     pair: ts.F_THREAT_ROOK_BY_LESSER,
@@ -186,6 +267,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "THREAT_ROOK_BY_LESSER_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   {
     pair: ts.F_THREAT_MINOR_BY_KING,
@@ -193,6 +275,7 @@ const BINDINGS: PairBinding[] = [
     egBlock: "THREAT_MINOR_BY_KING_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
   {
     pair: ts.F_THREAT_ROOK_BY_KING,
@@ -200,16 +283,32 @@ const BINDINGS: PairBinding[] = [
     egBlock: "THREAT_ROOK_BY_KING_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
-  { pair: ts.F_THREAT_QUEEN, mgBlock: "THREAT_QUEEN_MG", egBlock: "THREAT_QUEEN_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_THREAT_QUEEN,
+    mgBlock: "THREAT_QUEEN_MG",
+    egBlock: "THREAT_QUEEN_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
   {
     pair: ts.F_THREAT_OVERLOADED,
     mgBlock: "THREAT_OVERLOADED_MG",
     egBlock: "THREAT_OVERLOADED_EG",
     count: 1,
     indexOffset: 0,
+    expectedSign: -1,
   },
-  { pair: ts.F_THREAT_PUSH, mgBlock: "THREAT_PUSH_MG", egBlock: "THREAT_PUSH_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_THREAT_PUSH,
+    mgBlock: "THREAT_PUSH_MG",
+    egBlock: "THREAT_PUSH_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
 ];
 
 /** parent weight slot for hierarchical eval-term blocks (shelter, storm, mobility), or -1 */
@@ -266,6 +365,7 @@ export function loadTermsSpec(): TermsSpec {
           index: isScalar ? -1 : idx,
           current: el.default,
           parentSlot: termParentSlot(pair, phase),
+          expectedSign: b.expectedSign ?? 0,
         };
         entries.push(entry);
         bySlot.set(slot, entry);
@@ -309,4 +409,111 @@ export function foldTermWeights(
 /** writes folded eval-term values into engines/ratchet/params.ts via the Texel map */
 export function writeTermValues(spec: TermsSpec, values: Record<string, number>): string[] {
   return writeInPlace(spec.map, values);
+}
+
+export interface BlockAuditRow {
+  stem: string;
+  count: number;
+  expectedSign: -1 | 0 | 1;
+  mgMin: number;
+  mgMax: number;
+  mgNeg: number;
+  egMin: number;
+  egMax: number;
+  egNeg: number;
+  hasMg: boolean;
+  signViols: number;
+  phaseFlips: number;
+}
+
+export interface SignViolation {
+  name: string;
+  pair: number;
+  value: number;
+  expectedSign: -1 | 1;
+  touches: number;
+}
+
+/** summarizes fitted term blocks (min/max/negative count, expected-sign inversions, and MG/EG flips) */
+export function auditTermBlocks(
+  spec: TermsSpec,
+  values: Record<string, number>,
+  touches?: Float64Array,
+): { blocks: BlockAuditRow[]; violations: SignViolation[] } {
+  const byPair = new Map<number, { mg?: TermEntry; eg?: TermEntry }>();
+  const stems = new Map<string, { pairs: number[]; expectedSign: -1 | 0 | 1 }>();
+  for (const e of spec.entries) {
+    let p = byPair.get(e.pair);
+    if (!p) {
+      p = {};
+      byPair.set(e.pair, p);
+    }
+    if (e.phase === 0) p.mg = e;
+    else p.eg = e;
+    const stem = e.block.replace(/_(MG|EG)$/, "");
+    let st = stems.get(stem);
+    if (!st) {
+      st = { pairs: [], expectedSign: e.expectedSign };
+      stems.set(stem, st);
+    }
+    if (st.pairs[st.pairs.length - 1] !== e.pair) st.pairs.push(e.pair);
+  }
+
+  const blocks: BlockAuditRow[] = [];
+  const violations: SignViolation[] = [];
+  for (const [stem, st] of stems) {
+    let mgMin = Infinity;
+    let mgMax = -Infinity;
+    let mgNeg = 0;
+    let egMin = Infinity;
+    let egMax = -Infinity;
+    let egNeg = 0;
+    let hasMg = false;
+    let signViols = 0;
+    let phaseFlips = 0;
+    for (const pair of st.pairs) {
+      const pe = byPair.get(pair)!;
+      const mgVal = pe.mg ? (values[pe.mg.name] ?? pe.mg.current) : 0;
+      const egVal = pe.eg ? (values[pe.eg.name] ?? pe.eg.current) : 0;
+      const t = touches ? touches[pair] : 0;
+      if (pe.mg) {
+        hasMg = true;
+        if (mgVal < mgMin) mgMin = mgVal;
+        if (mgVal > mgMax) mgMax = mgVal;
+        if (mgVal < 0) mgNeg++;
+        if (pe.mg.expectedSign !== 0 && mgVal * pe.mg.expectedSign < 0) {
+          signViols++;
+          violations.push({ name: pe.mg.name, pair, value: mgVal, expectedSign: pe.mg.expectedSign, touches: t });
+        }
+      }
+      if (pe.eg) {
+        if (egVal < egMin) egMin = egVal;
+        if (egVal > egMax) egMax = egVal;
+        if (egVal < 0) egNeg++;
+        if (pe.eg.expectedSign !== 0 && egVal * pe.eg.expectedSign < 0) {
+          signViols++;
+          violations.push({ name: pe.eg.name, pair, value: egVal, expectedSign: pe.eg.expectedSign, touches: t });
+        }
+      }
+      if (pe.mg && pe.eg && mgVal * egVal < 0 && Math.min(Math.abs(mgVal), Math.abs(egVal)) >= 20) {
+        phaseFlips++;
+      }
+    }
+    blocks.push({
+      stem,
+      count: st.pairs.length,
+      expectedSign: st.expectedSign,
+      mgMin: hasMg ? mgMin : 0,
+      mgMax: hasMg ? mgMax : 0,
+      mgNeg,
+      egMin: Number.isFinite(egMin) ? egMin : 0,
+      egMax: Number.isFinite(egMax) ? egMax : 0,
+      egNeg,
+      hasMg,
+      signViols,
+      phaseFlips,
+    });
+  }
+  violations.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  return { blocks, violations };
 }

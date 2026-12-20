@@ -150,9 +150,12 @@ if (against) {
     );
   }
   const same = sides[0].signature === sides[1].signature ? "equal" : "different";
+  const pct = (((sides[1].signature - sides[0].signature) / sides[0].signature) * 100).toFixed(2);
+  const sigNote =
+    same === "equal" ? "equal" : `different, nodes ${sides[1].signature >= sides[0].signature ? "+" : ""}${pct}%`;
   console.log(
     `${name} d${depth}  base ${sha} signature ${sides[0].signature},` +
-      ` candidate signature ${sides[1].signature} (${same})`,
+      ` candidate signature ${sides[1].signature} (${sigNote})`,
   );
   console.log(
     `SPEED ${median(ratios).toFixed(3)}, median of ${repeat} rounds,` +

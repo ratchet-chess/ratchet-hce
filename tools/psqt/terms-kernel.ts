@@ -1319,3 +1319,49 @@ export function stepBatch(
   }
   return loss;
 }
+
+/**
+ * Validation-set STM censoring and residual-asymmetry audit over `count` records.
+ * Accumulates 4 float64 slots per term pair into `outPtr` (`4 * TERM_PAIRS` f64s, caller zeroes once):
+ *   [alignedWeight, antiWeight, alignedResidSum, antiResidSum],
+ * where `aligned` holds when side-to-move matches the feature's sign (`(val > 0) == (side == 0)`), and
+ * residual is owner-oriented `(result - pred)` (`> 0` when the `+val` side outperformed `evalPtr`).
+ */
+export function auditStmBatch(
+  recPtr: usize,
+  metaPtr: usize,
+  evalPtr: usize,
+  count: i32,
+  unitsPerLogit: f32,
+  outPtr: usize,
+): void {
+  const invUpl: f64 = 1.0 / <f64>unitsPerLogit;
+  for (let p = 0; p < count; p++) {
+    const mp = metaPtr + (<usize>p << 3);
+    const flags = <i32>load<i16>(mp + 4);
+    const mResRaw = <i32>load<i16>(mp + 6);
+    if (((flags >> 6) & 1) != 0 || mResRaw < 0) continue;
+
+    const ev: f64 = <f64>load<f32>(evalPtr + (<usize>p << 2));
+    const pred: f64 = 1.0 / (1.0 + Math.exp(-(ev * invUpl)));
+    const resErr: f64 = <f64>mResRaw * 0.0001 - pred;
+
+    unpackRecord(recPtr + (<usize>p << 5));
+    extractTerms();
+    for (let i = 0; i < tLen; i++) {
+      const pair = unchecked(tPair[i]);
+      const fm = unchecked(tMg[i]);
+      const val = fm != 0.0 ? fm : unchecked(tEg[i]);
+      if (val == 0.0) continue;
+      const isPos = val > 0.0;
+      const absVal: f64 = <f64>(isPos ? val : -val);
+      const aligned = isPos == (side == 0);
+      const ownerErr: f64 = isPos ? resErr : -resErr;
+      const base = outPtr + (<usize>(pair * 4) << 3);
+      const wOff = aligned ? base : base + 8;
+      const rOff = aligned ? base + 16 : base + 24;
+      store<f64>(wOff, load<f64>(wOff) + absVal);
+      store<f64>(rOff, load<f64>(rOff) + absVal * ownerErr);
+    }
+  }
+}
