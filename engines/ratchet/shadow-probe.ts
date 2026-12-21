@@ -14,7 +14,7 @@
 import { MAX_MOVES, QUEEN, movePromo } from "../../core/constants";
 import { generateQuiets } from "../../core/movegen";
 import { board, castling, ep, halfmove, hash, inCheck, side } from "../../core/position";
-import { butterfly, butterflyIndex, captureHist, captureThreatsAt, contHist, threatsAt } from "./history";
+import { captureHist, captureThreatsAt, normCapHist, normQuietHist, threatsAt } from "./history";
 import {
   MOVES,
   SCORES,
@@ -37,26 +37,21 @@ import {
   CHECK_EXT,
   FUT_BASE,
   FUT_DEPTH,
-  FUT_HISTORY,
+  FUT_HIST,
   FUT_PER_DEPTH,
-  HIST_PRUNE_DEPTH,
-  HIST_PRUNE_LIMIT,
   LMP_DEPTH,
-  LMR_ALPHA_RAISE,
   LMR_BASE,
   LMR_CUT_NODE,
   LMR_DEEPER,
   LMR_DIV,
-  LMR_EARLY_STAGE,
   LMR_FAIL_HIGH,
   LMR_FAIL_HIGH_COUNT,
-  LMR_HISTORY_DIV,
   LMR_HISTORY_MAX,
   LMR_HISTORY_STEP,
   LMR_MIN_DEPTH,
   LMR_NOISY_BASE,
   LMR_NOISY_DIV,
-  LMR_NOISY_HISTORY_DIV,
+  LMR_NOISY_HISTORY_STEP,
   LMR_NOISY_MIN_DEPTH,
   LMR_NON_PV,
   LMR_NOT_IMPROVING,
@@ -64,8 +59,6 @@ import {
   LMR_TT_NOISY,
   LMR_TT_PV,
   PROMO_NOISY,
-  PRUNE_BASE,
-  PRUNE_DIV,
   SEE_DEPTH,
   SEE_HISTORY,
   SEE_NOISY,
@@ -106,7 +99,6 @@ import {
   SF_CAPPED,
   SF_TAIL,
   SH_FUTILITY,
-  SH_HIST_PRUNE,
   SH_LMP,
   SH_RFP,
   SH_SEE_NOISY,
@@ -380,23 +372,22 @@ function evalShadowChild(
   let full = true;
   if (depth >= (noisy ? LMR_NOISY_MIN_DEPTH : LMR_MIN_DEPTH)) {
     const logs = LN[min(depth, 63)] * LN[min(playNum, 63)];
-    let sum = 0;
+    const histCap = LMR_HISTORY_MAX << 8;
+    let r256 = 0;
     if (noisy) {
-      sum = LMR_NOISY_BASE + logs / LMR_NOISY_DIV;
-      sum -= LMR_HISTORY_STEP * max(-LMR_HISTORY_MAX, min(LMR_HISTORY_MAX, hist / LMR_NOISY_HISTORY_DIV));
+      r256 = LMR_NOISY_BASE + logs / LMR_NOISY_DIV - max(-histCap, min(histCap, (LMR_NOISY_HISTORY_STEP * hist) >> 8));
     } else {
-      sum = LMR_BASE + logs / LMR_DIV;
-      if (picked < STAGE_QUIET) sum -= LMR_EARLY_STAGE;
-      if (tNoisy) sum += LMR_TT_NOISY;
-      const histCap = LMR_HISTORY_STEP * LMR_HISTORY_MAX;
-      sum -= max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) / LMR_HISTORY_DIV));
+      r256 =
+        LMR_BASE +
+        logs / LMR_DIV +
+        (tNoisy ? LMR_TT_NOISY : 0) -
+        max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) >> 8));
     }
-    if (!pvNode && !(LMR_TT_PV != 0 && tPv)) sum += LMR_NON_PV;
-    if (!improving) sum += LMR_NOT_IMPROVING;
-    if (cutNode) sum += LMR_CUT_NODE;
-    if (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT) sum += LMR_FAIL_HIGH;
-    sum += raises * LMR_ALPHA_RAISE;
-    const r = min(depth - 2, max(sum >> 8, 0));
+    if (!pvNode && !(LMR_TT_PV != 0 && tPv)) r256 += LMR_NON_PV;
+    if (!improving) r256 += LMR_NOT_IMPROVING;
+    if (cutNode) r256 += LMR_CUT_NODE;
+    if (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT) r256 += LMR_FAIL_HIGH;
+    const r = min(depth - 2, max(r256 >> 8, 0));
     if (r > 0) {
       const reduced = newDepth - r;
       v = -search(-alpha - 1, -alpha, reduced, true);
@@ -448,11 +439,11 @@ function evalShadowChild(
 ): void {
   if (!shouldShadow(site)) return;
   let absorbed = false;
-  if (site == SH_HIST_PRUNE) {
+  if (site == SH_FUTILITY) {
     if (
       depth <= SEE_DEPTH &&
       picked > STAGE_GOOD_NOISY &&
-      !seeGe(m, -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 10))
+      !seeGe(m, -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 8))
     ) {
       absorbed = true;
     }
@@ -595,7 +586,7 @@ function evalShadowChild(
     const qEnd = quietEnd(p);
     for (let i = qCur; i < qEnd; i++) {
       const cand = MOVES[i];
-      if (cand == m || cand == excl || cand == tMove || cand == kMove) continue;
+      if (cand == m || cand == excl || cand == tMove || cand == kMove || (cand & (7 << 12)) != 0) continue;
       if (PROMO_NOISY != 0 && movePromo(cand) == QUEEN) continue;
       shadowMoves[tailN] = cand;
       shadowScores[tailN] = SCORES[i];
@@ -606,7 +597,7 @@ function evalShadowChild(
     const qBase = p * QUIETS_MAX;
     for (let i = 0; i < genEnd; i++) {
       const cand = shadowMoves[i];
-      if (cand == m || cand == excl || cand == tMove || cand == kMove) continue;
+      if (cand == m || cand == excl || cand == tMove || cand == kMove || (cand & (7 << 12)) != 0) continue;
       if (PROMO_NOISY != 0 && movePromo(cand) == QUEEN) continue;
       let seen = false;
       for (let j = 0; j < quiets; j++) {
@@ -622,8 +613,12 @@ function evalShadowChild(
     }
   }
 
-  const imp = improving ? 1 : 0;
   const lmpLimit = depth <= LMP_DEPTH ? LMP[(improving ? LMP_ROW : 0) + depth] : 0;
+  const lmrNodeTerm =
+    (!pvNode && !(LMR_TT_PV != 0 && tPv) ? LMR_NON_PV : 0) +
+    (!improving ? LMR_NOT_IMPROVING : 0) +
+    (cutNode ? LMR_CUT_NODE : 0);
+  const histCap = LMR_HISTORY_MAX << 8;
   const sMove = ssMove[p + SS];
   const sCont = ssCont[p + SS];
   const sQuiet = ssQuietNumber[p + SS];
@@ -653,34 +648,34 @@ function evalShadowChild(
       selectShadowBest(idx, tailN);
       cand = shadowMoves[idx];
       candPicked = STAGE_QUIET;
-      const pt = pieceTo(cand);
-      candHist = <i32>butterfly[butterflyIndex(cand, threats)];
-      if (cm >= 0) candHist += <i32>contHist[cm + pt];
-      if (fm >= 0) candHist += <i32>contHist[fm + pt];
+      candHist = normQuietHist(shadowScores[idx]);
       // For SH_FUTILITY counterfactuals, LMP remains active on subsequent moves in live search
-      if (site == SH_FUTILITY && depth <= LMP_DEPTH && simPlayed >= lmpLimit) break;
+      if (site == SH_FUTILITY && !check && depth <= LMP_DEPTH && simPlayed >= lmpLimit) break;
     }
-    const lmrDepth = max(
-      0,
-      depth - 1 - ((PRUNE_BASE + (LN[min(depth, 63)] * LN[min(simPlayed, 63)]) / PRUNE_DIV) >> 8),
-    );
+    const logs = LN[min(depth, 63)] * LN[min(simPlayed + 1, 63)];
+    const r256 =
+      LMR_BASE +
+      logs / LMR_DIV +
+      (tNoisy ? LMR_TT_NOISY : 0) +
+      lmrNodeTerm +
+      (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
+      max(-histCap, min(histCap, (LMR_HISTORY_STEP * candHist) >> 8));
+    const effDepth = max(0, depth - 1 - (r256 >> 8));
     // Downstream FUTILITY cuts the quiet loop when site == SH_LMP
     if (
       site == SH_LMP &&
       !check &&
-      lmrDepth <= FUT_DEPTH &&
-      pruneEval + FUT_BASE + FUT_PER_DEPTH * lmrDepth <= curAlpha &&
-      candHist < FUT_HISTORY[imp]
+      effDepth <= FUT_DEPTH &&
+      pruneEval + FUT_BASE + FUT_PER_DEPTH * effDepth + ((candHist * FUT_HIST) >> 8) <= curAlpha
     ) {
-      break;
+      if (candPicked == STAGE_QUIET) break;
+      continue;
     }
-    // Downstream HIST_PRUNE skips negative-history quiets
-    if (lmrDepth <= HIST_PRUNE_DEPTH[imp] && candHist < HIST_PRUNE_LIMIT[imp] * max(1, lmrDepth)) continue;
     // Downstream SEE_QUIET skips bad quiet moves
     if (
       depth <= SEE_DEPTH &&
       candPicked > STAGE_GOOD_NOISY &&
-      !seeGe(cand, -SEE_QUIET * depth - ((candHist * SEE_HISTORY) >> 10))
+      !seeGe(cand, -SEE_QUIET * depth - ((candHist * SEE_HISTORY) >> 8))
     ) {
       continue;
     }
@@ -794,7 +789,7 @@ function evalShadowChild(
     const cand = step == 0 ? m : shadowMoves[step - 1];
     // `m` already passed SEE_NOISY to reach BAD_NOISY_FUT; subsequent bad captures still face SEE_NOISY
     if (step > 0 && depth <= SEE_DEPTH && !seeGe(cand, -SEE_NOISY * depth * depth)) continue;
-    const candHist = <i32>captureHist[captureIndex(cand, ct)];
+    const candHist = (cand & (7 << 12)) == 0 ? normCapHist(<i32>captureHist[captureIndex(cand, ct)]) : 0;
     const v = evalShadowChild(
       p, depth, curAlpha, beta, cutNode, pvNode, improving, false, tPv, simRaises, curBest, cand, true,
       STAGE_BAD_NOISY, candHist, simPlayed, mayExt,

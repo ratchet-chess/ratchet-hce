@@ -588,42 +588,31 @@ export const RFP_QUAD = 4;
 export const RFP_IMPROVING = 67;
 
 /**
- * Razoring, Stash f91e750 search: depth <= 3, static eval + 120 per ply <=
- * alpha, at its PAWN_MG_SCORE 103. Feature: Razoring.
+ * Razoring, Stash f91e750 search: depth <= 3, static eval + 120 per ply <= alpha, at its PAWN_MG_SCORE 103.
+ * Stash 13ac9e7's depth-drop clause on a high qsearch fail-high (dead <1%) and Clockwork 641d9f5 Worker::search's
+ * depth-7 alpha test are not taken. Feature: Razoring.
  */
 export const RAZOR_DEPTH = 3;
 /** at this depth or less, razoring returns qsearch's score without the null-window test */
 export const RAZOR_QS_DEPTH = 2;
 export const RAZOR_MARGIN = 204;
-/**
- * 1: the last clause of Stash 13ac9e7 search's razoring. When the null-window qsearch does not fail low and beats beta
- * by one ply's margin, the node is searched a ply shallower. 0 turns it off. Clockwork 641d9f5 Worker::search tests
- * qsearch at alpha itself, down to depth 7 with a wider margin, the form not taken. Feature: Razoring.
- */
-export const RAZOR_DROP = 1;
 
 /**
- * Null move, Ethereal 12.75 search's base and eval cap with a granular depth
- * slope `(depth * NMP_DEPTH_MUL) >> 8` (Clockwork 641d9f5 Worker::search)
- * seeded at 64 (depth / 4, Weiss 95b0951 AlphaBeta). Not taken: Stockfish 15
- * search's steeper depth / 3 and Clockwork 641d9f5's improving term in R.
- * Feature: Depth_Reduction_R.
+ * Null move, Ethereal 12.75 search's base and eval term with a granular depth slope `(depth * NMP_DEPTH_MUL) >> 8`
+ * (Clockwork 641d9f5 Worker::search), seeded at depth / 4 (Weiss 95b0951 AlphaBeta; Stockfish 15 search's depth / 3
+ * not taken). NMP_EVAL_DIV = 150 cp anchors `(pruneEval - beta) / NMP_EVAL_DIV` in the active interior (1..2 plies)
+ * on the 1 cp scale. Feature: Depth_Reduction_R.
  */
 export const NMP_DEPTH = 2;
 export const NMP_BASE = 4;
 export const NMP_DEPTH_MUL = 89;
-export const NMP_EVAL_DIV = 331;
+export const NMP_EVAL_DIV = 150;
 export const NMP_EVAL_MAX = 3;
 /**
  * 1: the null move is tried at an expected cut node only (Stash f91e750 search); 0 tries it at every non-PV node, as
  * Ethereal 12.75 search does. Feature: Null_Move_Pruning.
  */
 export const NMP_CUT_NODE = 1;
-/**
- * The null move needs the eval at or above beta by this much: Stash 8546bfe search's 30 at its PAWN_MG_SCORE 103. 0
- * gives the plain test, eval >= beta. Feature: Null_Move_Pruning.
- */
-export const NMP_EVAL_MARGIN = 37;
 /**
  * 1: the null move also needs the static eval at or above beta + NMP_STATIC_BASE - NMP_STATIC_PER * depth,
  * Weiss c735b8f AlphaBeta: 138 and 13 at its P_MG 104, a gate that eases with depth. 0 turns it off. Stockfish 11
@@ -665,12 +654,11 @@ export const SE_TT_DEPTH = 3;
 export const SE_MARGIN = 15;
 export const SE_MARGIN_DIV = 16;
 /**
- * A double extension at a non-PV node whose singular search fails low by more
- * than 14, while the line has at most 10: Stash f91e750 search at its
- * PAWN_MG_SCORE 103. Feature: Singular_Extensions.
+ * A double extension at a non-PV node whose singular search fails low by more than SE_DOUBLE_MARGIN (Stash f91e750
+ * search, bounded per line by 2 * ssDouble < rootDepth; Stash's redundant flat count cap is not taken).
+ * Feature: Singular_Extensions.
  */
 export const SE_DOUBLE_MARGIN = 25;
-export const SE_DOUBLE_MAX = 10;
 /**
  * A double extension becomes a triple when the TT move is quiet and the singular search fails low by more than this,
  * Stash f91e750 search's 120 at its PAWN_MG_SCORE 103; 100000000 turns it off. Clockwork 641d9f5 Worker::search lowers
@@ -694,57 +682,41 @@ export const CHECK_EXT = 1;
 // ------------------------ search: pruning in the move loop
 
 /**
- * late move pruning's move count at depth d, (BASE + PER_DEPTH * d + PER_DEPTH_SQ * d * d) >> 8, one set not improving
- * and one improving; initSearch fills a table from them to LMP_ROW, and the search reads it up to LMP_DEPTH. The form
- * is Ethereal 1eff740 initSearch, a quadratic by depth per row. The seeds are the values that give Ethereal 12.75
- * LateMovePruningCounts exactly at depths 1 to 8; the improving row needs the linear term for that. Not taken:
- * Stockfish 7cdd5e89 search's
- * (3 + depth * depth) / (2 - improving), and Ethereal 1eff740's own coefficients, which each play another tree.
- * search.ts counts moves played against it, where Ethereal counts quiets seen.
+ * Late move pruning's move count at depth d when not in check: max(2, (LMP_BASE + LMP_PER_DEPTH_SQ * d * d) >>
+ * (improving ? 8 : 9)), Stockfish 7cdd5e89 search's 2-knob `(3 + d^2) / (2 - improving)` form in 1/256 radix with a
+ * floor of 2. Ethereal 1eff740's 6-knob split quadratic per improving row is the form not taken. search.ts counts
+ * moves played against it, where Ethereal counts quiets seen.
  * Features: Futility_Pruning#Move_Count_Based_Pruning, Improving.
  */
 export const LMP_DEPTH = 8;
-export const LMP_BASE = 642;
-export const LMP_PER_DEPTH = -23;
-export const LMP_PER_DEPTH_SQ = 88;
-export const LMP_IMPROVING_BASE = 1246;
-export const LMP_IMPROVING_PER_DEPTH = -326;
-export const LMP_IMPROVING_PER_DEPTH_SQ = 273;
+export const LMP_BASE = 896;
+export const LMP_PER_DEPTH_SQ = 216;
 
 /**
- * Futility on the reduced depth, Ethereal 0e47e9b search: eval + 77 + 52 per
- * ply <= alpha at its PawnValue 82; history limits by improving, Ethereal 12.75
- * FutilityPruningHistoryLimit. Features: Futility_Pruning, Improving.
+ * Futility on the shared reduced depth `effDepth = max(0, depth - 1 - (r256 >> 8))` (Ethereal 0e47e9b search) with a
+ * continuous normalized-history margin `(hNorm * FUT_HIST) >> 8` (cp per 1x running mean |hist|, Ratchet's own form;
+ * Ethereal 12.75's hard FutilityPruningHistoryLimit cliff and standalone History_Leaf_Pruning are not taken).
+ * Feature: Futility_Pruning.
  */
 export const FUT_DEPTH = 8;
 export const FUT_BASE = 126;
 export const FUT_PER_DEPTH = 137;
-export const FUT_HISTORY: StaticArray<i32> = [12000, 6000];
+export const FUT_HIST = 48;
 
 /**
- * History pruning at Ethereal 0e47e9b search's continuation pruning depths: search's `hist`, the sum of butterfly, 1-
- * and 2-ply continuation history, below a limit per ply of reduced depth, from one ply, by improving. Ethereal's one
- * flat limit for each continuation table, ContinuationPruningHistoryLimit, is the form not taken.
- * Features: History_Leaf_Pruning, Improving.
- */
-export const HIST_PRUNE_DEPTH: StaticArray<i32> = [3, 2];
-export const HIST_PRUNE_LIMIT: StaticArray<i32> = [-91, -634];
-
-/**
- * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below SEEQuietMargin -64 per ply, noisy below SEENoisyMargin
- * -19 per ply squared. As seeds, at its SEEPieceValues pawn 100, they are 256 and 76 in SEE_VALUE's unit.
+ * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below -SEE_QUIET * depth - ((hNorm * SEE_HISTORY) >> 8),
+ * noisy below -SEE_NOISY * depth * depth in SEE_VALUE's 100-cp unit.
  * Feature: Static_Exchange_Evaluation#Pruning.
  */
 export const SEE_DEPTH = 9;
 export const SEE_QUIET = 41;
 export const SEE_NOISY = 21;
 /**
- * A quiet's bar moves by its history, in 1/1024 of SEE's unit per point: Clockwork f236181 Worker::search's form, at
- * Clockwork 641d9f5's see_pvs_hist_mult 17 and f236181 SEE::value's pawn 100, on a sum of tables with this limit; 0
- * turns it off. Stockfish 17 search moves a capture's bar by its capture history, the form not taken.
- * Feature: Static_Exchange_Evaluation#Pruning.
+ * Quiet SEE margin shift in SEE_VALUE cp per 1x running mean |hist| (Clockwork f236181 Worker::search's history-shifted
+ * quiet SEE bar over Ratchet's EMA-normalized history; raw unnormalized sums and Stockfish 17's capture-history SEE
+ * shift are not taken). Feature: Static_Exchange_Evaluation#Pruning.
  */
-export const SEE_HISTORY = 20;
+export const SEE_HISTORY = 32;
 
 /**
  * Futility for the bad captures, Clockwork 662c568 Worker::search: at depth <= 8, not in check, once the picker
@@ -755,25 +727,13 @@ export const SEE_HISTORY = 20;
 export const BAD_NOISY_FUT_DEPTH = 8;
 export const BAD_NOISY_FUT_MARGIN = 43;
 
-/**
- * The reduced depth futility and history pruning read: depth less one ply, less base + ln(depth) ln(moves) / div, the
- * logs scaled by 256 and the sum in 1/256 ply, Ethereal 0e47e9b search's lmrDepth. It has its own values, so LMR's
- * can move without moving the pruning. Its seeds are LMR's: Ethereal 12.75 initSearch's 0.75 less the ply that
- * Ethereal counts for the move itself, and 2.25, where 0e47e9b initSearch has 0.7844 and 2.4696.
- * Features: Futility_Pruning, History_Leaf_Pruning.
- */
-export const PRUNE_BASE = -68;
-export const PRUNE_DIV = 410;
-
 // ------------------------ search: reductions
 
 /**
- * Late move reductions in 1/256 ply, the terms summed before the sum is cut to whole plies (Clockwork 641d9f5
- * Worker::search), where Ethereal 12.75 search adds whole plies. The sum counts plies past the move's own, so 0 is no
- * reduction, where Ethereal's R = 1 is. Base + ln(depth) ln(moves) / div is Ethereal 12.75 initSearch's 0.75 +
- * ln d ln m / 2.25 less that one ply, with the logs scaled by 256. A non-PV node, a node not improving and a move
- * from before the quiet stage are its terms, and history moves the sum by LMR_HISTORY_STEP for each LMR_HISTORY_DIV of
- * history, a fraction of a ply, capped at LMR_HISTORY_MAX steps.
+ * Shared 1/256-ply reduction core (`r256`) used by both move-loop futility (`effDepth`) and late move reductions
+ * (Clockwork 641d9f5 Worker::search's fractional ply sum; Ethereal 12.75's whole-ply LMR and separate PRUNE_RED table
+ * are not taken). Base + ln(depth) ln(moves) / div counts plies past the move's own. Normalized history (`hNorm`,
+ * 256 = 1x running mean |hist|) moves `r256` by `(LMR_HISTORY_STEP * hNorm) >> 8`, clamped to ±LMR_HISTORY_MAX plies.
  * Features: Late_Move_Reductions, Improving.
  */
 export const LMR_MIN_DEPTH = 3;
@@ -788,31 +748,28 @@ export const LMR_NON_PV = 337;
  */
 export const LMR_TT_PV = 1;
 export const LMR_NOT_IMPROVING = 252;
-export const LMR_EARLY_STAGE = 259;
-export const LMR_HISTORY_STEP = 295;
-export const LMR_HISTORY_DIV = 13524;
+export const LMR_HISTORY_STEP = 160;
 export const LMR_HISTORY_MAX = 2;
 /**
- * Terms that reduce more, in 1/256 ply, at Clockwork 641d9f5 Worker::search's tuned values: a cut node (Weiss 95b0951
- * AlphaBeta adds two plies); a quiet when the TT move is noisy; a node whose children have failed high more than
- * LMR_FAIL_HIGH_COUNT times; and each time a move has raised alpha here. 0 turns a term off.
+ * Terms that reduce more, in 1/256 ply, at Clockwork 641d9f5 Worker::search's form: a cut node (Weiss 95b0951
+ * AlphaBeta adds two plies), a quiet when the TT move is noisy, and a node whose children have failed high more than
+ * LMR_FAIL_HIGH_COUNT times (early-stage and alpha-raise terms had <1% flips and are not taken). 0 turns a term off.
  * Feature: Late_Move_Reductions.
  */
 export const LMR_CUT_NODE = 316;
 export const LMR_TT_NOISY = 246;
 export const LMR_FAIL_HIGH = 243;
 export const LMR_FAIL_HIGH_COUNT = 3;
-export const LMR_ALPHA_RAISE = 144;
 /**
- * Late move reductions on noisy moves: their own base and divisor, Weiss 95b0951 InitReductions' 0.38 +
- * ln d ln m / 3.76, restated for a sum where 0 is no reduction and a node neither PV nor improving adds 2. Capture
- * history moves it by whole steps, at Weiss AlphaBeta's divisor 8870 scaled from its table's limit 14387 to 16384. A
- * depth of 200 turns them off. Feature: Late_Move_Reductions.
+ * Late move reductions on noisy moves: their own base and divisor (Weiss 95b0951 InitReductions) plus node terms and
+ * smooth fractional EMA-normalized capture history `(LMR_NOISY_HISTORY_STEP * hNorm) >> 8` (Ethereal 12.75 search's
+ * Step 15B capture-history-only form and coarse whole-step truncation are not taken). A depth of 200 turns them off.
+ * Feature: Late_Move_Reductions.
  */
 export const LMR_NOISY_MIN_DEPTH = 3;
 export const LMR_NOISY_BASE = -400;
 export const LMR_NOISY_DIV = 1001;
-export const LMR_NOISY_HISTORY_DIV = 8054;
+export const LMR_NOISY_HISTORY_STEP = 128;
 /**
  * The re-search after a reduced search beats alpha: a ply deeper if it beat the best by more than LMR_DEEPER,
  * Clockwork 641d9f5 Worker::search's 94 by its PAWN_MAT middlegame pawn 112; else a ply shallower if it beat the best

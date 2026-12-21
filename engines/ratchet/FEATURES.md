@@ -325,7 +325,7 @@ Used in: `eval.ts` kqkrpFortress, krpkbScale, kbppkbDraw.
 
 ## Futility_Pruning
 <!-- used-in -->
-Used in: `params.ts` FUT_DEPTH, BAD_NOISY_FUT_DEPTH, PRUNE_BASE; `search.ts` search.
+Used in: `params.ts` FUT_DEPTH, BAD_NOISY_FUT_DEPTH; `search.ts` search.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVPARS; EVFULL FUL31, FUL40: at the last full-width ply, a move after the first that is not a
   capture, promotion, castle or check is skipped when material plus the side's best positional bound cannot raise its
@@ -392,7 +392,7 @@ Used in: `tt.ts` ttHashfull.
 
 ## History_Heuristic
 <!-- used-in -->
-Used in: `history.ts` header, bonusAt; `movepick.ts` header, quietScore; `params.ts` THREAT_HISTORY, HIST_BONUS_MUL, HIST_ALPHA_BONUS; `search.ts` rewardQuiet, updateHistories, raiseHistories, search.
+Used in: `history.ts` header, bonusAt, observeQuietHist; `movepick.ts` header, quietScore; `params.ts` THREAT_HISTORY, HIST_BONUS_MUL, HIST_ALPHA_BONUS; `search.ts` rewardQuiet, updateHistories, raiseHistories, search.
 <!-- /used-in -->
 - 1983, Schaeffer, *The History Heuristic*, ICCA Journal 6(3): a counter per from- and to-square, raised for each move
   that proves best by an amount that grows with depth (secondary; the journal is closed).
@@ -464,23 +464,9 @@ Used in: `search.ts` updateHistories.
 - 2025-03-30, Weiss 95b0951 UpdateHistory: each move of the best move's kind tried before it takes the malus.
 - 2026-08-13, Weiss c735b8f Malus: min(693, 532 d − 163), a slope and cap apart from the bonus's.
 
-## History_Leaf_Pruning
-<!-- used-in -->
-Used in: `params.ts` HIST_PRUNE_DEPTH, PRUNE_BASE; `search.ts` search.
-<!-- /used-in -->
-- 2006 ⚠, Toga II 1.2.1a search_full.cpp full_search: at a non-PV node of depth 4 or less, not in check, an
-  unextended move whose fail-high ratio is under a third of the 70% history threshold, a quarter at depth 4, is
-  skipped.
-- 2015-10-21, Stockfish 4eca981e search: at depth 3 or less, a quiet move is skipped when its history by piece and
-  to-square and its counter-move history are both negative.
-- 2020-10-09, Ethereal 12.75 search: past the killers and the counter move, a quiet move whose counter-move or
-  follow-up history is under that table's limit is skipped, at a reduced depth of 3, or 2 when improving.
-- 2024-06-11, Ethereal 0e47e9b search: one limit for both tables, −1000, or −2500 when improving, at the same reduced
-  depths.
-
 ## Improving
 <!-- used-in -->
-Used in: `params.ts` RFP_DEPTH, LMP_DEPTH, FUT_DEPTH, HIST_PRUNE_DEPTH, LMR_MIN_DEPTH; `search.ts` search.
+Used in: `params.ts` RFP_DEPTH, LMP_DEPTH, LMR_MIN_DEPTH; `search.ts` search.
 <!-- /used-in -->
 - 2013-07-29, Stockfish 5ee16a18 search: improving holds when the static eval is at or above that of two plies back;
   it picks the row of move-count pruning margins.
@@ -782,7 +768,7 @@ Used in: `movepick.ts` header.
 
 ## Move_Ordering
 <!-- used-in -->
-Used in: `movepick.ts` header, nextMove; `params.ts` PROMO_NOISY.
+Used in: `movepick.ts` header, pickedHist, nextMove; `params.ts` PROMO_NOISY.
 <!-- /used-in -->
 - 1967, Greenblatt, Eastlake & Crocker, *The Greenblatt Chess Program*, AFIPS Fall Joint Computer Conference: Mac Hack
   VI's plausible-move generator scores each legal move, and the search takes the best-scored ones first, to a set width
@@ -798,7 +784,7 @@ Used in: `movepick.ts` header, nextMove; `params.ts` PROMO_NOISY.
 
 ## Null_Move_Pruning
 <!-- used-in -->
-Used in: `params.ts` NMP_CUT_NODE, NMP_EVAL_MARGIN, NMP_STATIC; `search.ts` search.
+Used in: `params.ts` NMP_CUT_NODE, NMP_STATIC; `search.ts` search.
 <!-- /used-in -->
 - 1989, Beal, *Experiments with the null move*, Advances in Computer Chess, vol. 5: a null move in the quiescence
   search, with R = 1; the book is closed.
@@ -967,7 +953,7 @@ Used in: `explain.ts` header, explainQsearch; `params.ts` QS_DELTA; `search.ts` 
 
 ## Razoring
 <!-- used-in -->
-Used in: `params.ts` RAZOR_DEPTH, RAZOR_DROP; `search.ts` search.
+Used in: `params.ts` RAZOR_DEPTH; `search.ts` search.
 <!-- /used-in -->
 - 1974, MASTER, as Hayes & Levy, *The World Computer Chess Championship, Stockholm 1974*, 1976, p. 81, report it
   (secondary): a move is searched further only when its static value beats the backed-up value, within an error
@@ -1167,7 +1153,7 @@ Used in: `eval.ts` header, evalWith; `explain-trace.ts` header; `params.ts` TEMP
 
 ## Threat_History
 <!-- used-in -->
-Used in: `history.ts` header, attackedAt, threatsAt; `movepick.ts` quietScore; `params.ts` THREAT_HISTORY, CAPTURE_THREATS; `search.ts` rewardQuiet, search.
+Used in: `history.ts` header, attackedAt, threatsAt; `movepick.ts` quietScore; `params.ts` THREAT_HISTORY, CAPTURE_THREATS; `search.ts` rewardQuiet.
 <!-- /used-in -->
 - 2021-11-24, Koivisto 2bce075 SearchData th, mainThreat: a quiet history by side, the square of the opponent's main
   threat, and the move's from- and to-square; the message credits the idea to Connor, Seer's author.

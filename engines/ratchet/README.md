@@ -39,8 +39,7 @@ invariants that span files.
 - **Window gate.** On the plain configuration with the table off, every windowed search is in
   Fishburn's relation to the full-window value (`test/window.ts`). The plain configuration is every
   `off` value of the flag map (`tools/texel/maps/ratchet-flags.json`).
-- **Determinism.** `go(depth)` empties the TT, the histories and the correction history first, so its node signature depends
-  only on the build and the position. `goClock` keeps them all between the moves of a game.
+- **Determinism.** `go(depth)` empties the TT, the histories (including the online running-EMA `|hist|` normalizer state in `history.ts`), and the correction history first, so its node signature depends only on the build and the position. `goClock` keeps them all between the moves of a game.
 - **Stats hooks.** A hook that counts for a read is inside `if (isDefined(STATS))` and computes its arguments
   there, so a build without `STATS` holds none of it. Only `tools/build.sh`'s stats and shadow modes define `STATS`,
   and only `stats.ts` (and `shadow.ts` over it) imports `core/stat.ts`. A hook writes only that store, so the stats

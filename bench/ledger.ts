@@ -352,11 +352,6 @@ function redFlags(runs: Run[]): void {
     if (cap > 60) flags.push(`SATURATED NMP_EVAL_MAX: ${f(cap, 1)}% at cap at ${last.label}`);
     if (zero > 60) flags.push(`DEAD-ZONE NMP eval reduction: ${f(zero, 1)}% at 0 at ${last.label}`);
   }
-  const rzrTrig = total(last.led.pre, (c) => c.razorTrig);
-  if (rzrTrig > 0) {
-    const drop = (100 * total(last.led.pre, (c) => c.razorDrop)) / rzrTrig;
-    if (drop < 1.0) flags.push(`LOW-LEVERAGE RAZOR_DROP: ${f(drop, 2)}% of razor triggers at ${last.label}`);
-  }
   const pcElig = total(last.led.pre, (c) => c.probcutElig);
   if (pcElig > 0) {
     const pcCut = (100 * total(last.led.pre, (c) => c.probcutCut)) / pcElig;
@@ -1132,17 +1127,6 @@ function deadZoneSummary(runs: Run[]): void {
       const lev = (100 * total(last.led.pre, (c) => c.rfpFlips[t])) / rfpElig;
       row("Pre-loop", name, `${f(lev, 2)}%`, `of ${rfpElig} elig`, lev < 1.0 ? "low-leverage" : "active");
     });
-  }
-  const rzrTrig = total(last.led.pre, (c) => c.razorTrig);
-  if (rzrTrig > 0) {
-    const drop = (100 * total(last.led.pre, (c) => c.razorDrop)) / rzrTrig;
-    row(
-      "Pre-loop",
-      "RAZOR_DROP",
-      `${f(drop, 2)}% of trig`,
-      `${total(last.led.pre, (c) => c.razorDrop)} drops`,
-      drop < 1 ? "low-leverage" : "active",
-    );
   }
   const nmpFire = total(last.led.pre, (c) => c.nmpFire);
   if (nmpFire > 0) {

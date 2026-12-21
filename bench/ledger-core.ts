@@ -28,17 +28,7 @@ export const DEPTH_BAND_NAMES = ["d1-2", "d3-4", "d5-7", "d8+"] as const;
 export const EVAL_DIFF_NAMES = ["none", "<-50", "-50..-20", "-20..0", "0..20", "20..50", ">50"] as const;
 export const CORR_ABS_NAMES = ["0..15", "16..31", "32..63", "64+"] as const;
 
-export const LMR_TERMS = [
-  "base",
-  "earlyStage",
-  "ttNoisy",
-  "hist",
-  "nonPv",
-  "notImp",
-  "cutNode",
-  "failHigh",
-  "alphaRaise",
-] as const;
+export const LMR_TERMS = ["base", "ttNoisy", "hist", "nonPv", "notImp", "cutNode", "failHigh"] as const;
 
 export const SE_OUTCOMES = ["ext+1", "ext+2", "ext+3", "multicut", "negBeta", "negCut", "negAlpha", "zero"] as const;
 
@@ -96,14 +86,12 @@ export interface SearchParams {
   RAZOR_DEPTH: number;
   RAZOR_QS_DEPTH: number;
   RAZOR_MARGIN: number;
-  RAZOR_DROP: number;
   NMP_DEPTH: number;
   NMP_BASE: number;
   NMP_DEPTH_MUL: number;
   NMP_EVAL_DIV: number;
   NMP_EVAL_MAX: number;
   NMP_CUT_NODE: number;
-  NMP_EVAL_MARGIN: number;
   NMP_STATIC: number;
   NMP_STATIC_BASE: number;
   NMP_STATIC_PER: number;
@@ -117,7 +105,6 @@ export interface SearchParams {
   SE_MARGIN: number;
   SE_MARGIN_DIV: number;
   SE_DOUBLE_MARGIN: number;
-  SE_DOUBLE_MAX: number;
   SE_TRIPLE_MARGIN: number;
   SE_NEG_CUT: number;
   SE_NEG_ALPHA: number;
@@ -127,19 +114,16 @@ export interface SearchParams {
   LMR_NON_PV: number;
   LMR_TT_PV: number;
   LMR_NOT_IMPROVING: number;
-  LMR_EARLY_STAGE: number;
   LMR_HISTORY_STEP: number;
-  LMR_HISTORY_DIV: number;
   LMR_HISTORY_MAX: number;
   LMR_CUT_NODE: number;
   LMR_TT_NOISY: number;
   LMR_FAIL_HIGH: number;
   LMR_FAIL_HIGH_COUNT: number;
-  LMR_ALPHA_RAISE: number;
   LMR_NOISY_MIN_DEPTH: number;
   LMR_NOISY_BASE: number;
   LMR_NOISY_DIV: number;
-  LMR_NOISY_HISTORY_DIV: number;
+  LMR_NOISY_HISTORY_STEP: number;
   LMR_DEEPER: number;
   LMR_SHALLOWER: number;
 }
@@ -152,14 +136,12 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "RAZOR_DEPTH",
   "RAZOR_QS_DEPTH",
   "RAZOR_MARGIN",
-  "RAZOR_DROP",
   "NMP_DEPTH",
   "NMP_BASE",
   "NMP_DEPTH_MUL",
   "NMP_EVAL_DIV",
   "NMP_EVAL_MAX",
   "NMP_CUT_NODE",
-  "NMP_EVAL_MARGIN",
   "NMP_STATIC",
   "NMP_STATIC_BASE",
   "NMP_STATIC_PER",
@@ -173,7 +155,6 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "SE_MARGIN",
   "SE_MARGIN_DIV",
   "SE_DOUBLE_MARGIN",
-  "SE_DOUBLE_MAX",
   "SE_TRIPLE_MARGIN",
   "SE_NEG_CUT",
   "SE_NEG_ALPHA",
@@ -183,19 +164,16 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "LMR_NON_PV",
   "LMR_TT_PV",
   "LMR_NOT_IMPROVING",
-  "LMR_EARLY_STAGE",
   "LMR_HISTORY_STEP",
-  "LMR_HISTORY_DIV",
   "LMR_HISTORY_MAX",
   "LMR_CUT_NODE",
   "LMR_TT_NOISY",
   "LMR_FAIL_HIGH",
   "LMR_FAIL_HIGH_COUNT",
-  "LMR_ALPHA_RAISE",
   "LMR_NOISY_MIN_DEPTH",
   "LMR_NOISY_BASE",
   "LMR_NOISY_DIV",
-  "LMR_NOISY_HISTORY_DIV",
+  "LMR_NOISY_HISTORY_STEP",
   "LMR_DEEPER",
   "LMR_SHALLOWER",
 ];
@@ -977,7 +955,7 @@ export class LedgerAccumulator {
     // Pre-loop pruning checks (skip excluded searches for RFP/Razor/NMP; match search.ts lines 1040-1305)
     let rfpFired = false;
     let razorCut = false;
-    let depthAfterRazor = depth;
+    const depthAfterRazor = depth;
     if (!pv && !excl) {
       // 1. RFP
       if (depth <= p.RFP_DEPTH && pruneEval < MATE_IN_MAX) {
@@ -1043,7 +1021,6 @@ export class LedgerAccumulator {
           if (completed) {
             const didCut = cutType === S.C_RAZOR;
             const didFail = (preFlags & S.PF_RAZOR_FAIL) !== 0;
-            const didDrop = (preFlags & S.PF_RAZOR_DROP) !== 0;
             if (!didCut && !didFail) this.invariants.razorMismatch++;
             if (didCut) {
               razorCut = true;
@@ -1056,10 +1033,6 @@ export class LedgerAccumulator {
               }
             } else {
               pre.razorFail++;
-              if (didDrop) {
-                pre.razorDrop++;
-                depthAfterRazor = Math.max(1, depth - 1);
-              }
             }
           }
         } else if (completed && (cutType === S.C_RAZOR || (preFlags & S.PF_RAZOR_FAIL) !== 0)) {
@@ -1079,16 +1052,13 @@ export class LedgerAccumulator {
       ) {
         pre.nmpElig++;
         this.game.nmpElig++;
-        const gPruneMargin = pruneEval >= beta + p.NMP_EVAL_MARGIN;
+        const gPruneMargin = pruneEval >= beta;
         const gStaticEq = pruneEval >= staticEval;
         const gStaticGate =
           p.NMP_STATIC === 0 || staticEval >= beta + p.NMP_STATIC_BASE - p.NMP_STATIC_PER * depthAfterRazor;
         const fire = gPruneMargin && gStaticEq && gStaticGate;
         if (!fire) {
-          if (!gPruneMargin && gStaticEq && gStaticGate) {
-            pre.nmpBlockPruneMargin++;
-            if (pruneEval >= beta) pre.nmpNearMargin++;
-          }
+          if (!gPruneMargin && gStaticEq && gStaticGate) pre.nmpBlockPruneMargin++;
           if (gPruneMargin && !gStaticEq && gStaticGate) pre.nmpBlockStaticEq++;
           if (gPruneMargin && gStaticEq && !gStaticGate) pre.nmpBlockStaticGate++;
         } else {
@@ -1154,7 +1124,6 @@ export class LedgerAccumulator {
     const w1 = w[lmrAt + 1];
     const depth = w1 & 255;
     const played = (w1 >>> 8) & 255;
-    const picked = (w1 >>> 16) & 255;
     const flags = w[lmrAt + 3];
     const noisy = (flags & S.L_NOISY) !== 0;
     const pv = (flags & S.L_PV) !== 0;
@@ -1163,7 +1132,6 @@ export class LedgerAccumulator {
     const cut = (flags & S.L_CUT) !== 0;
     const ttNoisy = (flags & S.L_TT_NOISY) !== 0;
     const w4 = w[lmrAt + 4];
-    const raises = w4 & 0xffff;
     const fhCount = w4 >>> 16;
     const sumLogged = w[lmrAt + 5];
     const histTermLogged = w[lmrAt + 6];
@@ -1181,31 +1149,21 @@ export class LedgerAccumulator {
     const redScore = w[lwAt + 10];
     const resNodes = rLogged > 0 && (outBits & S.O_RESEARCH) !== 0 ? Math.max(0, moveNodes - redNodes) : 0;
 
-    // Exact fail-closed recomputation of every LMR term
+    // Exact fail-closed recomputation of every shared r256 term
     const idx = (Math.min(depth, 63) << 6) | Math.min(played, 63);
     const tBase = noisy ? this.lmrTbl.noisy[idx] : this.lmrTbl.quiet[idx];
-    const tEarly = !noisy && picked < STAGE_QUIET ? -p.LMR_EARLY_STAGE : 0;
     const tTtNoisy = !noisy && ttNoisy ? p.LMR_TT_NOISY : 0;
-    const histCap = p.LMR_HISTORY_STEP * p.LMR_HISTORY_MAX;
-    let histTermCalc: number;
-    if (noisy) {
-      const steps = Math.max(
-        -p.LMR_HISTORY_MAX,
-        Math.min(p.LMR_HISTORY_MAX, Math.trunc(hist / p.LMR_NOISY_HISTORY_DIV)),
-      );
-      histTermCalc = p.LMR_HISTORY_STEP * steps;
-    } else {
-      histTermCalc = Math.max(-histCap, Math.min(histCap, Math.trunc((p.LMR_HISTORY_STEP * hist) / p.LMR_HISTORY_DIV)));
-    }
+    const histCap = p.LMR_HISTORY_MAX << 8;
+    const histStep = noisy ? p.LMR_NOISY_HISTORY_STEP : p.LMR_HISTORY_STEP;
+    const histTermCalc = Math.max(-histCap, Math.min(histCap, (histStep * hist) >> 8));
     const tHist = -histTermCalc;
     const tNonPv = !pv && !(p.LMR_TT_PV !== 0 && ttPv) ? p.LMR_NON_PV : 0;
     const tNotImp = !improving ? p.LMR_NOT_IMPROVING : 0;
     const tCut = cut ? p.LMR_CUT_NODE : 0;
     const tFailHigh = fhCount > p.LMR_FAIL_HIGH_COUNT ? p.LMR_FAIL_HIGH : 0;
-    const tAlphaRaise = raises * p.LMR_ALPHA_RAISE;
 
-    const termVals = [tBase, tEarly, tTtNoisy, tHist, tNonPv, tNotImp, tCut, tFailHigh, tAlphaRaise];
-    const sumCalc = tBase + tEarly + tTtNoisy + tHist + tNonPv + tNotImp + tCut + tFailHigh + tAlphaRaise;
+    const termVals = [tBase, tTtNoisy, tHist, tNonPv, tNotImp, tCut, tFailHigh];
+    const sumCalc = tBase + tTtNoisy + tHist + tNonPv + tNotImp + tCut + tFailHigh;
     if (histTermCalc !== histTermLogged) this.invariants.lmrHistMismatch++;
     if (sumCalc !== sumLogged) this.invariants.unattributedLmrSum++;
     const rCalc = Math.min(depth - 2, Math.max(sumCalc >> 8, 0));
@@ -1300,7 +1258,6 @@ export class LedgerAccumulator {
     const sv = w[at + 5];
     const alpha = w[at + 6];
     const beta = w[at + 7];
-    const doubleBefore = w[at + 8];
     const exclNodes = w[at + 9];
 
     // Fail-closed recomputation
@@ -1310,17 +1267,10 @@ export class LedgerAccumulator {
     let multicutCalc = false;
     let extCalc = 0;
     let outIdx = 7; // zero
-    let doubleCapHit = false;
     if (sv < sBetaLogged) {
       if (!pv && sBetaLogged - sv > p.SE_DOUBLE_MARGIN) {
-        if (doubleBefore <= p.SE_DOUBLE_MAX) {
-          extCalc = !tNoisy && sBetaLogged - sv > p.SE_TRIPLE_MARGIN ? 3 : 2;
-          outIdx = extCalc === 3 ? 2 : 1;
-        } else {
-          doubleCapHit = true;
-          extCalc = 1;
-          outIdx = 0;
-        }
+        extCalc = !tNoisy && sBetaLogged - sv > p.SE_TRIPLE_MARGIN ? 3 : 2;
+        outIdx = extCalc === 3 ? 2 : 1;
       } else {
         extCalc = 1;
         outIdx = 0;
@@ -1348,7 +1298,6 @@ export class LedgerAccumulator {
     cell.n++;
     cell.exclN += exclNodes;
     cell.out[outIdx]++;
-    if (doubleCapHit) cell.doubleCapHits++;
     const singGap = sBetaLogged - sv;
     cell.gapSingular[vBin(singGap)]++;
     if (sv < sBetaLogged) {

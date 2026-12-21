@@ -31,6 +31,13 @@ import { pawnAttacks } from "./geometry";
 import { pawnKey } from "./state";
 
 const HIST_MAX = 16384;
+/** online running-EMA |hist| normalizer: 1024-sample window, 1/256 output scale clamped to ±4x mean */
+const HIST_EMA_SHIFT = 10;
+const HIST_EMA_INIT = 2048;
+const HIST_EMA_FLOOR = 1024;
+const HIST_NORM_MAX = 1024;
+let quietHistEma: i32 = HIST_EMA_INIT << HIST_EMA_SHIFT;
+let capHistEma: i32 = HIST_EMA_INIT << HIST_EMA_SHIFT;
 
 /** (from attacked << 1 | to attacked) * 8192 + side * 4096 + (from | to << 6); butterflyIndex gives it */
 export const butterfly = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * 4 * 2 * 4096));
@@ -58,6 +65,8 @@ export function clearHistory(): void {
   for (let i = 0; i < 1024 * 1024; i++) contHist[i] = 0;
   for (let i = 0; i < 4 * 16 * 64 * 8; i++) captureHist[i] = 0;
   for (let i = 0; i < MAX_PLY + 2; i++) killers[i] = 0;
+  quietHistEma = HIST_EMA_INIT << HIST_EMA_SHIFT;
+  capHistEma = HIST_EMA_INIT << HIST_EMA_SHIFT;
 }
 
 /** the bonus for the move that cut at `depth`, Weiss c735b8f Bonus. Feature: History_Heuristic. */
@@ -161,4 +170,43 @@ function makeThreats(p: i32): u64 {
 /** ridge-damped clamped step on a preloaded history entry `e`, avoiding a second table load */
 @inline export function clampHist(v: i32): i16 {
   return <i16>max(-HIST_MAX, min(HIST_MAX, v));
+}
+
+/** read-only normalization of a quiet ordering score into [-1024, +1024] (256 = 1x running mean |hist|) */
+@inline export function normQuietHist(h: i32): i32 {
+  const scale = max(HIST_EMA_FLOOR, quietHistEma >> HIST_EMA_SHIFT);
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+}
+
+/**
+ * Deterministic online running-EMA |hist| normalization for quiet search readers (Ratchet's own form; raw unnormalized
+ * multi-table sums in Ethereal 12.75 and Clockwork 641d9f5 drift across depths and time controls and are not taken).
+ * Returns a clamped 1/256-scale score in [-1024, +1024], where 256 equals one running mean |hist|.
+ * Feature: History_Heuristic.
+ */
+@inline export function observeQuietHist(h: i32): i32 {
+  if (isDefined(SHADOW)) {
+    if (!shadowActive()) quietHistEma += abs(h) - (quietHistEma >> HIST_EMA_SHIFT);
+  } else {
+    quietHistEma += abs(h) - (quietHistEma >> HIST_EMA_SHIFT);
+  }
+  const scale = max(HIST_EMA_FLOOR, quietHistEma >> HIST_EMA_SHIFT);
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+}
+
+/** read-only normalization of a capture history score into [-1024, +1024] (256 = 1x running mean |captureHist|) */
+@inline export function normCapHist(h: i32): i32 {
+  const scale = max(HIST_EMA_FLOOR, capHistEma >> HIST_EMA_SHIFT);
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+}
+
+/** observes one capture history score in the online EMA and returns its normalized value in [-1024, +1024] */
+@inline export function observeCapHist(h: i32): i32 {
+  if (isDefined(SHADOW)) {
+    if (!shadowActive()) capHistEma += abs(h) - (capHistEma >> HIST_EMA_SHIFT);
+  } else {
+    capHistEma += abs(h) - (capHistEma >> HIST_EMA_SHIFT);
+  }
+  const scale = max(HIST_EMA_FLOOR, capHistEma >> HIST_EMA_SHIFT);
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
 }
