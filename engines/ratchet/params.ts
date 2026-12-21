@@ -693,14 +693,14 @@ export const LMP_BASE = 896;
 export const LMP_PER_DEPTH_SQ = 216;
 
 /**
- * Futility on the shared reduced depth `effDepth = max(0, depth - 1 - (r256 >> 8))` (Ethereal 0e47e9b search) with a
- * continuous normalized-history margin `(hNorm * FUT_HIST) >> 8` (cp per 1x running mean |hist|, Ratchet's own form;
- * Ethereal 12.75's hard FutilityPruningHistoryLimit cliff and standalone History_Leaf_Pruning are not taken).
- * Feature: Futility_Pruning.
+ * Futility on the fractional shared reduced depth `eff256 = ((depth - 1) << 8) - r256` (Ethereal 0e47e9b search)
+ * with continuous margin `max(0, FUT_BASE + ((FUT_PER_DEPTH * eff256) >> 8) + ((hNorm * FUT_HIST) >> 8))`
+ * (Ratchet's own form; integer-truncated `effDepth`, Ethereal 12.75's hard FutilityPruningHistoryLimit cliff, and
+ * standalone History_Leaf_Pruning are not taken). Feature: Futility_Pruning.
  */
 export const FUT_DEPTH = 8;
-export const FUT_BASE = 126;
-export const FUT_PER_DEPTH = 137;
+export const FUT_BASE = 250;
+export const FUT_PER_DEPTH = 80;
 export const FUT_HIST = 48;
 
 /**
@@ -824,9 +824,9 @@ export const HIST_DEEP_MARGIN = 54;
 export const CAPTURE_THREATS = 1;
 
 /**
- * 1: the move six plies back orders quiets and takes their bonus, Clockwork 3dd022c History::get_conthist and
- * update_quiet_stats; 0 turns it off. It stays out of the history sum that pruning and reductions read, as the 4-ply
- * table does. Stockfish 7cdd5e89 update_continuation_histories gives this table a smaller bonus, the form not taken.
+ * 1: the move six plies back joins the unified 6-table quiet score read by ordering, pruning, and LMR, and takes
+ * residual updates (Clockwork 3dd022c History::get_conthist and update_quiet_stats); 0 turns it off.
+ * Stockfish 7cdd5e89 update_continuation_histories gives this table a smaller independent bonus, the form not taken.
  * Feature: History_Heuristic#Continuation_History.
  */
 export const CONT6 = 1;

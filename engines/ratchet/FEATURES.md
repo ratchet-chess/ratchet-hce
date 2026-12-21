@@ -430,7 +430,7 @@ Used in: `history.ts` header, captureThreatsAt; `movepick.ts` captureIndex; `par
 
 ## History_Heuristic#Continuation_History
 <!-- used-in -->
-Used in: `history.ts` header, gravityFrom; `movepick.ts` quietScore; `params.ts` CONT6, HIST_PRIOR_MALUS, HIST_PRIOR_BONUS_DEPTH; `search.ts` rewardQuiet, rewardPrior, search.
+Used in: `history.ts` header; `movepick.ts` quietScore; `params.ts` CONT6, HIST_PRIOR_MALUS, HIST_PRIOR_BONUS_DEPTH; `search.ts` rewardQuiet, rewardPrior, search.
 <!-- /used-in -->
 - 2015-03-12, Stockfish 13c11f40 CounterMovesHistoryStats: counter-move history, a piece and to-square table for each
   piece and square of the last move, summed with the main history to order quiets.

@@ -481,6 +481,51 @@ function isRootSkipped(m: i32): bool {
   return false;
 }
 
+/** node-constant 1/256-ply reduction terms shared across futility (`eff256`), LMR (`r`), and shadow probes */
+@inline export function lmrNodeBase(pvNode: bool, tPv: bool, improving: bool, cutNode: bool): i32 {
+  return (
+    (!pvNode && !(LMR_TT_PV != 0 && tPv) ? LMR_NON_PV : 0) +
+    (!improving ? LMR_NOT_IMPROVING : 0) +
+    (cutNode ? LMR_CUT_NODE : 0)
+  );
+}
+
+/** clamped 1/256-ply history reduction term from EMA-normalized `hNorm` */
+@inline export function lmrHistTerm(noisy: bool, hNorm: i32): i32 {
+  const cap = LMR_HISTORY_MAX << 8;
+  const step = noisy ? LMR_NOISY_HISTORY_STEP : LMR_HISTORY_STEP;
+  return max(-cap, min(cap, (step * hNorm) >> 8));
+}
+
+/** single shared 1/256-ply reduction core (`r256`) read by futility (`eff256`), LMR (`r`), and shadow probes */
+@inline export function reduction256(
+  depth: i32,
+  moveNum: i32,
+  noisy: bool,
+  tNoisy: bool,
+  nodeTerm: i32,
+  failHighCount: i32,
+  histTerm: i32,
+): i32 {
+  const idx = (min(depth, 63) << 6) | min(moveNum, 63);
+  return (
+    <i32>(noisy ? LMR_NOISY_TBL[idx] : LMR_QUIET_TBL[idx]) +
+    (!noisy && tNoisy ? LMR_TT_NOISY : 0) +
+    nodeTerm +
+    (failHighCount > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
+    histTerm
+  );
+}
+
+/** fractional 1/256-ply futility test from shared `r256` and EMA-normalized `hNorm` */
+@inline export function futilityPrunes(depth: i32, r256: i32, hNorm: i32, pruneEval: i32, alpha: i32): bool {
+  if (FUT_DEPTH < 0) return false;
+  const eff256 = ((depth - 1) << 8) - r256;
+  if (eff256 > (FUT_DEPTH << 8)) return false;
+  const margin = max(0, FUT_BASE + ((FUT_PER_DEPTH * eff256) >> 8) + ((hNorm * FUT_HIST) >> 8));
+  return pruneEval + margin <= alpha;
+}
+
 export function initSearch(): void {
   for (let i = 1; i < 64; i++) LN[i] = <i32>Math.round(Math.log(<f64>i) * 256);
   for (let d = 0; d < 64; d++) {
@@ -594,11 +639,10 @@ export function setKnownCheck(chk: bool, key: u64): void {
 }
 
 /**
- * Decoupled Tier-2 clamped-logit quiet history (Ratchet's own form): Tier 1 (`bf`, `c1`, `c2`, which search's `hist`
- * reads for LMR and pruning) keeps gravity and continuation gravityFrom (Ethereal 0e47e9b update_history,
- * Stash 93a6d5f update_piece_hist_entry), while Tier 2 (`pawn`, `c4`, `c6`, ordering only) learns the clamped-logit
- * residual on `s6` with decoupled per-table steps and ridge decay. Not taken: independent per-table gravity on Tier 2
- * and updating Tier 1 via joint logit (which shifts search's tuned LMR and pruning distribution).
+ * Decoupled Tier-2 clamped-logit quiet history (Ratchet's own form): Tier 1 (`bf`, `c1`, `c2`) keeps gravity and
+ * continuation average-base decay (Ethereal 0e47e9b update_history, Stash 93a6d5f update_piece_hist_entry), while
+ * Tier 2 (`pawn`, `c4`, `c6`) learns the clamped-logit residual on the unified 6-table sum `s6` read by ordering,
+ * pruning, and LMR via EMA normalization. Not taken: independent per-table gravity on Tier 2 and Tier-1 logit updates.
  * Features: History_Heuristic, Threat_History, Pawn_History, History_Heuristic#Continuation_History.
  */
 function rewardQuiet(m: i32, bonus: i32, threats: u64, cm: i32, fm: i32, f4: i32, f6: i32): void {
@@ -1360,11 +1404,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   const fm = ssCont[p + SS - 2];
   initPicker(p, tMove, killers[p], cm, fm, ssCont[p + SS - 4], CONT6 != 0 ? ssCont[p + SS - 6] : -1);
   const tNoisy = tMove != 0 && isNoisy(tMove);
-  // Node-constant 1/256-ply reduction terms shared across move pruning (`effDepth`) and LMR (`r`).
-  const lmrNodeTerm =
-    (!pvNode && !(LMR_TT_PV != 0 && ttEntryPv(tt)) ? LMR_NON_PV : 0) +
-    (!improving ? LMR_NOT_IMPROVING : 0) +
-    (cutNode ? LMR_CUT_NODE : 0);
+  const lmrNodeTerm = lmrNodeBase(pvNode, ttEntryPv(tt), improving, cutNode);
   ssFailHigh[p + 1] = 0;
   let best = -INF;
   let bestMove = 0;
@@ -1404,7 +1444,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           statSet(X_PAWN + p, pawnHistIndex(pt));
         }
         const lmpFires = canPrune && !check && depth <= LMP_DEPTH && played >= LMP[(improving ? LMP_ROW : 0) + depth];
-        let effDepth = 0;
+        let effBin = 0;
         if (played != 0) {
           // Match the non-STATS EMA update set exactly: only observe when LMP does not cut and a reader uses hist.
           if (lmpFires) {
@@ -1413,33 +1453,24 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             hist = observeQuietHist(rawHist);
           }
           if (canPrune || depth >= LMR_MIN_DEPTH) {
-            const histCap = LMR_HISTORY_MAX << 8;
-            histTerm = max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) >> 8));
-            r256 =
-              <i32>LMR_QUIET_TBL[(min(depth, 63) << 6) | min(played + 1, 63)] +
-              (tNoisy ? LMR_TT_NOISY : 0) +
-              lmrNodeTerm +
-              (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
-              histTerm;
-            effDepth = max(0, depth - 1 - (r256 >> 8));
+            histTerm = lmrHistTerm(false, hist);
+            r256 = reduction256(depth, played + 1, false, tNoisy, lmrNodeTerm, ssFailHigh[p + 1], histTerm);
+            effBin = max(0, (((depth - 1) << 8) - r256) >> 8);
           }
         }
         if (canPrune) {
+          const futFires = !check && futilityPrunes(depth, r256, hist, pruneEval, alpha);
           let mpWord2 = 0;
           if (statLogs(K_MOVE_PRUNE)) {
             const at = statRecord(K_MOVE_PRUNE, 0);
             statSet(X_MOVE_PRUNE + p, at);
             if (at >= 0) {
-              mpWord2 = min(depth, 63) | (min(effDepth, 63) << 6) | (min(played, 255) << 12) | ((picked & 15) << 20);
+              mpWord2 = min(depth, 63) | (min(effBin, 63) << 6) | (min(played, 255) << 12) | ((picked & 15) << 20);
               let me = (check ? ME_CHECK : 0) | (pvNode ? ME_PV : 0);
               me |= (improving ? ME_IMPROVING : 0) | (cutNode ? ME_CUT : 0) | (pruneEval != staticEval ? ME_TT_ADJ : 0);
               if (givesCheck(m)) me |= ME_GIVES_CHECK;
               if (lmpFires) me |= ME_LMP;
-              if (
-                !check &&
-                effDepth <= FUT_DEPTH &&
-                pruneEval + FUT_BASE + FUT_PER_DEPTH * effDepth + ((hist * FUT_HIST) >> 8) <= alpha
-              ) me |= ME_FUT;
+              if (futFires) me |= ME_FUT;
               if (
                 depth <= SEE_DEPTH &&
                 picked > STAGE_GOOD_NOISY &&
@@ -1479,10 +1510,6 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           const qtAt = statRecord(K_QUIET_TRIED, 0);
           if (qtAt >= 0) {
             const imp = improving ? 1 : 0;
-            const fut =
-              !check &&
-              effDepth <= FUT_DEPTH &&
-              pruneEval + FUT_BASE + FUT_PER_DEPTH * effDepth + ((hist * FUT_HIST) >> 8) <= alpha;
             statWord(qtAt, 1, statGet(X_BUTTERFLY + p));
             statWord(qtAt, 2, pt);
             statWord(qtAt, 3, cm);
@@ -1490,18 +1517,14 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             statWord(qtAt, 5, ssCont[p + SS - 4]);
             statWord(qtAt, 6, CONT6 != 0 ? ssCont[p + SS - 6] : -1);
             statWord(qtAt, 7, statGet(X_PAWN + p));
-            statWord(qtAt, 8, depth | (effDepth << 8));
-            statWord(qtAt, 9, imp | (fut ? 2 : 0) | (played == 0 ? 8 : 0));
+            statWord(qtAt, 8, depth | (effBin << 8));
+            statWord(qtAt, 9, imp | (futFires ? 2 : 0) | (played == 0 ? 8 : 0));
             statWord(qtAt, 10, hist);
           }
-          // futility on shared effDepth with continuous EMA-normalized history margin. Feature: Futility_Pruning.
-          statReach(statBin(S_FUTILITY, effDepth));
-          if (
-            !check &&
-            effDepth <= FUT_DEPTH &&
-            pruneEval + FUT_BASE + FUT_PER_DEPTH * effDepth + ((hist * FUT_HIST) >> 8) <= alpha
-          ) {
-            statFire(statBin(S_FUTILITY, effDepth));
+          // fractional futility on shared r256 with EMA-normalized history margin. Feature: Futility_Pruning.
+          statReach(statBin(S_FUTILITY, effBin));
+          if (futFires) {
+            statFire(statBin(S_FUTILITY, effBin));
             const at = statGet(X_MOVE_PRUNE + p);
             if (at >= 0) {
               statWord(at, 2, mpWord2 | (MP_FUTILITY << 24));
@@ -1618,13 +1641,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         }
         if (played != 0 && depth >= LMR_NOISY_MIN_DEPTH) {
           hist = observeCapHist(rawHist);
-          const histCap = LMR_HISTORY_MAX << 8;
-          histTerm = max(-histCap, min(histCap, (LMR_NOISY_HISTORY_STEP * hist) >> 8));
-          r256 =
-            <i32>LMR_NOISY_TBL[(min(depth, 63) << 6) | min(played + 1, 63)] +
-            lmrNodeTerm +
-            (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
-            histTerm;
+          histTerm = lmrHistTerm(true, hist);
+          r256 = reduction256(depth, played + 1, true, false, lmrNodeTerm, ssFailHigh[p + 1], histTerm);
           const mpAt = statGet(X_MOVE_PRUNE + p);
           if (mpAt >= 0) statWord(mpAt, 5, hist);
         }
@@ -1640,21 +1658,10 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         pt = pieceTo(m);
         if (canPrune || depth >= LMR_MIN_DEPTH) {
           hist = observeQuietHist(rawHist);
-          const histCap = LMR_HISTORY_MAX << 8;
-          histTerm = max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) >> 8));
-          r256 =
-            <i32>LMR_QUIET_TBL[(min(depth, 63) << 6) | min(played + 1, 63)] +
-            (tNoisy ? LMR_TT_NOISY : 0) +
-            lmrNodeTerm +
-            (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
-            histTerm;
+          histTerm = lmrHistTerm(false, hist);
+          r256 = reduction256(depth, played + 1, false, tNoisy, lmrNodeTerm, ssFailHigh[p + 1], histTerm);
           if (canPrune) {
-            const effDepth = max(0, depth - 1 - (r256 >> 8));
-            if (
-              !check &&
-              effDepth <= FUT_DEPTH &&
-              pruneEval + FUT_BASE + FUT_PER_DEPTH * effDepth + ((hist * FUT_HIST) >> 8) <= alpha
-            ) {
+            if (!check && futilityPrunes(depth, r256, hist, pruneEval, alpha)) {
               if (picked == STAGE_QUIET) skipQuiets = true;
               continue;
             }
@@ -1681,13 +1688,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       pt = pieceTo(m);
       if (played != 0 && depth >= LMR_NOISY_MIN_DEPTH) {
         hist = observeCapHist(rawHist);
-        const histCap = LMR_HISTORY_MAX << 8;
-        histTerm = max(-histCap, min(histCap, (LMR_NOISY_HISTORY_STEP * hist) >> 8));
-        r256 =
-          <i32>LMR_NOISY_TBL[(min(depth, 63) << 6) | min(played + 1, 63)] +
-          lmrNodeTerm +
-          (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
-          histTerm;
+        histTerm = lmrHistTerm(true, hist);
+        r256 = reduction256(depth, played + 1, true, false, lmrNodeTerm, ssFailHigh[p + 1], histTerm);
       }
     }
 
@@ -2370,19 +2372,8 @@ function searchRoot(alpha: i32, beta: i32, depth: i32): i32 {
     let r256 = 0;
     if (played != 0 && depth >= (noisy ? LMR_NOISY_MIN_DEPTH : LMR_MIN_DEPTH)) {
       const hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
-      const histCap = LMR_HISTORY_MAX << 8;
-      const lmrIdx = (min(depth, 63) << 6) | min(played + 1, 63);
-      if (noisy) {
-        r256 =
-          <i32>LMR_NOISY_TBL[lmrIdx] - max(-histCap, min(histCap, (LMR_NOISY_HISTORY_STEP * hist) >> 8));
-      } else {
-        r256 =
-          <i32>LMR_QUIET_TBL[lmrIdx] +
-          (tNoisy ? LMR_TT_NOISY : 0) -
-          max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) >> 8));
-      }
-      if (!improving) r256 += LMR_NOT_IMPROVING;
-      if (ssFailHigh[1] > LMR_FAIL_HIGH_COUNT) r256 += LMR_FAIL_HIGH;
+      const nodeTerm = lmrNodeBase(true, false, improving, false);
+      r256 = reduction256(depth, played + 1, noisy, tNoisy, nodeTerm, ssFailHigh[1], lmrHistTerm(noisy, hist));
     }
     ssMove[SS] = m;
     ssCont[SS] = pt << 10;

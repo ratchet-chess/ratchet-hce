@@ -6,7 +6,7 @@
  * Faithful single-site counterfactuals:
  * - `runEntryShadow` skips only the triggering pre-loop site (RFP or RAZOR) at ply `p`, leaving downstream pre-loop
  *   sites (NMP, ProbCut, IIR) and the move loop active.
- * - `runQuietTailShadow` (LMP, FUTILITY), `runMoveShadow` (HIST_PRUNE, SEE_QUIET, SEE_NOISY), and
+ * - `runQuietTailShadow` (LMP, FUTILITY), `runMoveShadow` (killer FUTILITY, SEE_QUIET, SEE_NOISY), and
  *   `runBadNoisyTailShadow` (BAD_NOISY_FUT) keep real picker move order, downstream move-loop pruners, check
  *   extensions, and live LMR + PVS re-search. When downstream pruners absorb every candidate move (`tested == 0`), the
  *   record sets `SF_ABSORBED` with zero shadow nodes spent.
@@ -35,29 +35,11 @@ import {
   BAD_NOISY_FUT_DEPTH,
   BAD_NOISY_FUT_MARGIN,
   CHECK_EXT,
-  FUT_BASE,
-  FUT_DEPTH,
-  FUT_HIST,
-  FUT_PER_DEPTH,
   LMP_DEPTH,
-  LMR_BASE,
-  LMR_CUT_NODE,
   LMR_DEEPER,
-  LMR_DIV,
-  LMR_FAIL_HIGH,
-  LMR_FAIL_HIGH_COUNT,
-  LMR_HISTORY_MAX,
-  LMR_HISTORY_STEP,
   LMR_MIN_DEPTH,
-  LMR_NOISY_BASE,
-  LMR_NOISY_DIV,
-  LMR_NOISY_HISTORY_STEP,
   LMR_NOISY_MIN_DEPTH,
-  LMR_NON_PV,
-  LMR_NOT_IMPROVING,
   LMR_SHALLOWER,
-  LMR_TT_NOISY,
-  LMR_TT_PV,
   PROMO_NOISY,
   SEE_DEPTH,
   SEE_HISTORY,
@@ -68,12 +50,15 @@ import {
   INF,
   LMP,
   LMP_ROW,
-  LN,
   MAX_DEPTH,
   QUIETS_MAX,
   SS,
+  futilityPrunes,
   getRootDepth,
+  lmrHistTerm,
+  lmrNodeBase,
   quietsTried,
+  reduction256,
   search,
   setKnownCheck,
   setRootDepth,
@@ -371,22 +356,8 @@ function evalShadowChild(
   let v = 0;
   let full = true;
   if (depth >= (noisy ? LMR_NOISY_MIN_DEPTH : LMR_MIN_DEPTH)) {
-    const logs = LN[min(depth, 63)] * LN[min(playNum, 63)];
-    const histCap = LMR_HISTORY_MAX << 8;
-    let r256 = 0;
-    if (noisy) {
-      r256 = LMR_NOISY_BASE + logs / LMR_NOISY_DIV - max(-histCap, min(histCap, (LMR_NOISY_HISTORY_STEP * hist) >> 8));
-    } else {
-      r256 =
-        LMR_BASE +
-        logs / LMR_DIV +
-        (tNoisy ? LMR_TT_NOISY : 0) -
-        max(-histCap, min(histCap, (LMR_HISTORY_STEP * hist) >> 8));
-    }
-    if (!pvNode && !(LMR_TT_PV != 0 && tPv)) r256 += LMR_NON_PV;
-    if (!improving) r256 += LMR_NOT_IMPROVING;
-    if (cutNode) r256 += LMR_CUT_NODE;
-    if (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT) r256 += LMR_FAIL_HIGH;
+    const nodeTerm = lmrNodeBase(pvNode, tPv, improving, cutNode);
+    const r256 = reduction256(depth, playNum, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], lmrHistTerm(noisy, hist));
     const r = min(depth - 2, max(r256 >> 8, 0));
     if (r > 0) {
       const reduced = newDepth - r;
@@ -412,7 +383,7 @@ function evalShadowChild(
   return v;
 }
 
-/** Regime 1: faithful single-move shadow (HIST_PRUNE, SEE_QUIET, SEE_NOISY) keeping downstream pruners and live LMR */
+/** Regime 1: faithful single-move shadow (killer FUTILITY, SEE_QUIET, SEE_NOISY) keeping downstream pruners and LMR */
 @global export function runMoveShadow(
   site: i32,
   p: i32,
@@ -614,11 +585,7 @@ function evalShadowChild(
   }
 
   const lmpLimit = depth <= LMP_DEPTH ? LMP[(improving ? LMP_ROW : 0) + depth] : 0;
-  const lmrNodeTerm =
-    (!pvNode && !(LMR_TT_PV != 0 && tPv) ? LMR_NON_PV : 0) +
-    (!improving ? LMR_NOT_IMPROVING : 0) +
-    (cutNode ? LMR_CUT_NODE : 0);
-  const histCap = LMR_HISTORY_MAX << 8;
+  const lmrNodeTerm = lmrNodeBase(pvNode, tPv, improving, cutNode);
   const sMove = ssMove[p + SS];
   const sCont = ssCont[p + SS];
   const sQuiet = ssQuietNumber[p + SS];
@@ -652,22 +619,11 @@ function evalShadowChild(
       // For SH_FUTILITY counterfactuals, LMP remains active on subsequent moves in live search
       if (site == SH_FUTILITY && !check && depth <= LMP_DEPTH && simPlayed >= lmpLimit) break;
     }
-    const logs = LN[min(depth, 63)] * LN[min(simPlayed + 1, 63)];
-    const r256 =
-      LMR_BASE +
-      logs / LMR_DIV +
-      (tNoisy ? LMR_TT_NOISY : 0) +
-      lmrNodeTerm +
-      (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT ? LMR_FAIL_HIGH : 0) -
-      max(-histCap, min(histCap, (LMR_HISTORY_STEP * candHist) >> 8));
-    const effDepth = max(0, depth - 1 - (r256 >> 8));
+    const r256 = reduction256(
+      depth, simPlayed + 1, false, tNoisy, lmrNodeTerm, ssFailHigh[p + 1], lmrHistTerm(false, candHist),
+    );
     // Downstream FUTILITY cuts the quiet loop when site == SH_LMP
-    if (
-      site == SH_LMP &&
-      !check &&
-      effDepth <= FUT_DEPTH &&
-      pruneEval + FUT_BASE + FUT_PER_DEPTH * effDepth + ((candHist * FUT_HIST) >> 8) <= curAlpha
-    ) {
+    if (site == SH_LMP && !check && futilityPrunes(depth, r256, candHist, pruneEval, curAlpha)) {
       if (candPicked == STAGE_QUIET) break;
       continue;
     }

@@ -78,7 +78,7 @@
   {
    "name": "FUT_BASE",
    "min": 30,
-   "max": 225,
+   "max": 400,
    "sources": [
     {
      "file": "params.ts",
