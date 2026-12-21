@@ -11,6 +11,8 @@ export interface Game {
   white: string;
   black: string;
   fen: string;
+  /** all PGN header tags present on the game (e.g. CorpusSource, CorpusSubset, CorpusId, Result) */
+  tags: Record<string, string>;
   /** the moves in UCI notation */
   moves: string[];
   /** the comment after each move, "" if none */
@@ -97,14 +99,15 @@ export function splitGames(pgn: string): string[] {
 export function parseGames(texts: string[], engine: Replayer): Game[] {
   const out: Game[] = [];
   for (const text of texts) {
-    const tag = (t: string) => new RegExp(`^\\[${t} "([^"]*)"\\]`, "m").exec(text)?.[1];
-    const fen = tag("FEN") ?? START_FEN;
+    const tags: Record<string, string> = {};
+    for (const m of text.matchAll(/^\[(\w+) "([^"]*)"\]/gm)) tags[m[1]] = m[2];
+    const fen = tags.FEN ?? START_FEN;
     const body = text.replace(/^\[.*\]\s*$/gm, "");
     const tokens = [...body.matchAll(/\{([^}]*)\}|(\S+)/g)];
     const f = parseFen(fen);
     const board = f.board;
     let side = f.side;
-    const game: Game = { white: tag("White") ?? "", black: tag("Black") ?? "", fen, moves: [], comments: [] };
+    const game: Game = { white: tags.White ?? "", black: tags.Black ?? "", fen, tags, moves: [], comments: [] };
     for (const [, comment, word] of tokens) {
       if (comment !== undefined) {
         if (game.moves.length) game.comments[game.moves.length - 1] = comment.trim();
@@ -119,7 +122,7 @@ export function parseGames(texts: string[], engine: Replayer): Game[] {
       game.comments.push("");
       side ^= 1;
     }
-    if (game.moves.length || tag("FEN")) out.push(game);
+    if (game.moves.length || tags.FEN) out.push(game);
   }
   return out;
 }

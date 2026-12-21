@@ -19,7 +19,8 @@
  *   --per-game           lines: write one binary log per game (`game-00.bin`, ...), for parallel game-ID replay
  *   --workers <n>        worker threads over independent units (default 1; cold/suite/lines units match --workers 1)
  *   --log <kinds>        the record kinds to log, comma-separated numbers (default none: counters only)
- *   --log-words <n>      the log's buffer in words, for one search's records (default 2^25)
+ *   --log-words <n>      the log's buffer in words, for one search's records (default 2^25; 2^26 for --ledger >= 1M)
+ *   --ledger             stream search-decision records in RAM into `ledger-<mode>.json` (no .bin unless --log set)
  *   --suite <files>      cold and kept's positions from an oracle suite (bench/oracle.ts), comma-separated, in place
  *                        of --positions: each run of the suite is one game, so kept empties the tables once per run
  *   --nodes <n>          each search's node limit, as UCI's `go nodes`, in place of --depth: the tables are emptied
@@ -66,6 +67,16 @@ import { Engine, moveToUci } from "../host/wasm.ts";
 import * as slots from "../engines/ratchet/stats-slots.ts";
 import { parseGames, splitGames } from "../tools/pgn.ts";
 import { root } from "./common.ts";
+import {
+  LEDGER_KINDS,
+  LEDGER_VERSION,
+  LedgerAccumulator,
+  WDL_K,
+  loadSearchParams,
+  mergeLedgerSlices,
+  type SearchParams,
+  type UnitLedgerSlice,
+} from "./ledger-core.ts";
 
 // ------------------------------------------------------------------ types
 
@@ -84,6 +95,9 @@ interface Unit {
   unitIndex: number;
   pgnIndex: number;
   from: number;
+  source: string;
+  subset: string;
+  corpusId: string;
   searches: Search[];
   /** path to write this unit's binary log, or "" when logging is off or handled by a shared fd */
   logPath: string;
@@ -108,6 +122,7 @@ interface UnitResult {
   elapsedSec: number;
   slots: [number, number, number, number, number, number][];
   searchRows: string[];
+  ledger?: UnitLedgerSlice;
 }
 
 interface WorkerConfig {
@@ -121,6 +136,8 @@ interface WorkerConfig {
   maskLo: number;
   maskHi: number;
   logging: boolean;
+  ledger: boolean;
+  searchParams: SearchParams | null;
   perGame: boolean;
   suiteMode: boolean;
   shadowActive: boolean;
@@ -185,6 +202,10 @@ function executeUnit(
   const searchRows: string[] = [];
   const ownFd = cfg.logging && sharedLogFd < 0 && unit.logPath ? openSync(unit.logPath, "w") : -1;
   const logFd = ownFd >= 0 ? ownFd : sharedLogFd;
+  const needLogBuf = cfg.logging || cfg.ledger;
+  const ledgerAcc = cfg.ledger
+    ? new LedgerAccumulator(cfg.searchParams!, unit.unitIndex, unit.pgnIndex, unit.source, unit.subset, unit.corpusId)
+    : null;
   let nodes = 0;
   let logWords = 0;
   try {
@@ -193,7 +214,7 @@ function executeUnit(
     }
     for (const s of unit.searches) {
       const expect = runSearch(normal, s, cfg.depth, cfg.nodeLimit);
-      if (cfg.logging) st.logReset(cfg.logWords);
+      if (needLogBuf) st.logReset(cfg.logWords);
       const got = runSearch(statsEngine, s, cfg.depth, cfg.nodeLimit);
       if (got.nodes !== expect.nodes) {
         throw new Error(
@@ -214,15 +235,18 @@ function executeUnit(
           `${JSON.stringify({ run: s.index, index: s.ply, nodes: got.nodes, move: moveToUci(got.move), counts })}\n`,
         );
       }
-      if (!cfg.logging) continue;
+      if (!needLogBuf) continue;
       if (st.logDropped()) {
         throw new Error(`${cfg.mode}: the log is full at (${s.index} ply ${s.ply}); raise --log-words`);
       }
-      if (s.cleared) writeMarker(logFd, slots.K_CLEARED, unit.unitIndex, unit.pgnIndex);
       const log = st.log();
-      writeMarker(logFd, slots.K_SEARCH, s.index, s.ply, log.length, got.nodes & 0x7fffffff);
-      if (log.length > 0) writeSync(logFd, log);
       logWords += log.length;
+      if (ledgerAcc) ledgerAcc.ingestSearch(log, got.nodes);
+      if (cfg.logging) {
+        if (s.cleared) writeMarker(logFd, slots.K_CLEARED, unit.unitIndex, unit.pgnIndex);
+        writeMarker(logFd, slots.K_SEARCH, s.index, s.ply, log.length, got.nodes & 0x7fffffff);
+        if (log.length > 0) writeSync(logFd, log);
+      }
     }
   } finally {
     if (ownFd >= 0) closeSync(ownFd);
@@ -244,6 +268,7 @@ function executeUnit(
     elapsedSec: (performance.now() - t0) / 1000,
     slots: slotOut,
     searchRows,
+    ...(ledgerAcc ? { ledger: ledgerAcc.exportUnit() } : {}),
   };
 }
 
@@ -256,7 +281,7 @@ async function loadPair(cfg: WorkerConfig): Promise<{ normal: Engine; statsEngin
   const st = statsEngine.stats;
   st.statClear();
   st.logMask(cfg.maskLo >>> 0, cfg.maskHi >>> 0);
-  if (cfg.logging) st.logReset(cfg.logWords);
+  if (cfg.logging || cfg.ledger) st.logReset(cfg.logWords);
   if (cfg.shadowActive) {
     statsEngine.shadow.shadowConfig(cfg.shadowRate, cfg.shadowCap, cfg.shadowSites, cfg.shadowDeepRate);
   }
@@ -406,7 +431,10 @@ if (!isMainThread) {
   const kinds = (opt("--log") ?? "").split(",").filter(Boolean).map(Number);
   for (const k of kinds)
     if (!(k >= 0 && k < slots.K_CLEARED)) throw new Error(`a hook's kind is below ${slots.K_CLEARED}, not ${k}`);
-  const logWords = Number(opt("--log-words") ?? 2 ** 25);
+  const ledger = has("--ledger");
+  const nodeLimit = opt("--nodes") ? Number(opt("--nodes")) : 0;
+  const defaultLogWords = ledger && nodeLimit >= 1_000_000 ? 2 ** 26 : 2 ** 25;
+  const logWords = Number(opt("--log-words") ?? defaultLogWords);
   const shadowRate = Number(opt("--shadow-rate") ?? -1);
   const shadowDeepRate = Number(opt("--shadow-deep-rate") ?? shadowRate);
   const shadowCap = Number(opt("--shadow-cap") ?? 2048);
@@ -420,7 +448,6 @@ if (!isMainThread) {
     if (built.status !== 0) throw new Error(`the ${defaultBuild} build failed:\n${built.stdout}${built.stderr}`);
   }
   const normalWasm = opt("--normal") ?? join(root, "build/ratchet.wasm");
-  const nodeLimit = opt("--nodes") ? Number(opt("--nodes")) : 0;
   const suiteFiles = (opt("--suite") ?? "").split(",").filter(Boolean);
   if (suiteFiles.length && modes.includes("lines")) throw new Error("--suite takes cold and kept, not lines");
   if (perGame && (suiteFiles.length > 0 || modes.length !== 1 || modes[0] !== "lines")) {
@@ -455,6 +482,9 @@ if (!isMainThread) {
         unitIndex,
         pgnIndex: -1,
         from: 0,
+        source: "",
+        subset: "",
+        corpusId: "",
         searches,
         logPath: "",
       }));
@@ -464,6 +494,9 @@ if (!isMainThread) {
         unitIndex: i,
         pgnIndex: -1,
         from: 0,
+        source: "",
+        subset: "",
+        corpusId: "",
         searches: [{ index: i, ply: 0, fen, moves: [], cleared: true, fresh: true }],
         logPath: "",
       }));
@@ -474,6 +507,9 @@ if (!isMainThread) {
           unitIndex: 0,
           pgnIndex: -1,
           from: 0,
+          source: "",
+          subset: "",
+          corpusId: "",
           searches: fens.map((fen, i) => ({ index: i, ply: 0, fen, moves: [], cleared: i === 0, fresh: false })),
           logPath: "",
         },
@@ -496,17 +532,32 @@ if (!isMainThread) {
       for (let k = from; k < end; k += plyStep) {
         searches.push({ index: i, ply: k, fen: g.fen, moves: g.moves.slice(0, k), cleared: k === from, fresh: false });
       }
-      return { unitIndex: i, pgnIndex: selected[i].pgnIndex, from, searches, logPath: "" };
+      return {
+        unitIndex: i,
+        pgnIndex: selected[i].pgnIndex,
+        from,
+        source: g.tags.CorpusSource ?? "",
+        subset: g.tags.CorpusSubset ?? "",
+        corpusId: g.tags.CorpusId ?? "",
+        searches,
+        logPath: "",
+      };
     });
   }
 
+  const maskKinds = new Set<number>(kinds);
+  if (ledger) {
+    for (const k of LEDGER_KINDS) maskKinds.add(k);
+    if (shadowRate >= 0) maskKinds.add(slots.K_SHADOW);
+  }
   let maskLo = 0;
   let maskHi = 0;
-  for (const k of kinds) {
+  for (const k of maskKinds) {
     if (k < 32) maskLo |= 1 << k;
     else maskHi |= 1 << (k - 32);
   }
   const logging = kinds.length > 0;
+  const searchParams = ledger ? loadSearchParams() : null;
 
   mkdirSync(out, { recursive: true });
   const commit = spawnSync("git", ["describe", "--always", "--dirty"], { cwd: root, encoding: "utf8" }).stdout.trim();
@@ -516,6 +567,7 @@ if (!isMainThread) {
     ...(nodeLimit ? { nodes: nodeLimit } : { depth }),
     hash,
     ...(workers > 1 ? { workers } : {}),
+    ...(ledger ? { ledger: true } : {}),
     ...(shadowActive ? { shadowRate, shadowDeepRate, shadowCap, shadowSites } : {}),
     ...(pgn ? { pgn, skip, stride, games, plies: allPlies ? "all" : plies, perGame } : {}),
     ...(plyStep > 1 ? { plyStep } : {}),
@@ -552,6 +604,8 @@ if (!isMainThread) {
       maskLo,
       maskHi,
       logging,
+      ledger,
+      searchParams,
       perGame: modePerGame,
       suiteMode: suite.length > 0,
       shadowActive,
@@ -638,6 +692,28 @@ if (!isMainThread) {
     const nodes = results.reduce((a, r) => a + r.nodes, 0);
     const shadowNodes = results.reduce((a, r) => a + r.shadowNodes, 0);
     const words = results.reduce((a, r) => a + r.logWords, 0);
+    if (ledger) {
+      const merged = mergeLedgerSlices(
+        {
+          version: LEDGER_VERSION,
+          commit,
+          mode,
+          nodesLimit: nodeLimit,
+          depthLimit: nodeLimit ? 0 : depth,
+          hash,
+          pgn: pgn ?? "",
+          searches,
+          nodes,
+          shadowNodes,
+          shadowRate,
+          shadowSites,
+          wdlK: WDL_K,
+        },
+        searchParams!,
+        results.map((r) => r.ledger!),
+      );
+      writeFileSync(join(out, `ledger-${mode}.json`), `${JSON.stringify(merged)}\n`);
+    }
     const elapsedSec = Number(((performance.now() - tMode) / 1000).toFixed(2));
     record[mode] = {
       searches,

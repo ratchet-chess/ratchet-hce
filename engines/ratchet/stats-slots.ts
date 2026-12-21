@@ -144,6 +144,32 @@ export const K_SHADOW = 13;
  * 22 ply | rootDepth << 8, 23 preLoopNodes
  */
 export const K_SHADOW_DEEP = 14;
+/**
+ * at a singular extension test (after the excluded search): word 1 entryAt (-1 in check); 2 depth | tDepth << 7 |
+ * phase << 14 | flags (SEF_) << 19 | (ext + 8) << 25; 3 tScore; 4 sBeta; 5 sv; 6 alpha; 7 beta; 8 ssDoubleBefore;
+ * 9 exclNodes; 10 rootDepth; 11 ply
+ */
+export const K_SINGULAR = 15;
+/**
+ * right after K_NODE_ENTRY when enabled: word 1 entryAt; 2 corrAbsSum; 3 corrFastAbs; 4 coldSlow | contWarm << 3 |
+ * hasCont << 4 | diffSrc << 5; 5 evalDiff; 6 rawDiff; 7 corrPawn; 8 corrNonPawn; 9 corrMinor; 10 corrMajor;
+ * 11 corrContVal
+ */
+export const K_NODE_CORR = 16;
+/**
+ * right after an LMR-considered move finishes (paired 1:1 with K_LMR): word 1 lmrAt; 2 entryAt (-1 in check);
+ * 3 redNodes; 4 zwsResNodes; 5 moveNodes; 6 phase | stopped << 5 | excl << 6 | check << 7; 7 finalNewDepth;
+ * 8 baseNewDepth; 9 bestBefore; 10 redScore; 11 alphaBefore
+ */
+export const K_LMR_WORK = 17;
+
+/** K_SINGULAR word 2 flags (bits 19..24) */
+export const SEF_PV = 1;
+export const SEF_CUT = 2;
+export const SEF_TT_PV = 4;
+export const SEF_TT_NOISY = 8;
+export const SEF_MULTICUT = 16;
+export const SEF_CHECK = 32;
 
 /** shadow probe pruning site IDs (low 4 bits of K_SHADOW / K_SHADOW_DEEP word 2) */
 export const SH_RFP = 0;
@@ -200,6 +226,14 @@ export const X_MOVE_PRUNE = 2816;
 export const X_NODE_PRE_NODES = 3072;
 /** by ply (+ 128 when excluded): failed NMP score, or 0 */
 export const X_NODE_NMP_SCORE = 3328;
+/** by ply (0..127): low 32 bits of nodeCount at reduced search start, then reduced-search node delta */
+export const X_LMR_RED = 3584;
+/** by ply (0..127): low 32 bits of nodeCount at LMR re-search start, then ZWS re-search node delta */
+export const X_LMR_RES = 3712;
+/** by ply (0..127): score returned by LMR reduced search */
+export const X_LMR_SCORE = 3840;
+/** by ply (0..127): low 32 bits of nodeCount at singular excluded-search start */
+export const X_SE_START = 3968;
 
 // ---- the last eval's parts, from evalWith: words at X_EVAL plus an E_ offset; the runner reads them after it ----
 

@@ -12,7 +12,7 @@
 import { BISHOP, KING, KNIGHT, MAX_MOVES, MAX_PLY, PAWN, QUEEN, ROOK, movePromo } from "../../core/constants";
 import { generateCaptures, generateMoves } from "../../core/movegen";
 import { bb, halfmove, hash, inCheck, isRepetition, make, ply, side, unmake } from "../../core/position";
-import { contSlot, correction, updateCorrection } from "./correction";
+import { contSlot, correction, fillCorrRecord, updateCorrection } from "./correction";
 import { upcomingRepetition } from "./cycle";
 import { UNITS_PER_CP, evalCached } from "./eval";
 import {
@@ -63,7 +63,9 @@ import {
   C_RAZOR,
   C_RFP,
   K_LMR,
+  K_LMR_WORK,
   K_MOVE_PRUNE,
+  K_NODE_CORR,
   K_NODE_ENTRY,
   K_NODE_EXIT,
   K_QUIET_BEST,
@@ -71,6 +73,7 @@ import {
   K_QUIET_TRIED,
   K_REWARD_CONT,
   K_REWARD_QUIET,
+  K_SINGULAR,
   L_CUT,
   L_FAIL_HIGH,
   L_GIVES_CHECK,
@@ -120,6 +123,12 @@ import {
   PF_RAZOR_DROP,
   PF_RAZOR_FAIL,
   Q_PROBE,
+  SEF_CHECK,
+  SEF_CUT,
+  SEF_MULTICUT,
+  SEF_PV,
+  SEF_TT_NOISY,
+  SEF_TT_PV,
   SH_BAD_NOISY_FUT,
   SH_FUTILITY,
   SH_HIST_PRUNE,
@@ -172,12 +181,16 @@ import {
   X_GEN,
   X_LMR,
   X_LMR_BITS,
+  X_LMR_RED,
+  X_LMR_RES,
+  X_LMR_SCORE,
   X_MOVE_PRUNE,
   X_NESTED,
   X_NODE,
   X_NODE_NMP_SCORE,
   X_NODE_PRE_NODES,
   X_PAWN,
+  X_SE_START,
   X_STAGE_QUIETS,
 } from "./stats-slots";
 import {
@@ -588,14 +601,18 @@ export function setKnownCheck(chk: bool, key: u64): void {
   knownCheckKey = key;
 }
 
-@inline function checkStop(): void {
+@inline function checkStop(): bool {
   if (isDefined(SHADOW)) {
     if (shadowVerifyCapHit(nodeCount)) {
       stopped = true;
-      return;
+      return true;
     }
   }
-  if ((nodeCount & 1023) == 0 && completed >= 1 && mustStop(<f64>nodeCount)) stopped = true;
+  if ((nodeCount & 1023) == 0 && completed >= 1 && mustStop(<f64>nodeCount)) {
+    stopped = true;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -803,6 +820,61 @@ function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
   );
 }
 
+/** stats-only: current board game phase in 0..24 */
+@inline function currentPhase(): i32 {
+  return min(
+    24,
+    <i32>popcnt(bb[KNIGHT] | bb[8 | KNIGHT] | bb[BISHOP] | bb[8 | BISHOP]) +
+      2 * <i32>popcnt(bb[ROOK] | bb[8 | ROOK]) +
+      4 * <i32>popcnt(bb[QUEEN] | bb[8 | QUEEN]),
+  );
+}
+
+/** writes one K_SINGULAR record when STATS and K_SINGULAR logging are active */
+@inline function logSingular(
+  p: i32,
+  depth: i32,
+  tDepth: i32,
+  check: bool,
+  pvNode: bool,
+  cutNode: bool,
+  tPv: bool,
+  tNoisy: bool,
+  multicut: bool,
+  ext: i32,
+  tScore: i32,
+  sBeta: i32,
+  sv: i32,
+  alpha: i32,
+  beta: i32,
+  doubleBefore: i32,
+  exclNodes: i32,
+): void {
+  if (isDefined(STATS)) {
+    const at = statRecord(K_SINGULAR, 0);
+    if (at >= 0) {
+      const phase = currentPhase();
+      let flags = (pvNode ? SEF_PV : 0) | (cutNode ? SEF_CUT : 0) | (tPv ? SEF_TT_PV : 0);
+      flags |= (tNoisy ? SEF_TT_NOISY : 0) | (multicut ? SEF_MULTICUT : 0) | (check ? SEF_CHECK : 0);
+      statWord(at, 1, check ? -1 : statGet(X_NODE + p));
+      statWord(
+        at,
+        2,
+        min(depth, 127) | (min(max(tDepth, 0), 127) << 7) | (phase << 14) | (flags << 19) | ((ext + 8) << 25),
+      );
+      statWord(at, 3, tScore);
+      statWord(at, 4, sBeta);
+      statWord(at, 5, sv);
+      statWord(at, 6, alpha);
+      statWord(at, 7, beta);
+      statWord(at, 8, doubleBefore);
+      statWord(at, 9, exclNodes);
+      statWord(at, 10, rootDepth);
+      statWord(at, 11, p);
+    }
+  }
+}
+
 /** writes one K_NODE_EXIT record when STATS and K_NODE_EXIT logging are active */
 @inline function logNodeExit(
   p: i32,
@@ -873,8 +945,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       if (shadowNodeTick()) return 0;
     } else {
       nodeCount++;
-      checkStop();
-      if (stopped) return 0;
+      if (checkStop()) return 0;
     }
   } else {
     nodeCount++;
@@ -1027,6 +1098,18 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
             (stmPieces << 12) |
             (cv << 16),
         );
+        if (statLogs(K_NODE_CORR)) {
+          const cAt = statRecord(K_NODE_CORR, 0);
+          if (cAt >= 0) {
+            const s2 = ssStatic[p + SS - 2];
+            const s4 = ssStatic[p + SS - 4];
+            const diffSrc = s2 != EVAL_NONE ? 1 : s4 != EVAL_NONE ? 2 : 0;
+            const evalDiff = diffSrc == 1 ? staticEval - s2 : diffSrc == 2 ? staticEval - s4 : 0;
+            const refRaw = diffSrc == 1 ? ssRaw[p + SS - 2] : diffSrc == 2 ? ssRaw[p + SS - 4] : raw;
+            const rawDiff = diffSrc != 0 && refRaw != EVAL_NONE ? raw - refRaw : 0;
+            fillCorrRecord(cAt, at, side, corrCont, diffSrc, evalDiff, rawDiff);
+          }
+        }
       }
     } else statSet(X_NODE + nSlot, -1);
   }
@@ -1602,6 +1685,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       singular = true;
       const savedKiller = killers[p];
       const sBeta = tScore - (SE_MARGIN * depth) / SE_MARGIN_DIV;
+      if (isDefined(STATS)) statSet(X_SE_START + p, <i32>nodeCount);
       excludedAt[p] = m;
       const sv = search(sBeta - 1, sBeta, depth / 2 + SE_SEARCH_ADD, cutNode);
       excludedAt[p] = 0;
@@ -1629,14 +1713,20 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         } else ext = 1;
       } else if (sBeta >= beta) {
         // multicut: another move also clears beta
-        if (isDefined(STATS) && !check) {
-          const at = statGet(X_NODE + p);
-          if (at >= 0) statWord(at, 11, C_MULTICUT | preFlags | (sBeta << 16));
-          const pn = statGet(X_NODE_PRE_NODES + p);
-          const ns = statGet(X_NODE_NMP_SCORE + p);
-          logNodeExit(
-            p, 0, sBeta, 0, false, false, false, depth, 0, C_MULTICUT, 0, staticEval, alpha, beta, nodeStart, pn, ns,
+        if (isDefined(STATS)) {
+          logSingular(
+            p, depth, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, true, 0, tScore, sBeta, sv,
+            alpha, beta, ssDouble[p + SS], <i32>nodeCount - statGet(X_SE_START + p),
           );
+          if (!check) {
+            const at = statGet(X_NODE + p);
+            if (at >= 0) statWord(at, 11, C_MULTICUT | preFlags | (sBeta << 16));
+            const pn = statGet(X_NODE_PRE_NODES + p);
+            const ns = statGet(X_NODE_NMP_SCORE + p);
+            logNodeExit(
+              p, 0, sBeta, 0, false, false, false, depth, 0, C_MULTICUT, 0, staticEval, alpha, beta, nodeStart, pn, ns,
+            );
+          }
         }
         return sBeta;
       } else if (tScore >= beta) {
@@ -1649,6 +1739,12 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         // another move does as well and the TT move is not expected to raise alpha, Ethereal f71ac47 singularity.
         // Feature: Singular_Extensions.
         ext = -SE_NEG_ALPHA;
+      }
+      if (isDefined(STATS)) {
+        logSingular(
+          p, depth, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, false, ext, tScore, sBeta, sv,
+          alpha, beta, ext >= 2 ? ssDouble[p + SS] - 1 : ssDouble[p + SS], <i32>nodeCount - statGet(X_SE_START + p),
+        );
       }
     }
 
@@ -1676,6 +1772,9 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       if (isDefined(STATS)) {
         statSet(X_LMR + p, -1);
         statSet(X_LMR_BITS + p, 0);
+        statSet(X_LMR_RED + p, 0);
+        statSet(X_LMR_RES + p, 0);
+        statSet(X_LMR_SCORE + p, 0);
       }
       // late move reductions, Ethereal 12.75 search's Step 15A, with r counted past the move's own ply, so 0 is no
       // reduction where Ethereal's R = 1 is. Its extension and king-evasion terms are left out, so an extension stays
@@ -1769,11 +1868,16 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           }
         }
         if (r > 0) {
-          if (isDefined(STATS)) statReach(statBin(S_LMR_RESEARCH, depth));
+          if (isDefined(STATS)) {
+            statReach(statBin(S_LMR_RESEARCH, depth));
+            statSet(X_LMR_RED + p, <i32>nodeCount);
+          }
           const reduced = newDepth - r;
           v = -search(-alpha - 1, -alpha, reduced, true);
           full = v > alpha;
           if (isDefined(STATS)) {
+            statSet(X_LMR_RED + p, <i32>nodeCount - statGet(X_LMR_RED + p));
+            statSet(X_LMR_SCORE + p, v);
             const at = statGet(X_LMR + p);
             if (at >= 0) statWord(at, 9, v - alpha);
             statSet(X_LMR_BITS + p, O_REDUCED | (full ? O_BEAT : 0));
@@ -1809,10 +1913,14 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         }
       }
       if (isDefined(SHADOW) ? full && !shadowStoppedNow() : full) {
+        if (isDefined(STATS) && reSearch) statSet(X_LMR_RES + p, <i32>nodeCount);
         v = -search(-alpha - 1, -alpha, newDepth, !cutNode);
         if (isDefined(STATS)) {
-          const bits = O_RESEARCH | (v > alpha ? O_RESEARCH_BEAT : 0);
-          if (reSearch) statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | bits);
+          if (reSearch) {
+            statSet(X_LMR_RES + p, <i32>nodeCount - statGet(X_LMR_RES + p));
+            const bits = O_RESEARCH | (v > alpha ? O_RESEARCH_BEAT : 0);
+            statSet(X_LMR_BITS + p, statGet(X_LMR_BITS + p) | bits);
+          }
         }
         // a quiet's continuation history takes a re-search that failed low or high, Clockwork 641d9f5 Worker::search.
         // Feature: History_Heuristic#Continuation_History.
@@ -1841,6 +1949,26 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
       }
     }
     undoMove(m);
+    if (isDefined(STATS) && played > 1 && statLogs(K_LMR_WORK)) {
+      const lmrAt = statGet(X_LMR + p);
+      if (lmrAt >= 0) {
+        const lwAt = statRecord(K_LMR_WORK, 0);
+        if (lwAt >= 0) {
+          const w6 = currentPhase() | (stopped ? 32 : 0) | (excl != 0 ? 64 : 0) | (check ? 128 : 0);
+          statWord(lwAt, 1, lmrAt);
+          statWord(lwAt, 2, check ? -1 : statGet(X_NODE + p + (excl != 0 ? 128 : 0)));
+          statWord(lwAt, 3, statGet(X_LMR_RED + p));
+          statWord(lwAt, 4, statGet(X_LMR_RES + p));
+          statWord(lwAt, 5, <i32>min<u64>(0x7fffffff, nodeCount - before));
+          statWord(lwAt, 6, w6);
+          statWord(lwAt, 7, newDepth);
+          statWord(lwAt, 8, depth - 1 + ext);
+          statWord(lwAt, 9, best);
+          statWord(lwAt, 10, statGet(X_LMR_SCORE + p));
+          statWord(lwAt, 11, alpha);
+        }
+      }
+    }
     if (ext >= 2) ssDouble[p + SS] = ssDouble[p + SS - 1];
     if (isDefined(SHADOW) ? stopped || shadowStoppedNow() : stopped) return 0;
 
@@ -2027,8 +2155,7 @@ function qsearch(alpha: i32, beta: i32): i32 {
       if (shadowNodeTick()) return 0;
     } else {
       nodeCount++;
-      checkStop();
-      if (stopped) return 0;
+      if (checkStop()) return 0;
     }
   } else {
     nodeCount++;
