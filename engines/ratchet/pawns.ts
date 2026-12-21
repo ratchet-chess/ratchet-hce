@@ -72,9 +72,7 @@ const PAWN_CANDIDATE_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() 
 const PASSED_OUR_KING_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 8));
 const PASSED_THEIR_KING_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 8));
 const SHELTER_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 128));
-const SAFETY_SHELTER_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 const STORM_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
-const SAFETY_STORM_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 
 /**
  * Pre-packed SWAR (mg, eg) pawn-pair tables expanded at init from kp-tables.ts, mirrored to own king's wing.
@@ -107,10 +105,6 @@ export function initPawns(): void {
   }
   for (let i = 0; i < 128; i++) SHELTER_S[i] = S(SHELTER_MG[i], SHELTER_EG[i]);
   for (let i = 0; i < 64; i++) STORM_S[i] = S(STORM_MG[i], STORM_EG[i]);
-  for (let i = 0; i < 16; i++) {
-    SAFETY_SHELTER_S[i] = S(SAFETY_SHELTER_MG[i], SAFETY_SHELTER_EG[i]);
-    SAFETY_STORM_S[i] = S(SAFETY_STORM_MG[i], SAFETY_STORM_EG[i]);
-  }
   for (let a = 0; a < 49; a++) {
     PP_OO[a << 6] = 0;
     PP_OE[a << 6] = 0;
@@ -145,16 +139,17 @@ export function initPawns(): void {
 
 /** entries, a power of two */
 const SIZE = 8192;
-/** words in an entry, one cache line: the key; the value and both safety shares; the passed sets; the spans */
+/** words in an entry, one cache line: key, passers, spans, value, and unpacked i32 safety shares */
 const WORDS = 8;
 const kpTable = memory.data(sizeof<u64>() * WORDS * SIZE, 64);
 const kpScratch = memory.data(sizeof<u64>() * WORDS, 64);
 const KP_KEY: usize = 0;
-const KP_VALUE: usize = 8;
-const KP_SAFETY_W: usize = 12;
-const KP_PASSED_W: usize = 24;
-const KP_SPAN_W: usize = 40;
-const KP_SPAN_B: usize = 48;
+const KP_PASSED_W: usize = 8;
+const KP_SPAN_W: usize = 24;
+const KP_SPAN_B: usize = 32;
+const KP_VALUE: usize = 40;
+const KP_SAFETY_MG_W: usize = 44;
+const KP_SAFETY_EG_W: usize = 52;
 
 /** per-miss scratch for each color's pawn attacks, shared by sideValue's two calls without stack args */
 const kpAtt = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 2));
@@ -172,9 +167,14 @@ let kpEntry: usize = kpScratch;
   return load<u64>(kpEntry + (<usize>us << 3), KP_SPAN_W);
 }
 
-/** color `us`'s king's share of the safety sum, packed, from the last kingPawn() */
-@inline export function safetyAt(us: i32): i32 {
-  return load<i32>(kpEntry + (<usize>us << 2), KP_SAFETY_W);
+/** color `us`'s king's middlegame share of the safety sum, unpacked i32, from the last kingPawn() */
+@inline export function safetyMgAt(us: i32): i32 {
+  return load<i32>(kpEntry + (<usize>us << 2), KP_SAFETY_MG_W);
+}
+
+/** color `us`'s king's endgame share of the safety sum, unpacked i32, from the last kingPawn() */
+@inline export function safetyEgAt(us: i32): i32 {
+  return load<i32>(kpEntry + (<usize>us << 2), KP_SAFETY_EG_W);
 }
 
 export function clearPawns(): void {
@@ -485,7 +485,8 @@ function sideValueScratch(us: i32, ourKing: i32, theirKing: i32): i32 {
   const kingRank = king >> 3;
   const ahead: u64 = us == 0 ? <u64>-1 << <u64>(kingRank * 8) : <u64>-1 >> <u64>((7 - kingRank) * 8);
   let v = 0;
-  let safety = 0;
+  let safetyMg = 0;
+  let safetyEg = 0;
   for (let f = max(kingFile - 1, 0), last = min(kingFile + 1, 7); f <= last; f++) {
     const file = (FILE_A << <u64>f) & ahead;
     const ownDist = rankDistance(ours & file, us, kingRank);
@@ -494,14 +495,17 @@ function sideValueScratch(us: i32, ourKing: i32, theirKing: i32): i32 {
     const sh = (onKing << 6) | (f << 3) | ownDist;
     v += cached ? SHELTER_S[sh] : S(SHELTER_MG[sh], SHELTER_EG[sh]);
     const sa = (onKing << 3) | ownDist;
-    safety += cached ? SAFETY_SHELTER_S[sa] : S(SAFETY_SHELTER_MG[sa], SAFETY_SHELTER_EG[sa]);
+    safetyMg += SAFETY_SHELTER_MG[sa];
+    safetyEg += SAFETY_SHELTER_EG[sa];
     const blocked = theirDist != 7 && ownDist == theirDist - 1 ? 1 : 0;
     const st = (blocked << 5) | (min(f, 7 - f) << 3) | theirDist;
     v += cached ? STORM_S[st] : S(STORM_MG[st], STORM_EG[st]);
     const ss = (blocked << 3) | theirDist;
-    safety += cached ? SAFETY_STORM_S[ss] : S(SAFETY_STORM_MG[ss], SAFETY_STORM_EG[ss]);
+    safetyMg += SAFETY_STORM_MG[ss];
+    safetyEg += SAFETY_STORM_EG[ss];
   }
-  store<i32>(kpEntry + (<usize>us << 2), safety, KP_SAFETY_W);
+  store<i32>(kpEntry + (<usize>us << 2), safetyMg, KP_SAFETY_MG_W);
+  store<i32>(kpEntry + (<usize>us << 2), safetyEg, KP_SAFETY_EG_W);
   if (isDefined(STATS)) {
     const base = X_EVAL + E_SUB_BASE + E_SUB_SHELTER * 4 + (us << 1);
     statSet(base, mgOf(v));

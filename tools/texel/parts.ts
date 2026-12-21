@@ -15,9 +15,9 @@ import { blankPosition, decodeRecord, readDatasetRaw } from "./dataset.ts";
 
 const REPO = join(import.meta.dirname, "..", "..");
 /** engine units per centipawn, engines/ratchet/eval.ts UNITS_PER_CP */
-export const UNITS_PER_CP = 4;
+export const UNITS_PER_CP = 1;
 const PHASE_MAX = 24;
-const EVAL_MAX = 30000;
+const EVAL_MAX = 15000;
 
 /** the nine per-color eval subsystems, in E_SUB_* order (engines/ratchet/stats-slots.ts) */
 export const SUBSYSTEMS = [

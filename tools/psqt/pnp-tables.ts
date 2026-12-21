@@ -1,7 +1,7 @@
 /**
  * Piece x Pawn tables read and written inside engines/ratchet/pnp-tables.ts, for tools/psqt/terms-fit.ts and
  * write.ts. Stores 4 non-king piece types (N, B, R, Q) x 2 pawn colors (own, enemy) x 32 horizontally mirrored
- * piece squares (files a-d) x 48 pawn squares (ranks 2-7) per phase, in quarter-cp engine units.
+ * piece squares (files a-d) x 48 pawn squares (ranks 2-7) per phase, in centipawn engine units.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

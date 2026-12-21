@@ -1,6 +1,6 @@
 /**
  * Piece x Piece relative-offset tables read and written inside engines/ratchet/pprel-tables.ts,
- * for tools/psqt/terms-fit.ts and write.ts. Holds 2,352 dual-phase entries per phase in quarter-cp engine units.
+ * for tools/psqt/terms-fit.ts and write.ts. Holds 2,352 dual-phase entries per phase in centipawn engine units.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

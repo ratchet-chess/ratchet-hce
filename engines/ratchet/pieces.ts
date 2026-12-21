@@ -115,7 +115,7 @@ import {
   THREAT_WEAK_PAWN_EG,
   THREAT_WEAK_PAWN_MG,
 } from "./params";
-import { FORWARD, passedAt, safetyAt, spanAt } from "./pawns";
+import { FORWARD, passedAt, safetyEgAt, safetyMgAt, spanAt } from "./pawns";
 import { S, egOf, mgOf } from "./score";
 import {
   E_SUB_BASE,
@@ -167,14 +167,15 @@ export const KING_AREA = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() 
 export const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 
 /**
- * The safety sum's divisors, Ethereal 12.75 evaluateKings's 720 and 20: the
- * square's scales by the seeds' conversion, so its output converts too. The
- * endgame half is linear in its sum, so its divisor and every SAFETY_*_EG value
- * are a quarter of that scale: the penalty is the same, and the packed sum's
- * endgame half stays within i16. Feature: King_Safety#Attacking_King_Zone.
+ * King-safety output shifts and pre-square cap (after Ethereal 12.75 evaluateKings):
+ * unpacked i32 middlegame and endgame danger share one 1:1 safety unit; middlegame danger caps at
+ * KS_MAX_MG before squaring so `mg * mg` never overflows i32, then scales to centipawns by
+ * `>> KS_SHIFT_MG` (/ 2048); linear endgame danger scales by `>> KS_SHIFT_EG` (/ 32).
+ * Feature: King_Safety#Attacking_King_Zone.
  */
-export const KS_DIV_MG = 3512;
-export const KS_DIV_EG = 5;
+export const KS_SHIFT_MG = 11;
+export const KS_SHIFT_EG = 5;
+export const KS_MAX_MG = 2900;
 
 export function initPieces(): void {
   for (let i = 0; i < 9; i++) MOB_KNIGHT_S[i] = S(MOB_KNIGHT_MG[i], MOB_KNIGHT_EG[i]);
@@ -241,7 +242,8 @@ const behindPawn = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 2));
 const kingArea = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 2));
 const zoneAttacks = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2));
 const zoneAttackers = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2));
-const zoneWeight = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2));
+const zoneWeightMg = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2));
+const zoneWeightEg = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2));
 
 /** king safety's halves, White's view, from the last pieceTerms(): unpacked, since the square can leave i16 */
 export let kingSafetyMg = 0;
@@ -256,7 +258,7 @@ export let kingSafetyEg = 0;
  * past squares its pawns hold twice, Ethereal 12.75 evaluateKnights.
  * Features: Attack_and_Defend_Maps, King_Safety#Attacking_King_Zone.
  */
-@inline function record(us: i32, type: i32, att: u64, weight: i32): void {
+@inline function record(us: i32, type: i32, att: u64, weightMg: i32, weightEg: i32): void {
   const them = us ^ 1;
   const prev = attacked[us];
   attacked2[us] |= att & prev;
@@ -266,7 +268,8 @@ export let kingSafetyEg = 0;
   if (zone) {
     zoneAttacks[them] += <i32>popcnt(zone);
     zoneAttackers[them] += 1;
-    zoneWeight[them] += weight;
+    zoneWeightMg[them] += weightMg;
+    zoneWeightEg[them] += weightEg;
   }
 }
 
@@ -292,13 +295,12 @@ export let kingSafetyEg = 0;
   attackedBy[o | KNIGHT] = 0;
   let pieces = bb[o | KNIGHT];
   if (!pieces) return 0;
-  const weight = S(SAFETY_KNIGHT_MG, SAFETY_KNIGHT_EG);
   let v = 0;
   do {
     const s = <i32>ctz(pieces);
     const b = bit(s);
     const att = KNIGHT_ATT[s];
-    record(us, KNIGHT, att, weight);
+    record(us, KNIGHT, att, SAFETY_KNIGHT_MG, SAFETY_KNIGHT_EG);
     if (b & outpostMask) {
       const cell = outpost(us, b);
       v += cached ? OUTPOST_KNIGHT_S[cell] : S(OUTPOST_KNIGHT_MG[cell], OUTPOST_KNIGHT_EG[cell]);
@@ -336,7 +338,6 @@ export let kingSafetyEg = 0;
   let pieces = bb[o | BISHOP];
   if (!pieces) return 0;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
-  const weight = S(SAFETY_BISHOP_MG, SAFETY_BISHOP_EG);
   const blockedCentral = <i32>popcnt(blockedOwn & CENTRAL_FILES);
   const pawnPen = S(BISHOP_PAWNS_MG, BISHOP_PAWNS_EG) + S(BISHOP_BAD_PAWNS_MG, BISHOP_BAD_PAWNS_EG) * blockedCentral;
   let v = 0;
@@ -345,7 +346,7 @@ export let kingSafetyEg = 0;
     const s = <i32>ctz(pieces);
     const b = bit(s);
     const att = bishopAttacks(s, seen);
-    record(us, BISHOP, att, weight);
+    record(us, BISHOP, att, SAFETY_BISHOP_MG, SAFETY_BISHOP_EG);
     const shade = b & DARK ? DARK : ~DARK;
     v += pawnPen * <i32>popcnt(bb[o | PAWN] & shade);
     v += S(BISHOP_RAMMED_MG, BISHOP_RAMMED_EG) * <i32>popcnt(rammed[us] & shade);
@@ -388,13 +389,12 @@ export let kingSafetyEg = 0;
   let pieces = bb[o | ROOK];
   if (!pieces) return 0;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
-  const weight = S(SAFETY_ROOK_MG, SAFETY_ROOK_EG);
   let v = 0;
   do {
     const s = <i32>ctz(pieces);
     const file = FILE_A << <u64>(s & 7);
     const att = rookAttacks(s, seen);
-    record(us, ROOK, att, weight);
+    record(us, ROOK, att, SAFETY_ROOK_MG, SAFETY_ROOK_EG);
     if (!(file & bb[o | PAWN])) {
       const open = file & bb[t | PAWN] ? 0 : 1;
       v += cached ? ROOK_FILE_S[open] : S(ROOK_FILE_MG[open], ROOK_FILE_EG[open]);
@@ -424,12 +424,11 @@ export let kingSafetyEg = 0;
   attackedBy[o | QUEEN] = 0;
   let pieces = bb[o | QUEEN];
   if (!pieces) return 0;
-  const weight = S(SAFETY_QUEEN_MG, SAFETY_QUEEN_EG);
   let v = 0;
   do {
     const s = <i32>ctz(pieces);
     const att = bishopAttacks(s, occ) | rookAttacks(s, occ);
-    record(us, QUEEN, att, weight);
+    record(us, QUEEN, att, SAFETY_QUEEN_MG, SAFETY_QUEEN_EG);
     const n = <i32>popcnt(att & mobility[us]);
     const mob = cached ? MOB_QUEEN_S[n] : S(MOB_QUEEN_MG[n], MOB_QUEEN_EG[n]);
     v += mob;
@@ -512,27 +511,36 @@ function kingSafetyAttack(
   const rookChecks = rookRays & theirR;
   const queenChecks = (bishopRays | rookRays) & theirQ;
 
-  // the endgame half is the eval's largest packed half; its values' scale keeps it within i16 (README, Packed eval)
-  let sum = zoneWeight[us] + safetyAt(us) + S(SAFETY_OFFSET_MG, SAFETY_OFFSET_EG);
-  sum += S(SAFETY_ATTACK_MG, SAFETY_ATTACK_EG) * zoneAttacks[us];
-  sum += S(SAFETY_WEAK_MG, SAFETY_WEAK_EG) * <i32>popcnt(weak & kingArea[us]);
-  if (!enemyQueens) sum += S(SAFETY_NO_QUEEN_MG, SAFETY_NO_QUEEN_EG);
-  sum += S(SAFETY_CHECK_QUEEN_MG, SAFETY_CHECK_QUEEN_EG) * <i32>popcnt(queenChecks & safe);
-  sum += S(SAFETY_CHECK_ROOK_MG, SAFETY_CHECK_ROOK_EG) * <i32>popcnt(rookChecks & safe);
-  sum += S(SAFETY_CHECK_BISHOP_MG, SAFETY_CHECK_BISHOP_EG) * <i32>popcnt(bishopChecks & safe);
-  sum += S(SAFETY_CHECK_KNIGHT_MG, SAFETY_CHECK_KNIGHT_EG) * <i32>popcnt(knightChecks & safe);
+  // unpacked i32 accumulation with an explicit pre-square cap guarantees zero i16 or i32 overflow
+  const weakCnt = <i32>popcnt(weak & kingArea[us]);
+  const qChk = <i32>popcnt(queenChecks & safe);
+  const rChk = <i32>popcnt(rookChecks & safe);
+  const bChk = <i32>popcnt(bishopChecks & safe);
+  const nChk = <i32>popcnt(knightChecks & safe);
   const checks = (knightChecks | bishopChecks | rookChecks | queenChecks) & notThem;
-  sum += S(SAFETY_UNSAFE_MG, SAFETY_UNSAFE_EG) * <i32>popcnt(checks & ~safe);
-  sum +=
-    S(SAFETY_FLANK_ATTACK_MG, SAFETY_FLANK_ATTACK_EG) * flankAttacks +
-    S(SAFETY_FLANK_ATTACK2_MG, SAFETY_FLANK_ATTACK2_EG) * flankAttacks2;
-  sum += S(SAFETY_FLANK_DEFENSE_MG, SAFETY_FLANK_DEFENSE_EG) * <i32>popcnt(ours1 & flank);
-  sum += S(SAFETY_FLANK_DEFENSE2_MG, SAFETY_FLANK_DEFENSE2_EG) * <i32>popcnt(ours2 & flank);
+  const unsafeChk = <i32>popcnt(checks & ~safe);
+  const flankDef = <i32>popcnt(ours1 & flank);
+  const flankDef2 = <i32>popcnt(ours2 & flank);
 
-  const mg = mgOf(sum);
-  const eg = egOf(sum);
-  const penaltyMg = mg > 0 ? -<i32>(<u32>(mg * mg) / <u32>KS_DIV_MG) : 0;
-  const penaltyEg = eg > 0 ? -<i32>(<u32>eg / <u32>KS_DIV_EG) : 0;
+  let mg = zoneWeightMg[us] + safetyMgAt(us) + SAFETY_OFFSET_MG;
+  mg += SAFETY_ATTACK_MG * zoneAttacks[us] + SAFETY_WEAK_MG * weakCnt;
+  if (!enemyQueens) mg += SAFETY_NO_QUEEN_MG;
+  mg += SAFETY_CHECK_QUEEN_MG * qChk + SAFETY_CHECK_ROOK_MG * rChk;
+  mg += SAFETY_CHECK_BISHOP_MG * bChk + SAFETY_CHECK_KNIGHT_MG * nChk + SAFETY_UNSAFE_MG * unsafeChk;
+  mg += SAFETY_FLANK_ATTACK_MG * flankAttacks + SAFETY_FLANK_ATTACK2_MG * flankAttacks2;
+  mg += SAFETY_FLANK_DEFENSE_MG * flankDef + SAFETY_FLANK_DEFENSE2_MG * flankDef2;
+
+  let eg = zoneWeightEg[us] + safetyEgAt(us) + SAFETY_OFFSET_EG;
+  eg += SAFETY_ATTACK_EG * zoneAttacks[us] + SAFETY_WEAK_EG * weakCnt;
+  if (!enemyQueens) eg += SAFETY_NO_QUEEN_EG;
+  eg += SAFETY_CHECK_QUEEN_EG * qChk + SAFETY_CHECK_ROOK_EG * rChk;
+  eg += SAFETY_CHECK_BISHOP_EG * bChk + SAFETY_CHECK_KNIGHT_EG * nChk + SAFETY_UNSAFE_EG * unsafeChk;
+  eg += SAFETY_FLANK_ATTACK_EG * flankAttacks + SAFETY_FLANK_ATTACK2_EG * flankAttacks2;
+  eg += SAFETY_FLANK_DEFENSE_EG * flankDef + SAFETY_FLANK_DEFENSE2_EG * flankDef2;
+
+  const mgCapped = min(mg, KS_MAX_MG);
+  const penaltyMg = mgCapped > 0 ? -((mgCapped * mgCapped) >> KS_SHIFT_MG) : 0;
+  const penaltyEg = eg > 0 ? -(eg >> KS_SHIFT_EG) : 0;
   if (us == 0) {
     kingSafetyMg = penaltyMg;
     kingSafetyEg = penaltyEg;
@@ -703,8 +711,10 @@ function passersScratch(us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
   zoneAttacks[0] = <i32>popcnt(bpAtt & wArea);
   zoneAttackers[0] = 0;
   zoneAttackers[1] = 0;
-  zoneWeight[0] = 0;
-  zoneWeight[1] = 0;
+  zoneWeightMg[0] = 0;
+  zoneWeightMg[1] = 0;
+  zoneWeightEg[0] = 0;
+  zoneWeightEg[1] = 0;
 
   const wOutpost = ((<u64>0xffffff) << 24) & ~spanAt(1);
   const bOutpost = ((<u64>0xffffff) << 16) & ~spanAt(0);

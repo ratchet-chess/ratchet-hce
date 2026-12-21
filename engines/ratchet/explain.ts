@@ -209,22 +209,14 @@ function putI32(v: i32): void {
   while (k > 0) putCh(<i32>load<u8>(digitsBuf + <usize>(--k)));
 }
 
-/** writes engine units `u` as exact centipawns (quarter-centipawn precision: integer or .25 / .5 / .75) */
-function putQcp(u: i32): void {
-  if (u < 0) {
-    putCh(45);
-    u = -u;
-  }
-  putI32(u >> 2);
-  const rem = u & 3;
-  if (rem == 1) putStr(".25");
-  else if (rem == 2) putStr(".5");
-  else if (rem == 3) putStr(".75");
+/** writes engine units `u` as integer centipawns (UNITS_PER_CP == 1) */
+function putCp(u: i32): void {
+  putI32(u);
 }
 
 /** writes engine units `u` as a 5- or 6-char fixed pawn value (`+0.28`, `-1.15`, ` 0.00`) for aligned pawn tables */
 function putPawnsCell(u: i32, signed: bool): void {
-  const cp = (abs(u) + 2) >> 2;
+  const cp = abs(u);
   const neg = u < 0 && cp > 0;
   const whole = cp / 100;
   const frac = cp % 100;
@@ -241,7 +233,7 @@ function putPawnsCell(u: i32, signed: bool): void {
 }
 
 function putPawnsInline(u: i32): void {
-  const cp = (abs(u) + 2) >> 2;
+  const cp = abs(u);
   if (cp > 0) putCh(u < 0 ? 45 : 43);
   putI32(cp / 100);
   putCh(46);
@@ -293,9 +285,9 @@ function putJsonSquares(mask: u64): void {
 
 function putJsonPair(mg: i32, eg: i32): void {
   putStr('{"mg":');
-  putQcp(mg);
+  putCp(mg);
   putStr(',"eg":');
-  putQcp(eg);
+  putCp(eg);
   putCh(125);
 }
 
@@ -721,7 +713,7 @@ function formatJson(quiet: bool, rootSide: i32, rootInCheck: bool, rootSideUnits
   putStr(',"branch":"');
   putStr(termActive ? terminalName(qLeafTerminal) : branchName(exBranch));
   putStr('","mopup":');
-  putQcp(exMopup);
+  putCp(exMopup);
   putStr(',"total":');
   putJsonPair(exTotalMg, exTotalEg);
   putCh(125);
@@ -739,9 +731,9 @@ function formatJson(quiet: bool, rootSide: i32, rootInCheck: bool, rootSideUnits
     putStr(',"b":');
     putJsonPair(bMg, bEg);
     putStr(',"mg":');
-    putQcp(wMg - bMg);
+    putCp(wMg - bMg);
     putStr(',"eg":');
-    putQcp(wEg - bEg);
+    putCp(wEg - bEg);
     putCh(125);
   }
   putStr(',"complexity":');
@@ -771,9 +763,9 @@ function formatJson(quiet: bool, rootSide: i32, rootInCheck: bool, rootSideUnits
       putI32(motifExtra[i]);
     }
     putStr(',"mg":');
-    putQcp(motifMg[i]);
+    putCp(motifMg[i]);
     putStr(',"eg":');
-    putQcp(motifEg[i]);
+    putCp(motifEg[i]);
     putCh(125);
   }
   putStr('],"pieces":[');
@@ -794,9 +786,9 @@ function formatJson(quiet: bool, rootSide: i32, rootInCheck: bool, rootSideUnits
     putStr(',"psqt":');
     putJsonPair(sqPsqMg[s], sqPsqEg[s]);
     putStr(',"mobility":{"mg":');
-    putQcp(sqMobMg[s]);
+    putCp(sqMobMg[s]);
     putStr(',"eg":');
-    putQcp(sqMobEg[s]);
+    putCp(sqMobEg[s]);
     putStr(',"count":');
     putI32(sqMobCnt[s]);
     putStr('},"terms":');

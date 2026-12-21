@@ -367,7 +367,7 @@ const CAPTURES_MAX = 32;
 export const quietsTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * QUIETS_MAX));
 const capturesTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * CAPTURES_MAX));
 
-/** ln(i) * 1024, rounded: shadow-probe and initSearch's pruning/LMR tables read it */
+/** ln(i) * 256, rounded: shadow-probe and initSearch's pruning/LMR tables read it */
 export const LN = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
 /** precomputed pruning reduction and LMR base sums by (min(depth, 63) << 6) | min(played, 63) */
 const PRUNE_RED = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * 64 * 64));
@@ -501,23 +501,23 @@ function isRootSkipped(m: i32): bool {
 }
 
 export function initSearch(): void {
-  for (let i = 1; i < 64; i++) LN[i] = <i32>Math.round(Math.log(<f64>i) * 1024);
+  for (let i = 1; i < 64; i++) LN[i] = <i32>Math.round(Math.log(<f64>i) * 256);
   for (let d = 0; d < 64; d++) {
     const ld = LN[d];
     const row = d << 6;
     for (let m = 0; m < 64; m++) {
       const logs = ld * LN[m];
-      PRUNE_RED[row | m] = <i16>((PRUNE_BASE + logs / PRUNE_DIV) >> 10);
+      PRUNE_RED[row | m] = <i16>((PRUNE_BASE + logs / PRUNE_DIV) >> 8);
       LMR_QUIET_TBL[row | m] = <i16>(LMR_BASE + logs / LMR_DIV);
       LMR_NOISY_TBL[row | m] = <i16>(LMR_NOISY_BASE + logs / LMR_NOISY_DIV);
     }
   }
   // Floor at 2 keeps depth-1 alpha-beta from collapsing to 1 quiet move under SPSA perturbations.
   for (let d = 1; d < LMP_ROW; d++) {
-    LMP[d] = max(2, (LMP_BASE + LMP_PER_DEPTH * d + LMP_PER_DEPTH_SQ * d * d) >> 10);
+    LMP[d] = max(2, (LMP_BASE + LMP_PER_DEPTH * d + LMP_PER_DEPTH_SQ * d * d) >> 8);
     LMP[LMP_ROW + d] = max(
       2,
-      (LMP_IMPROVING_BASE + LMP_IMPROVING_PER_DEPTH * d + LMP_IMPROVING_PER_DEPTH_SQ * d * d) >> 10,
+      (LMP_IMPROVING_BASE + LMP_IMPROVING_PER_DEPTH * d + LMP_IMPROVING_PER_DEPTH_SQ * d * d) >> 8,
     );
   }
   for (let t = 0; t < 7; t++) DELTA_VICTIM[t] = MAT_EG[t] + KB_BASE_EG[t];
@@ -1828,7 +1828,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
         // each raise of alpha here, Clockwork 641d9f5 alpha_raises; Stockfish 9eb7b607 search lowers the node's depth
         // instead. Feature: Late_Move_Reductions.
         sum += raises * LMR_ALPHA_RAISE;
-        const r = min(depth - 2, max(sum >> 10, 0));
+        const r = min(depth - 2, max(sum >> 8, 0));
         if (isDefined(STATS)) {
           statAdd(statBin(noisy ? S_LMR_NOISY : S_LMR_QUIET, depth), <f64>r);
           if (!noisy) {
@@ -2417,7 +2417,7 @@ function searchRoot(alpha: i32, beta: i32, depth: i32): i32 {
         if (!improving) sum += LMR_NOT_IMPROVING;
         if (ssFailHigh[1] > LMR_FAIL_HIGH_COUNT) sum += LMR_FAIL_HIGH;
         sum += raises * LMR_ALPHA_RAISE;
-        const r = min(depth - 2, max(sum >> 10, 0));
+        const r = min(depth - 2, max(sum >> 8, 0));
         if (r > 0) {
           const reduced = newDepth - r;
           v = -search(-alpha - 1, -alpha, reduced, true);

@@ -593,7 +593,7 @@ Used in: `params.ts` PASSED_OUR_KING_MG; `pawns.ts` header, sideValue.
 
 ## King_Safety#Attacking_King_Zone
 <!-- used-in -->
-Used in: `explain-pieces.ts` header; `params.ts` (file), SAFETY_ATTACK_MG, SAFETY_UNSAFE_MG; `pieces.ts` KING_AREA, KS_DIV_MG, record, knights, bishops, rooks, queens, kingSafety.
+Used in: `explain-pieces.ts` header; `params.ts` (file), SAFETY_ATTACK_MG, SAFETY_UNSAFE_MG; `pieces.ts` KING_AREA, KS_SHIFT_MG, record, knights, bishops, rooks, queens, kingSafety.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: attacks on the squares near the king are one of his
   king-safety factors.
@@ -1128,7 +1128,7 @@ Used in: `search.ts` ttAdjustedEval.
 
 ## Tapered_Eval
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, evalWith; `explain-trace.ts` header; `explain.ts` header; `score.ts` HALF_I64.
+Used in: `eval.ts` header, cannotWin, evalWith; `explain-trace.ts` header; `explain.ts` header; `score.ts` header.
 <!-- /used-in -->
 - 1987, Stanback, *GNU Chess*, comp.sources.games v03i038–041 (posted 1988-01-12): UpdateWeights sets a stage from 0
   to 10 by both sides' piece material, pawns and kings out, and BlendBoard interpolates the king's opening and ending

@@ -90,7 +90,7 @@ import { pnpPieceScratch } from "./pnp";
 import { ppRelPieceScratch } from "./pprel";
 import { KB_BASE_EG, KB_BASE_MG, KB_KING_EG, KB_KING_MG } from "./psq-tables";
 import { KB_B, KB_W, STATE_B, STATE_W, bQState, wQState } from "./psq";
-import { S, egOf, mgOf } from "./score";
+import { egOf, mgOf } from "./score";
 import {
   B_BASE,
   B_DRAWN,
@@ -113,7 +113,7 @@ import {
 } from "./stats-slots";
 
 export const PHASE_MAX = 24;
-export const EVAL_MAX = 30000;
+export const EVAL_MAX = 15000;
 export const KINGSIDE: u64 = 0xf0f0f0f0f0f0f0f0;
 export const QUEENSIDE: u64 = ~KINGSIDE;
 export const CENTER: u64 = 0x0000001818000000;
@@ -209,7 +209,8 @@ export let leafBoard = changetype<StaticArray<u8>>(0);
 /** scratch attack and pawn maps shared with `explain-pieces.ts` */
 export let exSpan = changetype<StaticArray<u64>>(0);
 export let exPassed = changetype<StaticArray<u64>>(0);
-export let exSafety = changetype<StaticArray<i32>>(0);
+export let exSafetyMg = changetype<StaticArray<i32>>(0);
+export let exSafetyEg = changetype<StaticArray<i32>>(0);
 export let exAtt = changetype<StaticArray<u64>>(0);
 export let exAtt2 = changetype<StaticArray<u64>>(0);
 export let exAttBy = changetype<StaticArray<u64>>(0);
@@ -220,7 +221,8 @@ export let exKArea = changetype<StaticArray<u64>>(0);
 export let exKZone = changetype<StaticArray<u64>>(0);
 export let exZoneAtts = changetype<StaticArray<i32>>(0);
 export let exZoneCnt = changetype<StaticArray<i32>>(0);
-export let exZoneWt = changetype<StaticArray<i32>>(0);
+export let exZoneWtMg = changetype<StaticArray<i32>>(0);
+export let exZoneWtEg = changetype<StaticArray<i32>>(0);
 export let exZoneSrc = changetype<StaticArray<u64>>(0);
 
 /** per-analysis scalars */
@@ -244,7 +246,7 @@ export let exLeafInCheck = false;
 export function ensureTraceBuffers(): void {
   if (traceBlock != 0) return;
   const u64Bytes: usize = <usize>(sizeof<u64>() * (MAX_MOTIFS + 10 * 2 + 16));
-  const i32Bytes: usize = <usize>(sizeof<i32>() * (TERM_COUNT * 4 + 9 * 64 + 7 * MAX_MOTIFS + 4 * 2));
+  const i32Bytes: usize = <usize>(sizeof<i32>() * (TERM_COUNT * 4 + 9 * 64 + 7 * MAX_MOTIFS + 6 * 2));
   const total = u64Bytes + i32Bytes + 64;
   traceBlock = heap.alloc(total);
   memory.fill(traceBlock, 0, total);
@@ -279,10 +281,12 @@ export function ensureTraceBuffers(): void {
   motifEg = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * MAX_MOTIFS);
   motifTarget = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * MAX_MOTIFS);
   motifExtra = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * MAX_MOTIFS);
-  exSafety = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
+  exSafetyMg = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
+  exSafetyEg = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
   exZoneAtts = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
   exZoneCnt = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
-  exZoneWt = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
+  exZoneWtMg = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
+  exZoneWtEg = changetype<StaticArray<i32>>(p); p += <usize>(sizeof<i32>() * 2);
 
   leafBoard = changetype<StaticArray<u8>>(p);
 }
@@ -369,7 +373,7 @@ function exMaterialEg(c: i32): i32 {
   );
 }
 
-export function exRecordAttack(us: i32, type: i32, sq: i32, att: u64, weight: i32): u64 {
+export function exRecordAttack(us: i32, type: i32, sq: i32, att: u64, weightMg: i32, weightEg: i32): u64 {
   const them = us ^ 1;
   const prev = exAtt[us];
   exAtt2[us] |= att & prev;
@@ -379,7 +383,8 @@ export function exRecordAttack(us: i32, type: i32, sq: i32, att: u64, weight: i3
   if (zone) {
     exZoneAtts[them] += <i32>popcnt(zone);
     exZoneCnt[them] += 1;
-    exZoneWt[them] += weight;
+    exZoneWtMg[them] += weightMg;
+    exZoneWtEg[them] += weightEg;
     exZoneSrc[them] |= bit(sq);
   }
   return zone;
@@ -762,7 +767,8 @@ export function analyzePawnsSide(us: i32, ourKing: i32, theirKing: i32, ourAtt: 
   let stormEg = 0;
   let shieldMask: u64 = 0;
   let stormMask: u64 = 0;
-  let safety = 0;
+  let safetyMg = 0;
+  let safetyEg = 0;
   for (let f = max(kingFile - 1, 0), last = min(kingFile + 1, 7); f <= last; f++) {
     const file = (FILE_A << <u64>f) & ahead;
     const ownFile = shOurs & file;
@@ -776,15 +782,18 @@ export function analyzePawnsSide(us: i32, ourKing: i32, theirKing: i32, ourAtt: 
     shieldMg += SHELTER_MG[sh];
     shieldEg += SHELTER_EG[sh];
     const sa = (onKing << 3) | ownDist;
-    safety += S(SAFETY_SHELTER_MG[sa], SAFETY_SHELTER_EG[sa]);
+    safetyMg += SAFETY_SHELTER_MG[sa];
+    safetyEg += SAFETY_SHELTER_EG[sa];
     const blocked = theirDist != 7 && ownDist == theirDist - 1 ? 1 : 0;
     const st = (blocked << 5) | (min(f, 7 - f) << 3) | theirDist;
     stormMg += STORM_MG[st];
     stormEg += STORM_EG[st];
     const ss = (blocked << 3) | theirDist;
-    safety += S(SAFETY_STORM_MG[ss], SAFETY_STORM_EG[ss]);
+    safetyMg += SAFETY_STORM_MG[ss];
+    safetyEg += SAFETY_STORM_EG[ss];
   }
-  exSafety[us] = safety;
+  exSafetyMg[us] = safetyMg;
+  exSafetyEg[us] = safetyEg;
   addTerm(T_SHELTER, us, shieldMg + stormMg, shieldEg + stormEg);
   if (shieldMg != 0 || shieldEg != 0) addMotif(M_KING_SHIELD, us, T_SHELTER, shieldMask, shieldMg, shieldEg, ourKing);
   if (stormMg != 0 || stormEg != 0) addMotif(M_PAWN_STORM, us, T_SHELTER, stormMask, stormMg, stormEg, ourKing);

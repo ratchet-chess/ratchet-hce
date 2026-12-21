@@ -28,8 +28,8 @@ repeats it.
 
 ## JSON schema (`schema: 1`)
 
-Every `eval json` response is one newline-terminated JSON object. Every `mg`, `eg`, and `mopup` score is in exact
-centipawns at quarter-centipawn precision (`.25`, `.5`, or `.75`), matching the engine's internal unit (`unitsPerCp: 4`).
+Every `eval json` response is one newline-terminated JSON object. Every `mg`, `eg`, and `mopup` score is in integer
+centipawns, matching the engine's internal unit (`unitsPerCp: 1`).
 Sums therefore reconcile with zero rounding error.
 
 ### Top-level fields
@@ -39,7 +39,7 @@ Sums therefore reconcile with zero rounding error.
 | `schema` | `1` | Schema version integer |
 | `engine` | `"RatchetHCE"` | Engine identifier |
 | `mode` | `"static" \| "quiet"` | Whether quiet-leaf resolution ran |
-| `unitsPerCp` | `number` | Engine internal units per centipawn (`4`) |
+| `unitsPerCp` | `number` | Engine internal units per centipawn (`1`) |
 | `sideToMove` | `"w" \| "b"` | Side to move at the root position |
 | `inCheck` | `boolean` | Whether the root side to move is in check |
 | `rootCp` | `number` | Root static score in centipawns (root side to move) |
@@ -67,13 +67,13 @@ Sums therefore reconcile with zero rounding error.
 |---|---|---|
 | `whiteCp`, `sideCp` | `number` | Final evaluated score in centipawns (White POV and leaf side-to-move POV) |
 | `whiteUnits`, `sideUnits` | `number` | Exact final score in engine units |
-| `taperedWhiteUnits` | `number` | White-POV score in engine units before clamping to `[-30000, 30000]` |
+| `taperedWhiteUnits` | `number` | White-POV score in engine units before clamping to `[-15000, 15000]` |
 | `phase`, `phaseMax` | `number` | Taper phase (`0..24`) and maximum phase (`24`) |
 | `scale`, `scaleBase` | `number` | Endgame scale factor (`0..256`) and divisor (`256`) |
 | `scaleWhole` | `boolean` | True when `scale` applies to both MG and EG halves (`cannotWin` / wrong bishop) |
 | `branch` | `string` | Active endgame scaling rule (see § Endgame branches) or terminal name |
-| `mopup` | `number` | KXK / KBNK mop-up or KPK bitbase term in exact quarter-cp (White POV) |
-| `total` | `{ mg, eg }` | Sum of all `terms` in exact quarter-cp (White POV) |
+| `mopup` | `number` | KXK / KBNK mop-up or KPK bitbase term in centipawns (White POV) |
+| `total` | `{ mg, eg }` | Sum of all `terms` in centipawns (White POV) |
 
 On non-terminal positions outside `drawn`, `kpk`, `knnkp`, and `kbnk`, the integer recombination from `eval.total` reproduces
 `eval.whiteUnits` exactly:
@@ -87,7 +87,7 @@ if phase < phaseMax:
   v = trunc((mg * phase + eg * (phaseMax - phase)) / phaseMax)
 else:
   v = mg
-whiteUnits = clamp(v + round(mopup * unitsPerCp), -30000, 30000)
+whiteUnits = clamp(v + round(mopup * unitsPerCp), -15000, 15000)
 ```
 
 ### `terms` object
@@ -115,7 +115,7 @@ The sum of every term's `mg` and `eg` equals `eval.total.mg` and `eval.total.eg`
 | `squares` | `string[]` | Algebraic squares (`a1`..`h8`) involved, or `[]` for board-wide pair tables |
 | `target` | `string` *(optional)* | Target king square for shelter and king-safety motifs |
 | `count` | `number` *(optional)* | Attacker count (`kingZoneAttack`) or flank hit count (`flankAttacks`) |
-| `mg`, `eg` | `number` | Contribution in exact quarter-cp, in `side`'s own view |
+| `mg`, `eg` | `number` | Contribution in centipawns, in `side`'s own view |
 
 For every term that emits motifs (`pawns`, `shelter`, `knights`, `bishops`, `rooks`, `kingSafety`, `threats`,
 `passed`), summing `motifs` by `(term, side)` equals `terms[term][side]` exactly.
@@ -200,25 +200,25 @@ For `r1bqk2r/pppp1ppp/2n2n2/2b1N3/2B1P3/8/PPPP1PPP/RNBQK2R b KQkq - 0 4` (White'
 `eval detail quiet`:
 
 ```text
-Quiet leaf: c6e5 | Root static: +1.50 -> Quiet: -4.38 (white side)
+Quiet leaf: c6e5 | Root static: +1.55 -> Quiet: -5.59 (white side)
  Contributing terms for the classical eval:
 +-------------+---------------+---------------+---------------+
 |    Term     |     White     |     Black     |     Total     |
 |             |    MG     EG  |    MG     EG  |    MG     EG  |
 +-------------+---------------+---------------+---------------+
-|    Material |  41.73 100.30 |  45.45 104.89 |  -3.72  -4.59 |
-|        PSQT |   0.72 -14.67 |   1.47 -12.73 |  -0.76  -1.94 |
-|       Pawns |   2.58   0.24 |   1.37  -0.03 |  +1.21  +0.27 |
+|    Material |  41.77 100.34 |  45.48 104.92 |  -3.71  -4.58 |
+|        PSQT |  10.38   5.48 |  12.96  10.32 |  -2.58  -4.84 |
+|       Pawns |   3.69   2.87 |   2.18   2.36 |  +1.51  +0.51 |
 ...
-|       Total |   ----   ---- |   ----   ---- |  -4.26  -7.44 |
+|       Total |   ----   ---- |   ----   ---- |  -5.44  -9.27 |
 +-------------+---------------+---------------+---------------+
 Phase: 23/24 | Scale: 256/256 (base) | Mop-up: 0.00
 Motifs:
-  w connectedPawn (pawns): a2 b2 c2 d2 f2 g2 h2 (+0.65 / -0.25)
+  w connectedPawn (pawns): a2 b2 c2 d2 f2 g2 h2 (+0.85 / +0.15)
   ...
-  w kingZoneAttack (kingSafety): c5 e5 -> e1 (-0.48 / -0.38)
-Final evaluation: -4.38 (white side)
-eval cp 438
+  w kingZoneAttack (kingSafety): c5 e5 -> e1 (-0.55 / -0.35)
+Final evaluation: -5.59 (white side)
+eval cp 559
 ```
 
 `eval json quiet` (formatted for readability; wire output is one line):
@@ -228,25 +228,25 @@ eval cp 438
   "schema": 1,
   "engine": "RatchetHCE",
   "mode": "quiet",
-  "unitsPerCp": 4,
+  "unitsPerCp": 1,
   "sideToMove": "b",
   "inCheck": false,
-  "rootCp": -150,
-  "rootWhiteCp": 150,
+  "rootCp": -155,
+  "rootWhiteCp": 155,
   "quiet": {
     "pv": ["c6e5"],
     "terminal": "none",
-    "scoreCp": 438,
-    "scoreUnits": 1755,
+    "scoreCp": 559,
+    "scoreUnits": 559,
     "leafSideToMove": "w",
     "leafInCheck": false
   },
   "eval": {
-    "whiteCp": -438,
-    "sideCp": -438,
-    "whiteUnits": -1755,
-    "sideUnits": -1755,
-    "taperedWhiteUnits": -1755,
+    "whiteCp": -559,
+    "sideCp": -559,
+    "whiteUnits": -559,
+    "sideUnits": -559,
+    "taperedWhiteUnits": -559,
     "phase": 23,
     "phaseMax": 24,
     "scale": 256,
@@ -254,7 +254,7 @@ eval cp 438
     "scaleWhole": false,
     "branch": "base",
     "mopup": 0,
-    "total": { "mg": -425.5, "eg": -743.5 }
+    "total": { "mg": -544, "eg": -927 }
   },
   "terms": { "...": "..." },
   "motifs": [ "..." ],

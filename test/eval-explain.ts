@@ -187,7 +187,7 @@ function recombineUnits(j: ExplainJson): number {
     v = Math.trunc((v * phase + eg * (e.phaseMax - phase)) / e.phaseMax);
   }
   v += Math.round(e.mopup * j.unitsPerCp);
-  return Math.max(Math.min(v, 30000), -30000);
+  return Math.max(Math.min(v, 15000), -15000);
 }
 
 function assert(cond: boolean, msg: string): void {
@@ -214,7 +214,7 @@ for (const fen of fens) {
   assert(j.schema === 1, `bad schema on ${fen}`);
   assert(j.engine === "RatchetHCE", `bad engine on ${fen}`);
   assert(j.mode === "static", `bad mode on ${fen}`);
-  assert(j.unitsPerCp === 4, `bad unitsPerCp on ${fen}`);
+  assert(j.unitsPerCp === 1, `bad unitsPerCp on ${fen}`);
   assert(j.eval.sideUnits === wantUnits, `sideUnits ${j.eval.sideUnits} != ${wantUnits} on ${fen}`);
   assert(j.eval.sideCp === wantCp, `sideCp ${j.eval.sideCp} != ${wantCp} on ${fen}`);
   assert(j.rootCp === wantCp, `rootCp ${j.rootCp} != ${wantCp} on ${fen}`);

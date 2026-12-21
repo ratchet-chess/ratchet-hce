@@ -61,12 +61,14 @@ import {
   exPassed,
   exRammed,
   exRecordAttack,
-  exSafety,
+  exSafetyEg,
+  exSafetyMg,
   exSpan,
   exZoneAtts,
   exZoneCnt,
   exZoneSrc,
-  exZoneWt,
+  exZoneWtEg,
+  exZoneWtMg,
   finishScalingAndMopup,
   motifCount,
   motifEg,
@@ -189,12 +191,12 @@ import {
   BISHOP_RAYS,
   KING_AREA,
   KING_FLANK,
-  KS_DIV_EG,
-  KS_DIV_MG,
+  KS_MAX_MG,
+  KS_SHIFT_EG,
+  KS_SHIFT_MG,
   LONG_DIAG_CLEAR,
   ROOK_RAYS,
 } from "./pieces";
-import { S, egOf, mgOf } from "./score";
 
 // ---------------------------------------------------------------- piece loops
 
@@ -203,14 +205,13 @@ function analyzeKnights(us: i32, outpostMask: u64): void {
   exAttBy[o | KNIGHT] = 0;
   let pieces = bb[o | KNIGHT];
   if (!pieces) return;
-  const weight = S(SAFETY_KNIGHT_MG, SAFETY_KNIGHT_EG);
   let outMask: u64 = 0, outMg = 0, outEg = 0;
   let behMask: u64 = 0, behMg = 0, behEg = 0;
   do {
     const s = <i32>ctz(pieces);
     const b = bit(s);
     const att = KNIGHT_ATT[s];
-    exRecordAttack(us, KNIGHT, s, att, weight);
+    exRecordAttack(us, KNIGHT, s, att, SAFETY_KNIGHT_MG, SAFETY_KNIGHT_EG);
     let tMg = 0;
     let tEg = 0;
     if (b & outpostMask) {
@@ -255,7 +256,6 @@ function analyzeBishops(us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostM
   if (!pieces) return;
   const allB = pieces;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
-  const weight = S(SAFETY_BISHOP_MG, SAFETY_BISHOP_EG);
   const blockedCentral = <i32>popcnt(blockedOwn & CENTRAL_FILES);
   const penMg = BISHOP_PAWNS_MG + BISHOP_BAD_PAWNS_MG * blockedCentral;
   const penEg = BISHOP_PAWNS_EG + BISHOP_BAD_PAWNS_EG * blockedCentral;
@@ -272,7 +272,7 @@ function analyzeBishops(us: i32, occ: u64, pawns: u64, blockedOwn: u64, outpostM
     const s = <i32>ctz(pieces);
     const b = bit(s);
     const att = bishopAttacks(s, seen);
-    exRecordAttack(us, BISHOP, s, att, weight);
+    exRecordAttack(us, BISHOP, s, att, SAFETY_BISHOP_MG, SAFETY_BISHOP_EG);
     let tMg = 0;
     let tEg = 0;
     const shade = b & DARK ? DARK : ~DARK;
@@ -348,7 +348,6 @@ function analyzeRooks(us: i32, occ: u64): void {
   let pieces = bb[o | ROOK];
   if (!pieces) return;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
-  const weight = S(SAFETY_ROOK_MG, SAFETY_ROOK_EG);
   let openMask: u64 = 0, openMg = 0, openEg = 0;
   let semiMask: u64 = 0, semiMg = 0, semiEg = 0;
   do {
@@ -356,7 +355,7 @@ function analyzeRooks(us: i32, occ: u64): void {
     const b = bit(s);
     const file = FILE_A << <u64>(s & 7);
     const att = rookAttacks(s, seen);
-    exRecordAttack(us, ROOK, s, att, weight);
+    exRecordAttack(us, ROOK, s, att, SAFETY_ROOK_MG, SAFETY_ROOK_EG);
     let tMg = 0;
     let tEg = 0;
     if (!(file & bb[o | PAWN])) {
@@ -395,11 +394,10 @@ function analyzeQueens(us: i32, occ: u64): void {
   exAttBy[o | QUEEN] = 0;
   let pieces = bb[o | QUEEN];
   if (!pieces) return;
-  const weight = S(SAFETY_QUEEN_MG, SAFETY_QUEEN_EG);
   do {
     const s = <i32>ctz(pieces);
     const att = bishopAttacks(s, occ) | rookAttacks(s, occ);
-    exRecordAttack(us, QUEEN, s, att, weight);
+    exRecordAttack(us, QUEEN, s, att, SAFETY_QUEEN_MG, SAFETY_QUEEN_EG);
     const n = <i32>popcnt(att & exMobArea[us]);
     const mMg = MOB_QUEEN_MG[n];
     const mEg = MOB_QUEEN_EG[n];
@@ -626,26 +624,35 @@ function analyzeKingSafety(us: i32, occ: u64, kingSq: i32): void {
   const rookChecks = rookRays & theirR;
   const queenChecks = (bishopRays | rookRays) & theirQ;
 
-  let sum = exZoneWt[us] + exSafety[us] + S(SAFETY_OFFSET_MG, SAFETY_OFFSET_EG);
-  sum += S(SAFETY_ATTACK_MG, SAFETY_ATTACK_EG) * exZoneAtts[us];
-  sum += S(SAFETY_WEAK_MG, SAFETY_WEAK_EG) * <i32>popcnt(weak & exKArea[us]);
-  if (!enemyQueens) sum += S(SAFETY_NO_QUEEN_MG, SAFETY_NO_QUEEN_EG);
-  sum += S(SAFETY_CHECK_QUEEN_MG, SAFETY_CHECK_QUEEN_EG) * <i32>popcnt(queenChecks & safe);
-  sum += S(SAFETY_CHECK_ROOK_MG, SAFETY_CHECK_ROOK_EG) * <i32>popcnt(rookChecks & safe);
-  sum += S(SAFETY_CHECK_BISHOP_MG, SAFETY_CHECK_BISHOP_EG) * <i32>popcnt(bishopChecks & safe);
-  sum += S(SAFETY_CHECK_KNIGHT_MG, SAFETY_CHECK_KNIGHT_EG) * <i32>popcnt(knightChecks & safe);
+  const weakCnt = <i32>popcnt(weak & exKArea[us]);
+  const qChk = <i32>popcnt(queenChecks & safe);
+  const rChk = <i32>popcnt(rookChecks & safe);
+  const bChk = <i32>popcnt(bishopChecks & safe);
+  const nChk = <i32>popcnt(knightChecks & safe);
   const checks = (knightChecks | bishopChecks | rookChecks | queenChecks) & notThem;
-  sum += S(SAFETY_UNSAFE_MG, SAFETY_UNSAFE_EG) * <i32>popcnt(checks & ~safe);
-  sum +=
-    S(SAFETY_FLANK_ATTACK_MG, SAFETY_FLANK_ATTACK_EG) * flankAttacks +
-    S(SAFETY_FLANK_ATTACK2_MG, SAFETY_FLANK_ATTACK2_EG) * flankAttacks2;
-  sum += S(SAFETY_FLANK_DEFENSE_MG, SAFETY_FLANK_DEFENSE_EG) * <i32>popcnt(ours1 & flank);
-  sum += S(SAFETY_FLANK_DEFENSE2_MG, SAFETY_FLANK_DEFENSE2_EG) * <i32>popcnt(ours2 & flank);
+  const unsafeChk = <i32>popcnt(checks & ~safe);
+  const flankDef = <i32>popcnt(ours1 & flank);
+  const flankDef2 = <i32>popcnt(ours2 & flank);
 
-  const mg = mgOf(sum);
-  const eg = egOf(sum);
-  const penaltyMg = mg > 0 ? -<i32>(<u32>(mg * mg) / <u32>KS_DIV_MG) : 0;
-  const penaltyEg = eg > 0 ? -<i32>(<u32>eg / <u32>KS_DIV_EG) : 0;
+  let mg = exZoneWtMg[us] + exSafetyMg[us] + SAFETY_OFFSET_MG;
+  mg += SAFETY_ATTACK_MG * exZoneAtts[us] + SAFETY_WEAK_MG * weakCnt;
+  if (!enemyQueens) mg += SAFETY_NO_QUEEN_MG;
+  mg += SAFETY_CHECK_QUEEN_MG * qChk + SAFETY_CHECK_ROOK_MG * rChk;
+  mg += SAFETY_CHECK_BISHOP_MG * bChk + SAFETY_CHECK_KNIGHT_MG * nChk + SAFETY_UNSAFE_MG * unsafeChk;
+  mg += SAFETY_FLANK_ATTACK_MG * flankAttacks + SAFETY_FLANK_ATTACK2_MG * flankAttacks2;
+  mg += SAFETY_FLANK_DEFENSE_MG * flankDef + SAFETY_FLANK_DEFENSE2_MG * flankDef2;
+
+  let eg = exZoneWtEg[us] + exSafetyEg[us] + SAFETY_OFFSET_EG;
+  eg += SAFETY_ATTACK_EG * exZoneAtts[us] + SAFETY_WEAK_EG * weakCnt;
+  if (!enemyQueens) eg += SAFETY_NO_QUEEN_EG;
+  eg += SAFETY_CHECK_QUEEN_EG * qChk + SAFETY_CHECK_ROOK_EG * rChk;
+  eg += SAFETY_CHECK_BISHOP_EG * bChk + SAFETY_CHECK_KNIGHT_EG * nChk + SAFETY_UNSAFE_EG * unsafeChk;
+  eg += SAFETY_FLANK_ATTACK_EG * flankAttacks + SAFETY_FLANK_ATTACK2_EG * flankAttacks2;
+  eg += SAFETY_FLANK_DEFENSE_EG * flankDef + SAFETY_FLANK_DEFENSE2_EG * flankDef2;
+
+  const mgCapped = min(mg, KS_MAX_MG);
+  const penaltyMg = mgCapped > 0 ? -((mgCapped * mgCapped) >> KS_SHIFT_MG) : 0;
+  const penaltyEg = eg > 0 ? -(eg >> KS_SHIFT_EG) : 0;
   addTerm(T_KING_SAFETY, us, penaltyMg, penaltyEg);
   if (penaltyMg != 0 || penaltyEg != 0) {
     addMotif(M_KING_ZONE_ATTACK, us, T_KING_SAFETY, exZoneSrc[us], penaltyMg, penaltyEg, kingSq, exZoneCnt[us]);
@@ -719,8 +726,10 @@ export function analyzePosition(): void {
   exZoneAtts[0] = <i32>popcnt(bpAtt & wArea);
   exZoneCnt[0] = 0;
   exZoneCnt[1] = 0;
-  exZoneWt[0] = 0;
-  exZoneWt[1] = 0;
+  exZoneWtMg[0] = 0;
+  exZoneWtMg[1] = 0;
+  exZoneWtEg[0] = 0;
+  exZoneWtEg[1] = 0;
   exZoneSrc[0] = 0;
   exZoneSrc[1] = 0;
 

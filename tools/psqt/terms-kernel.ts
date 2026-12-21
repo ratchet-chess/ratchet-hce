@@ -87,7 +87,7 @@ const LONG_DIAGONALS: u64 = 0x8142241818244281;
 const KINGSIDE: u64 = 0xf0f0f0f0f0f0f0f0;
 const QUEENSIDE: u64 = ~KINGSIDE;
 const PHASE_MAX = 24;
-const EVAL_MAX: f32 = 30000.0;
+const EVAL_MAX: f32 = 15000.0;
 const NO_SCORE = -32768;
 const STRIDE = 640;
 

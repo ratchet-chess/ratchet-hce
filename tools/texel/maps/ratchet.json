@@ -7,7 +7,7 @@
  },
  "defaults": {
   "type": "i32",
-  "step": 4
+  "step": 1
  },
  "blocks": [
   {

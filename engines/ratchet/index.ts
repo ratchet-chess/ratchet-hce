@@ -17,7 +17,7 @@ import { initCore, legalMoves } from "../../core/index";
 import { generateMoves } from "../../core/movegen";
 import { bb, castling, setState, side } from "../../core/position";
 import { UNITS_PER_CP, clearEvalCache, evalWith, evaluateScratch, initEval } from "./eval";
-import { scratchMat, scratchPsq } from "./psq";
+import { scratchMatEg, scratchMatMg, scratchPsq } from "./psq";
 import { clearCorrection } from "./correction";
 import { initCycle } from "./cycle";
 import { clearPawns } from "./pawns";
@@ -40,7 +40,8 @@ import {
 import {
   doMove,
   majorKey,
-  mat,
+  matEg,
+  matMg,
   minorKey,
   nonPawnKey,
   pawnKey,
@@ -197,7 +198,8 @@ const walkMoves = new StaticArray<i32>(64 * MAX_MOVES);
 function stateDiffers(): i32 {
   const wKing = <i32>ctz(bb[KING]);
   const bKing = <i32>ctz(bb[8 | KING]);
-  if (mat != scratchMat() || resolvePsq(wKing, bKing) != scratchPsq() || pawnKey != scratchPawnKey()) return 1;
+  if (matMg != scratchMatMg() || matEg != scratchMatEg()) return 1;
+  if (resolvePsq(wKing, bKing) != scratchPsq() || pawnKey != scratchPawnKey()) return 1;
   if (evalWith(true) != evaluateScratch()) return 1;
   if (nonPawnKey[0] != scratchNonPawnKey(0) || nonPawnKey[1] != scratchNonPawnKey(1)) return 1;
   return minorKey != scratchMinorKey() || majorKey != scratchMajorKey() ? 1 : 0;
@@ -228,7 +230,7 @@ export function evalWalk(depth: i32): i32 {
 
 // ------------------------------------------------------------------ eval bench
 
-/** a position in the eval bench's set: bb, side/castling/packed psq, pawn key, pnp/pp-rel sums, and wide material */
+/** a position in the eval bench's set: bb, side/castling/packed psq, pawn key, pnp/pp-rel sums, and packed material */
 const BENCH_WORDS = 20;
 /** allocated by evalBenchInit, so a build that plays never holds the set */
 let benchSet = changetype<StaticArray<u64>>(0);
@@ -251,7 +253,7 @@ export function evalBenchAdd(): void {
   benchSet[at + 16] = <u64>side | (<u64>castling << 1) | (<u64><u32>packed << 32);
   benchSet[at + 17] = pawnKey;
   benchSet[at + 18] = ((<u64>pnp) & 0xffffffff) | ((<u64>ppr) << 32);
-  benchSet[at + 19] = <u64>mat;
+  benchSet[at + 19] = (<u64><u32>matMg) | ((<u64><u32>matEg) << 32);
 }
 
 /**
@@ -271,7 +273,8 @@ export function evalBenchRun(reps: i32, withEval: bool): i32 {
       setState(<i32>state & 1, <i32>(state >> 1) & 15, -1, 0, 1);
       setPawnKey(set[at + 17]);
       const packed = <i32>(state >> 32);
-      setBenchPsq(<i64>set[at + 19], packed);
+      const mWord = set[at + 19];
+      setBenchPsq(<i32>mWord, <i32>(mWord >> 32), packed);
       const pairAcc = set[at + 18];
       setBenchPnp(<i32>pairAcc);
       setBenchPpRel(<i32>(pairAcc >> 32));

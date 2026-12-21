@@ -41,8 +41,8 @@ const MATE_IN_MAX = MATE - 256;
 /** the depth of the conversions that give the mate band, and the plies one may run */
 const CONVERSION_DEPTH = 8;
 const CONVERSION_PLIES = 120;
-/** margins around the value, in the engine's unit: a pawn is 400 */
-const MARGINS = [4, 64, 1024];
+/** margins around the value, in the engine's unit: a pawn is 100 */
+const MARGINS = [1, 16, 256];
 
 type Window = [number, number];
 

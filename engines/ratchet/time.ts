@@ -17,7 +17,7 @@
  * and the node share already reads a settled move.
  *
  * In sudden death with an increment under the overhead, the multi-move net overhead
- * reserve is capped at TM_SD_RESERVE_CAP / 1000 of the clock. Two forms are rejected:
+ * reserve is capped at TM_SD_RESERVE_CAP / 4096 of the clock. Two forms are rejected:
  * Stockfish 23493de0 TimeManagement::init's one-move-per-20-ms fall holds back half of a
  * low clock (and applies at every increment), while single-overhead deduction
  * (Ethereal 60f4d5c tm_init, Lynx ae1c2768 TimeManager.cs) changes every clock and leaves
@@ -56,6 +56,9 @@ import {
   TM_SHARE_CAP,
 } from "./params";
 import { hostClock, hostPoll } from "../../core/host";
+
+/** uniform binary radix for every fractional TM_* constant in params.ts */
+const TM_SCALE: f64 = 4096.0;
 
 /** whether this search has a clock to keep */
 export let timed = false;
@@ -109,12 +112,12 @@ export function startClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: 
     hard = max<f64>(1, moveTimeMs - overhead);
   } else if (timeMs >= 0) {
     const inc = max<f64>(0, incMs);
-    const hardCapFrac = <f64>TM_HARD_CAP / 1000.0;
-    let hardMul = <f64>TM_HARD_MUL / 1000.0;
+    const hardCapFrac = <f64>TM_HARD_CAP / TM_SCALE;
+    let hardMul = <f64>TM_HARD_MUL / TM_SCALE;
     if (movesToGo > 0) {
       const mtg = <f64>min(movesToGo, TM_MTG_CAP);
       const left = max<f64>(1, timeMs + mtg * (inc - overhead));
-      const rawSoft = (left * (<f64>TM_MTG_SHARE / 1000.0)) / (mtg + <f64>TM_MTG_PAD);
+      const rawSoft = (left * (<f64>TM_MTG_SHARE / TM_SCALE)) / (mtg + <f64>TM_MTG_PAD);
       const capSoft = hardCapFrac * timeMs;
       if (rawSoft >= capSoft) {
         soft = capSoft;
@@ -122,18 +125,18 @@ export function startClock(timeMs: f64, incMs: f64, movesToGo: i32, moveTimeMs: 
       } else {
         soft = rawSoft;
       }
-      hardMul = min<f64>(hardMul, (<f64>TM_MTG_HARD_BASE + <f64>TM_MTG_HARD_PER * mtg) / 1000.0);
+      hardMul = min<f64>(hardMul, (<f64>TM_MTG_HARD_BASE + <f64>TM_MTG_HARD_PER * mtg) / TM_SCALE);
     } else {
       // Each move counted ahead brings one increment and costs one overhead. When increment is
-      // under overhead, cap the multi-move net reserve at TM_SD_RESERVE_CAP / 1000 of the clock
+      // under overhead, cap the multi-move net reserve at TM_SD_RESERVE_CAP / 4096 of the clock
       // so a low sudden-death clock is neither halved nor stripped of its safety cushion.
       const incMoves = <f64>TM_INC_MOVES;
       const left =
         inc < overhead
-          ? max<f64>(1, timeMs - min<f64>(incMoves * (overhead - inc), (<f64>TM_SD_RESERVE_CAP / 1000.0) * timeMs))
+          ? max<f64>(1, timeMs - min<f64>(incMoves * (overhead - inc), (<f64>TM_SD_RESERVE_CAP / TM_SCALE) * timeMs))
           : max<f64>(1, timeMs + incMoves * (inc - overhead));
-      const rawSoft = left * (<f64>TM_SHARE / 10000.0);
-      const capSoft = (<f64>TM_SHARE_CAP / 1000.0) * timeMs;
+      const rawSoft = left * (<f64>TM_SHARE / TM_SCALE);
+      const capSoft = (<f64>TM_SHARE_CAP / TM_SCALE) * timeMs;
       if (rawSoft >= capSoft) {
         soft = capSoft;
         traceCap = CAP_SHARE;
@@ -211,17 +214,17 @@ export function mayContinue(nodes: f64, bestShare: f64, uncertain: bool, score: 
   }
   if (!timed) return true;
   // a rise counts as no fall; before three iterations there is no window, so no factor
-  const fallMin = <f64>TM_FALL_MIN / 10000.0;
-  const fallMax = <f64>TM_FALL_MAX / 10000.0;
-  const fallBase = <f64>TM_FALL_BASE / 10000.0;
-  const fallPer = <f64>TM_FALL_PER / 100000.0;
+  const fallMin = <f64>TM_FALL_MIN / TM_SCALE;
+  const fallMax = <f64>TM_FALL_MAX / TM_SCALE;
+  const fallBase = <f64>TM_FALL_BASE / TM_SCALE;
+  const fallPer = <f64>TM_FALL_PER / TM_SCALE;
   const scale: f64 =
     scores >= 3 ? max<f64>(fallMin, min<f64>(fallMax, fallBase + fallPer * <f64>max(0, score1 - score))) : 1;
   score1 = score2;
   score2 = score3;
   score3 = score;
   scores++;
-  const node = <f64>TM_NODE_BASE / 1000.0 + (<f64>TM_NODE_MUL / 1000.0) * (1 - bestShare);
+  const node = <f64>TM_NODE_BASE / TM_SCALE + (<f64>TM_NODE_MUL / TM_SCALE) * (1 - bestShare);
   const elapsed = hostClock(nodes) - start;
   traceElapsed = elapsed;
   traceScore = scale;

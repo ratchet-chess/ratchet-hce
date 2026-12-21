@@ -140,8 +140,8 @@ export function adam(
     }
     const lrScale = cosine ? 0.01 + 0.99 * 0.5 * (1 + Math.cos((Math.PI * (epoch - 1)) / opts.epochs)) : 1;
     for (const id of ids) {
-      // L2 penalty scaled to pawns (400 quarter-cp units) so sparse outliers shrink without biasing frequent terms
-      const gr = grad[id] / count + (l2 > 0 ? (l2 * theta[id]) / 160000 : 0);
+      // L2 penalty scaled to pawns (100 cp units) so sparse outliers shrink without biasing frequent terms
+      const gr = grad[id] / count + (l2 > 0 ? (l2 * theta[id]) / 10000 : 0);
       mom[id] = b1 * mom[id] + (1 - b1) * gr;
       vel[id] = b2 * vel[id] + (1 - b2) * gr * gr;
       const mh = mom[id] / (1 - Math.pow(b1, epoch));

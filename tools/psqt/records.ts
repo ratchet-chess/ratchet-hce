@@ -57,10 +57,10 @@ export function loadSharedChunks(path: string, recordBytes: number): { chunks: S
   return { chunks, count };
 }
 /** the engine's units in a centipawn */
-export const UNITS_PER_CP = 4;
+export const UNITS_PER_CP = 1;
 export const PHASE_MAX = 24;
 /** the eval's bound, in the engine's unit */
-export const EVAL_MAX = 30000;
+export const EVAL_MAX = 15000;
 
 /** the king squares of a mirrored view: files a-d of every rank */
 export const BUCKETS = 32;

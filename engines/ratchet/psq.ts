@@ -30,7 +30,7 @@ import {
 } from "./psq-tables";
 import { pnpSideScratch } from "./pnp";
 import { ppRelSideScratch } from "./pprel";
-import { S, S64, egOf, mgOf } from "./score";
+import { S, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
 /** max relative rank stored separately per queen state (higher ranks clamp here) */
@@ -42,8 +42,9 @@ const KB_STATES: i32 = KB_BUCKETS_TOTAL * 2;
 /** stride of one expanded state: 16 piece codes x 64 board squares */
 const STATE_STRIDE = 16 * 64;
 
-/** wide packed signed (MAT + KB_BASE) per piece code (0..15): positive for White, negative for Black, 0 for kings */
-export const MAT_SIGNED = changetype<StaticArray<i64>>(memory.data(sizeof<i64>() * 16, 8));
+/** unpacked signed (MAT + KB_BASE) per piece code (0..15): positive for White, negative for Black, 0 for kings */
+export const MAT_SIGNED_MG = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+export const MAT_SIGNED_EG = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 /** packed king PSQT (KING + KB_KING) indexed by (qstate << 6) | kingSq; KING_B is pre-negated */
 export const KING_W = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES * 64));
 export const KING_B = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * KB_QSTATES * 64));
@@ -84,11 +85,17 @@ const STATE_ENE_OFF = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * K
 
 /** expands the compact mirrored queen-state tables into direct-indexed per-state tables for doMove and refresh */
 export function initPsq(): void {
-  for (let i = 0; i < 16; i++) MAT_SIGNED[i] = 0;
+  for (let i = 0; i < 16; i++) {
+    MAT_SIGNED_MG[i] = 0;
+    MAT_SIGNED_EG[i] = 0;
+  }
   for (let type = PAWN; type <= QUEEN; type++) {
-    const v = S64(MAT_MG[type] + KB_BASE_MG[type], MAT_EG[type] + KB_BASE_EG[type]);
-    MAT_SIGNED[type] = v;
-    MAT_SIGNED[8 | type] = -v;
+    const mg = MAT_MG[type] + KB_BASE_MG[type];
+    const eg = MAT_EG[type] + KB_BASE_EG[type];
+    MAT_SIGNED_MG[type] = mg;
+    MAT_SIGNED_MG[8 | type] = -mg;
+    MAT_SIGNED_EG[type] = eg;
+    MAT_SIGNED_EG[8 | type] = -eg;
   }
   for (let qs = 0; qs < KB_QSTATES; qs++) {
     const kingOff = qs << 6;
@@ -225,14 +232,25 @@ export function refreshPsqB(bBase: i32, bKingIdx: i32): i32 {
   return acc;
 }
 
-/** wide packed signed material from the bitboards (White's view) */
-export function scratchMat(): i64 {
+/** unpacked signed middlegame material from the bitboards (White's view) */
+export function scratchMatMg(): i32 {
   return (
-    MAT_SIGNED[PAWN] * <i64>(<i32>popcnt(bb[PAWN]) - <i32>popcnt(bb[8 | PAWN])) +
-    MAT_SIGNED[KNIGHT] * <i64>(<i32>popcnt(bb[KNIGHT]) - <i32>popcnt(bb[8 | KNIGHT])) +
-    MAT_SIGNED[BISHOP] * <i64>(<i32>popcnt(bb[BISHOP]) - <i32>popcnt(bb[8 | BISHOP])) +
-    MAT_SIGNED[ROOK] * <i64>(<i32>popcnt(bb[ROOK]) - <i32>popcnt(bb[8 | ROOK])) +
-    MAT_SIGNED[QUEEN] * <i64>(<i32>popcnt(bb[QUEEN]) - <i32>popcnt(bb[8 | QUEEN]))
+    MAT_SIGNED_MG[PAWN] * (<i32>popcnt(bb[PAWN]) - <i32>popcnt(bb[8 | PAWN])) +
+    MAT_SIGNED_MG[KNIGHT] * (<i32>popcnt(bb[KNIGHT]) - <i32>popcnt(bb[8 | KNIGHT])) +
+    MAT_SIGNED_MG[BISHOP] * (<i32>popcnt(bb[BISHOP]) - <i32>popcnt(bb[8 | BISHOP])) +
+    MAT_SIGNED_MG[ROOK] * (<i32>popcnt(bb[ROOK]) - <i32>popcnt(bb[8 | ROOK])) +
+    MAT_SIGNED_MG[QUEEN] * (<i32>popcnt(bb[QUEEN]) - <i32>popcnt(bb[8 | QUEEN]))
+  );
+}
+
+/** unpacked signed endgame material from the bitboards (White's view) */
+export function scratchMatEg(): i32 {
+  return (
+    MAT_SIGNED_EG[PAWN] * (<i32>popcnt(bb[PAWN]) - <i32>popcnt(bb[8 | PAWN])) +
+    MAT_SIGNED_EG[KNIGHT] * (<i32>popcnt(bb[KNIGHT]) - <i32>popcnt(bb[8 | KNIGHT])) +
+    MAT_SIGNED_EG[BISHOP] * (<i32>popcnt(bb[BISHOP]) - <i32>popcnt(bb[8 | BISHOP])) +
+    MAT_SIGNED_EG[ROOK] * (<i32>popcnt(bb[ROOK]) - <i32>popcnt(bb[8 | ROOK])) +
+    MAT_SIGNED_EG[QUEEN] * (<i32>popcnt(bb[QUEEN]) - <i32>popcnt(bb[8 | QUEEN]))
   );
 }
 

@@ -4,21 +4,19 @@ Ratchet's own program on the core (`AGENTS.md` § Ratchet engine). Each function
 engine or page its form follows; `params.ts` holds every tunable constant. This file holds only the
 invariants that span files.
 
-- **Score unit.** The eval and the search work in a quarter centipawn (`eval.ts` `UNITS_PER_CP`).
-  The hand-seeded middlegame pawn is 400. The host sees centipawns, `searchScore` and `evaluate`
-  divided by the unit, and mate scores unchanged: a mate in n plies is `MATE - n`.
+- **Score unit.** The eval and the search work in centipawns (`eval.ts` `UNITS_PER_CP = 1`), with
+  `EVAL_MAX = 15000` and `MATE = 32000`. The hand-seeded middlegame pawn is 100. Mate scores are
+  unchanged: a mate in n plies is `MATE - n`.
 - **Seeded margins.** A search constant taken from another engine is that engine's value converted
   by its middlegame pawn. Margins are rebalanced by SPSA checkpoints rather than reconverted by
   formula. Every eval fit holds `K` at the Texel map's `k`, so linear refits keep the eval's scale. A refit
   of `K` is followed by a retest of the margins.
-- **Packed eval.** Material and queen-state king-bucketed PSQT sums are one packed i32 per term, the endgame half in the
-  high 16 bits (`score.ts` `S`). Signed material stays separate from each king perspective's packed PSQT accumulator
-  (including its queen-state king value, `psq-tables.ts`, `psq.ts`), keeping each half well within i16. King safety's
-  square can leave i16, so
-  its halves stay unpacked (`pieces.ts`), and `eval.ts` bounds the eval. King safety's packed sum has the
-  largest endgame half. Its `SAFETY_*_EG` values are a quarter of their seeds' scale, with a divisor to match
-  (`pieces.ts` `KS_DIV_EG`), which keeps that half within i16. The bound is measured, not proved:
-  an off-tree probe checks the sum's range. A fit that raises those values is followed by that read.
+- **Packed eval.** Queen-state king-bucketed PSQT, pawn, piece, and mobility sums are one packed i32 per term, the
+  endgame half in the high 16 bits (`score.ts` `S`). Signed material stays unpacked in two i32 accumulators (`state.ts`
+  `matMg`, `matEg`), separate from each king perspective's packed PSQT accumulator (including its queen-state king
+  value, `psq-tables.ts`, `psq.ts`), eliminating i16 material wrap even on arbitrary FENs. King safety's attack sum
+  stays unpacked in i32 on one shared 1:1 MG/EG safety unit (`pawns.ts`, `pieces.ts`) with an explicit pre-square cap
+  (`pieces.ts` `KS_MAX_MG`) and power-of-two shifts (`KS_SHIFT_MG`, `KS_SHIFT_EG`), and `eval.ts` bounds the eval.
 - **Eval cache.** `evalCached` keys the eval by the position's hash alone, so the eval reads nothing the hash
   does not cover. A build that changes an eval constant at run time clears the cache or scores through
   `evaluateScratch`.

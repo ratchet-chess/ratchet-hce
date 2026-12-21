@@ -45,10 +45,10 @@ const SQRT_W: StaticArray<i32> = [0, 9, 13, 16, 18, 20, 22, 24, 25, 27, 28];
  * (table * 2 + side to move) * SIZE + the key's low bits; table 0 by pawns, 1
  * and 2 by White's and Black's non-pawn pieces, 3 by minor and 4 by major pieces
  */
-const corr = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 5 * 2 * SIZE));
+const corr = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * 5 * 2 * SIZE));
 
 /** by the last two moves: a continuation row (piece and square, times 1024) plus the last move's piece and square */
-const contCorr = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 1024 * 1024));
+const contCorr = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * 1024 * 1024));
 
 export function clearCorrection(): void {
   for (let i = 0; i < 5 * 2 * SIZE; i++) corr[i] = 0;
@@ -74,12 +74,12 @@ export function clearCorrection(): void {
  */
 @inline export function correction(stm: i32, cont: i32): i32 {
   const sum =
-    (cont >= 0 ? CORR_W_CONT * contCorr[cont] : 0) +
-    CORR_W_PAWN * corr[slot(0, stm, pawnKey)] +
-    (stm ? CORR_W_NONPAWN_THEM : CORR_W_NONPAWN_US) * corr[slot(1, stm, nonPawnKey[0])] +
-    (stm ? CORR_W_NONPAWN_US : CORR_W_NONPAWN_THEM) * corr[slot(2, stm, nonPawnKey[1])] +
-    CORR_W_MINOR * corr[slot(3, stm, minorKey)] +
-    CORR_W_MAJOR * corr[slot(4, stm, majorKey)];
+    (cont >= 0 ? CORR_W_CONT * <i32>contCorr[cont] : 0) +
+    CORR_W_PAWN * <i32>corr[slot(0, stm, pawnKey)] +
+    (stm ? CORR_W_NONPAWN_THEM : CORR_W_NONPAWN_US) * <i32>corr[slot(1, stm, nonPawnKey[0])] +
+    (stm ? CORR_W_NONPAWN_US : CORR_W_NONPAWN_THEM) * <i32>corr[slot(2, stm, nonPawnKey[1])] +
+    CORR_W_MINOR * <i32>corr[slot(3, stm, minorKey)] +
+    CORR_W_MAJOR * <i32>corr[slot(4, stm, majorKey)];
   return (sum + ((sum >> 31) & (GRAIN * WEIGHT_SCALE - 1))) >> 16;
 }
 
@@ -97,12 +97,12 @@ export function fillCorrRecord(
   rawDiff: i32,
 ): void {
   if (isDefined(STATS)) {
-    const c0 = cont >= 0 ? contCorr[cont] : 0;
-    const c1 = corr[slot(0, stm, pawnKey)];
-    const c2 = corr[slot(1, stm, nonPawnKey[0])];
-    const c3 = corr[slot(2, stm, nonPawnKey[1])];
-    const c4 = corr[slot(3, stm, minorKey)];
-    const c5 = corr[slot(4, stm, majorKey)];
+    const c0 = cont >= 0 ? <i32>contCorr[cont] : 0;
+    const c1 = <i32>corr[slot(0, stm, pawnKey)];
+    const c2 = <i32>corr[slot(1, stm, nonPawnKey[0])];
+    const c3 = <i32>corr[slot(2, stm, nonPawnKey[1])];
+    const c4 = <i32>corr[slot(3, stm, minorKey)];
+    const c5 = <i32>corr[slot(4, stm, majorKey)];
     let coldSlow = 0;
     if (c1 == 0) coldSlow++;
     if (c2 == 0) coldSlow++;
@@ -139,12 +139,12 @@ export function fillCorrRecord(
  * correction_hist_update not taken): decays by gamma / 256 and adds diff * step (since GRAIN == WEIGHT_SCALE).
  * Feature: Static_Evaluation_Correction_History.
  */
-@inline function update(table: StaticArray<i32>, i: i32, gamma: i32, step: i32, diff: i32): void {
-  const old = table[i];
-  const lim = CORR_MAX * GRAIN;
+@inline function update(table: StaticArray<i16>, i: i32, gamma: i32, step: i32, diff: i32): void {
+  const old = <i32>table[i];
+  const lim = min(32767, CORR_MAX * GRAIN);
   const prod = old * gamma;
   const v = old - ((prod + ((prod >> 31) & (WEIGHT_SCALE - 1))) >> 8) + diff * step;
-  table[i] = max(-lim, min(lim, v));
+  table[i] = <i16>max(-lim, min(lim, v));
 }
 
 /**

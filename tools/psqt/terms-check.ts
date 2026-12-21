@@ -14,6 +14,7 @@ import { PNP_LEN, type PnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, type PpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import {
+  EVAL_MAX,
   type KbLayoutSpec,
   META,
   NO_SCORE,
@@ -291,7 +292,7 @@ export async function runTermsCheck(
       if (info.whole) v = Math.trunc((v * info.scale) / 256);
       v = Math.trunc((v * info.phase + eg * (PHASE_MAX - info.phase)) / PHASE_MAX);
     }
-    return Math.max(-30000, Math.min(30000, v + info.mop));
+    return Math.max(-EVAL_MAX, Math.min(EVAL_MAX, v + info.mop));
   };
 
   for (const e of spec.entries) {
@@ -439,7 +440,7 @@ export async function runTermsCheck(
 
     // live complexity forward parity against tuneEngine on large EG shifts crossing or inside the dead zone
     const compTestTerms = ["BISHOP_PAIR_EG", "PAWN_ISOLATED_EG", "ROOK_FILE_EG[0]", "PAWN_PASSED_EG[4]"];
-    const compDelta = 400;
+    const compDelta = 100;
     const wShift = buildPriorWeights(
       spec,
       psq,

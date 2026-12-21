@@ -724,7 +724,7 @@ function lmrSection(runs: Run[]): void {
   }
   p();
 
-  p("### Size: mean term value in `sum` (1024 = 1 ply)");
+  p("### Size: mean term value in `sum` (256 = 1 ply)");
   p();
   splitTable(
     runs,
@@ -1200,10 +1200,10 @@ function vBandMass(hist: number[], delta: number): number {
   return sum;
 }
 
-/** counts LMR moves whose `r` rises by +1 when `sum` increases by `delta` (<= 1024) */
+/** counts LMR moves whose `r` rises by +1 when `sum` increases by `delta` (<= 256) */
 function lmrUpMass(c: LmrCell, delta: number): number {
-  if (delta % R_BIN_WIDTH !== 0 || delta <= 0 || delta > 1024) {
-    throw new Error(`LMR delta ${delta} must be a multiple of ${R_BIN_WIDTH} in (0, 1024]`);
+  if (delta % R_BIN_WIDTH !== 0 || delta <= 0 || delta > 256) {
+    throw new Error(`LMR delta ${delta} must be a multiple of ${R_BIN_WIDTH} in (0, 256]`);
   }
   const bins = delta / R_BIN_WIDTH;
   let sum = 0;
@@ -1228,7 +1228,7 @@ interface PatchSpec {
 function makeEvalDiffPatch(slopeIdx: number): PatchSpec {
   const slope = EVAL_DIFF_SLOPES[slopeIdx];
   return {
-    what: `RFP fire rate (%) replacing binary improving bonus with continuous clamp(${slope} * evalDiff, ±384)`,
+    what: `RFP fire rate (%) replacing binary improving bonus with continuous clamp(${slope} * evalDiff, ±96)`,
     digits: 2,
     bands: [
       [1, 1],
@@ -1310,32 +1310,32 @@ const PATCHES: Record<string, PatchSpec> = {
       };
     },
   },
-  "se-double+32": {
-    what: "`ext+2/+3` share (%) of singular tests when `SE_DOUBLE_MARGIN` rises by +32 units (+8 cp)",
+  "se-double+8": {
+    what: "`ext+2/+3` share (%) of singular tests when `SE_DOUBLE_MARGIN` rises by +8 cp",
     digits: 2,
     bands: SE_BANDS,
     measure: (led, b) => {
       const cs = led.se.filter(inBand(b));
       const n = total(cs, (c) => c.n);
       const d23 = total(cs, (c) => c.out[1] + c.out[2]);
-      const lost = total(cs, (c) => vBandMass(c.gapDouble, 32));
+      const lost = total(cs, (c) => vBandMass(c.gapDouble, 8));
       return { n, level: n > 0 ? (100 * d23) / n : 0, pred: n > 0 ? (-100 * lost) / n : 0 };
     },
   },
-  "se-triple+64": {
-    what: "`ext+3` share (%) of singular tests when `SE_TRIPLE_MARGIN` rises by +64 units (+16 cp)",
+  "se-triple+16": {
+    what: "`ext+3` share (%) of singular tests when `SE_TRIPLE_MARGIN` rises by +16 cp",
     digits: 2,
     bands: SE_BANDS,
     measure: (led, b) => {
       const cs = led.se.filter(inBand(b));
       const n = total(cs, (c) => c.n);
       const d3 = total(cs, (c) => c.out[2]);
-      const lost = total(cs, (c) => vBandMass(c.gapTriple, 64));
+      const lost = total(cs, (c) => vBandMass(c.gapTriple, 16));
       return { n, level: n > 0 ? (100 * d3) / n : 0, pred: n > 0 ? (-100 * lost) / n : 0 };
     },
   },
-  "lmr-cut+128": {
-    what: "mean plies reduced on Cut-node LMR moves when `LMR_CUT_NODE` rises by +128 (0.125 ply)",
+  "lmr-cut+32": {
+    what: "mean plies reduced on Cut-node LMR moves when `LMR_CUT_NODE` rises by +32 (0.125 ply)",
     digits: 4,
     bands: LMR_BANDS,
     measure: (led, b) => {
@@ -1344,7 +1344,7 @@ const PATCHES: Record<string, PatchSpec> = {
       return {
         n,
         level: n > 0 ? total(cs, (c) => c.redPly) / n : 0,
-        pred: n > 0 ? total(cs, (c) => lmrUpMass(c, 128)) / n : 0,
+        pred: n > 0 ? total(cs, (c) => lmrUpMass(c, 32)) / n : 0,
       };
     },
   },

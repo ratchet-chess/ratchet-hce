@@ -1072,8 +1072,8 @@ async function main(): Promise<void> {
     };
     console.log(`${name}: present ${line(now)}; fitted ${line(res.evals)}`);
     if (name === "valid") {
-      const neNow = subsetLoss(now, meta, k, (p) => Math.abs(meta[p * META]) <= 400);
-      const neFit = subsetLoss(res.evals, meta, k, (p) => Math.abs(meta[p * META]) <= 400);
+      const neNow = subsetLoss(now, meta, k, (p) => Math.abs(meta[p * META]) <= 100 * UNITS_PER_CP);
+      const neFit = subsetLoss(res.evals, meta, k, (p) => Math.abs(meta[p * META]) <= 100 * UNITS_PER_CP);
       const ph0Now = subsetLoss(now, meta, k, (p) => (meta[p * META + 2] & 31) === 0);
       const ph0Fit = subsetLoss(res.evals, meta, k, (p) => (meta[p * META + 2] & 31) === 0);
       console.log(
@@ -1087,13 +1087,13 @@ async function main(): Promise<void> {
         now,
         meta,
         k,
-        (p) => ((meta[p * META + 2] >> 8) & 1) === 0 && Math.abs(meta[p * META]) <= 400,
+        (p) => ((meta[p * META + 2] >> 8) & 1) === 0 && Math.abs(meta[p * META]) <= 100 * UNITS_PER_CP,
       );
       const cw5NeFit = subsetLoss(
         res.evals,
         meta,
         k,
-        (p) => ((meta[p * META + 2] >> 8) & 1) === 0 && Math.abs(meta[p * META]) <= 400,
+        (p) => ((meta[p * META + 2] >> 8) & 1) === 0 && Math.abs(meta[p * META]) <= 100 * UNITS_PER_CP,
       );
       console.log(
         `  cw5: ${cw5Now.toFixed(6)} -> ${cw5Fit.toFixed(6)}` +

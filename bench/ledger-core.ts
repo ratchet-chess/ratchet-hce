@@ -17,16 +17,16 @@ export const LEDGER_VERSION = 1;
 export const MATE_IN_MAX = 32000 - 256;
 export const STAGE_QUIET = 4;
 export const BOUND_LOWER = 2;
-/** Pinned Texel sigmoid scale (tools/texel/maps/ratchet.json); 400 engine units = 100 cp. */
+/** Pinned Texel sigmoid scale (tools/texel/maps/ratchet.json); 100 engine units = 100 cp. */
 export const WDL_K = 1.022;
-export const UNITS_PER_PAWN = 400;
+export const UNITS_PER_PAWN = 100;
 
 export const PHASE_NAMES = ["Open", "Mid", "Late", "End"] as const;
 export const WARMTH_NAMES = ["cold", "warming", "warm"] as const;
 export const NODE_TYPE_NAMES = ["PV", "Cut", "All"] as const;
 export const DEPTH_BAND_NAMES = ["d1-2", "d3-4", "d5-7", "d8+"] as const;
-export const EVAL_DIFF_NAMES = ["none", "<-200", "-200..-80", "-80..0", "0..80", "80..200", ">200"] as const;
-export const CORR_ABS_NAMES = ["0..63", "64..127", "128..255", "256+"] as const;
+export const EVAL_DIFF_NAMES = ["none", "<-50", "-50..-20", "-20..0", "0..20", "20..50", ">50"] as const;
+export const CORR_ABS_NAMES = ["0..15", "16..31", "32..63", "64+"] as const;
 
 export const LMR_TERMS = [
   "base",
@@ -57,21 +57,21 @@ export const SHADOW_SITE_NAMES = [
   "BAD_NOISY_FUT",
 ] as const;
 
-/** Histogram geometry for LMR `sum` distance to next ply boundary (`0..1023` in 16 bins of 64, + overflow, + sat). */
-export const R_BIN_WIDTH = 64;
+/** Histogram geometry for LMR `sum` distance to next ply boundary (`0..255` in 16 bins of 16, + overflow, + sat). */
+export const R_BIN_WIDTH = 16;
 export const R_BIN_COUNT = 16;
 export const R_BIN_OVER = 16;
 export const R_BIN_SAT = 17;
 export const R_BIN_LEN = 18;
 
-/** Signed margin-gap histogram geometry (32 bins of 32 engine units = 8 cp across [-512, +512), + under, + over). */
-export const V_BIN_WIDTH = 32;
+/** Signed margin-gap histogram geometry (32 bins of 8 cp across [-128, +128), + under, + over). */
+export const V_BIN_WIDTH = 8;
 export const V_BIN_COUNT = 32;
-export const V_BIN_LEN = 34; // 0 = under (< -512), 1..32 = [-512..+512), 33 = over (>= +512)
+export const V_BIN_LEN = 34; // 0 = under (< -128), 1..32 = [-128..+128), 33 = over (>= +128)
 
-/** Candidate slopes for continuous `evalDiff` RFP ramp zero-search predictions (clamped to ±384 units = ±96 cp). */
+/** Candidate slopes for continuous `evalDiff` RFP ramp zero-search predictions (clamped to ±96 cp). */
 export const EVAL_DIFF_SLOPES = [0.25, 0.5, 0.75, 1.0] as const;
-export const EVAL_DIFF_CLAMP = 384;
+export const EVAL_DIFF_CLAMP = 96;
 
 /** Candidate widen-only `corrAbsSum` RFP shifts (units added per 256 of corrAbsSum). */
 export const CORR_WIDEN_SCALES = [64, 128, 192, 256] as const;
@@ -224,7 +224,7 @@ interface LmrTables {
 /** builds exact mirrors of search.ts initSearch() LMR base tables */
 function buildLmrTables(p: SearchParams): LmrTables {
   const ln = new Int32Array(64);
-  for (let i = 1; i < 64; i++) ln[i] = Math.round(Math.log(i) * 1024);
+  for (let i = 1; i < 64; i++) ln[i] = Math.round(Math.log(i) * 256);
   const quiet = new Int16Array(64 * 64);
   const noisy = new Int16Array(64 * 64);
   for (let d = 0; d < 64; d++) {
@@ -352,8 +352,8 @@ export interface StateCell {
   evalDiffN: number;
   evalDiffAbsSum: number;
   rawDiffAbsSum: number;
-  corrAbsHist: number[]; // 16 bins of 32 (0..512+)
-  corrValHist: number[]; // 16 bins of 32 (0..512+)
+  corrAbsHist: number[]; // 16 bins of 8 (0..128+)
+  corrValHist: number[]; // 16 bins of 8 (0..128+)
   evalDiffHist: number[]; // 7 EVAL_DIFF_NAMES buckets
 }
 
@@ -504,25 +504,25 @@ export function depthBandOf(d: number): number {
 
 export function evalDiffBucket(diffSrc: number, evalDiff: number): number {
   if (diffSrc === 0) return 0;
-  if (evalDiff < -200) return 1;
-  if (evalDiff < -80) return 2;
+  if (evalDiff < -50) return 1;
+  if (evalDiff < -20) return 2;
   if (evalDiff < 0) return 3;
-  if (evalDiff < 80) return 4;
-  if (evalDiff < 200) return 5;
+  if (evalDiff < 20) return 4;
+  if (evalDiff < 50) return 5;
   return 6;
 }
 
 export function corrAbsBucket(absSum: number): number {
-  if (absSum < 64) return 0;
-  if (absSum < 128) return 1;
-  if (absSum < 256) return 2;
+  if (absSum < 16) return 0;
+  if (absSum < 32) return 1;
+  if (absSum < 64) return 2;
   return 3;
 }
 
 function vBin(gap: number): number {
-  if (gap < -512) return 0;
-  if (gap >= 512) return V_BIN_LEN - 1;
-  return 1 + Math.floor((gap + 512) / V_BIN_WIDTH);
+  if (gap < -128) return 0;
+  if (gap >= 128) return V_BIN_LEN - 1;
+  return 1 + Math.floor((gap + 128) / V_BIN_WIDTH);
 }
 
 function wdl(score: number): number {
@@ -942,8 +942,8 @@ export class LedgerAccumulator {
       sc.corrMinorAbs += Math.abs(corrMinor);
       sc.corrMajorAbs += Math.abs(corrMajor);
       sc.corrContAbs += Math.abs(corrContVal);
-      sc.corrAbsHist[Math.min(15, absSum >> 5)]++;
-      sc.corrValHist[Math.min(15, cvAbs >> 5)]++;
+      sc.corrAbsHist[Math.min(15, absSum >> 3)]++;
+      sc.corrValHist[Math.min(15, cvAbs >> 3)]++;
       sc.evalDiffHist[evalDiffBucket(diffSrc, evalDiff)]++;
       if (diffSrc !== 0) {
         sc.evalDiffN++;
@@ -1208,7 +1208,7 @@ export class LedgerAccumulator {
     const sumCalc = tBase + tEarly + tTtNoisy + tHist + tNonPv + tNotImp + tCut + tFailHigh + tAlphaRaise;
     if (histTermCalc !== histTermLogged) this.invariants.lmrHistMismatch++;
     if (sumCalc !== sumLogged) this.invariants.unattributedLmrSum++;
-    const rCalc = Math.min(depth - 2, Math.max(sumCalc >> 10, 0));
+    const rCalc = Math.min(depth - 2, Math.max(sumCalc >> 8, 0));
     if (rCalc !== rLogged) this.invariants.lmrRMismatch++;
 
     if (!wasStopped && rLogged > 0 && (outBits & S.O_BEAT) !== 0) {
@@ -1236,7 +1236,7 @@ export class LedgerAccumulator {
 
     const maxR = depth - 2;
     const atFloor = rLogged <= 0;
-    const atCap = sumLogged >> 10 >= maxR;
+    const atCap = sumLogged >> 8 >= maxR;
     if (atFloor) cell.atFloor++;
     if (atCap) cell.atCap++;
     if (histTermCalc >= histCap) cell.histClampedPos++;
@@ -1247,14 +1247,14 @@ export class LedgerAccumulator {
     if (atCap) {
       cell.up[R_BIN_SAT]++;
     } else {
-      const needUp = (rLogged + 1) * 1024 - sumLogged;
-      cell.up[needUp >= 1024 ? R_BIN_OVER : Math.max(0, Math.floor(needUp / R_BIN_WIDTH))]++;
+      const needUp = (rLogged + 1) * 256 - sumLogged;
+      cell.up[needUp >= 256 ? R_BIN_OVER : Math.max(0, Math.floor(needUp / R_BIN_WIDTH))]++;
     }
     if (atFloor) {
       cell.down[R_BIN_SAT]++;
     } else {
-      const needDown = sumLogged - rLogged * 1024 + 1;
-      cell.down[needDown >= 1024 ? R_BIN_OVER : Math.max(0, Math.floor(needDown / R_BIN_WIDTH))]++;
+      const needDown = sumLogged - rLogged * 256 + 1;
+      cell.down[needDown >= 256 ? R_BIN_OVER : Math.max(0, Math.floor(needDown / R_BIN_WIDTH))]++;
     }
 
     for (let t = 0; t < termVals.length; t++) {
@@ -1263,7 +1263,7 @@ export class LedgerAccumulator {
       row[0] += tv;
       row[1] += Math.abs(tv);
       if (tv !== 0) {
-        const rWithout = Math.min(maxR, Math.max((sumLogged - tv) >> 10, 0));
+        const rWithout = Math.min(maxR, Math.max((sumLogged - tv) >> 8, 0));
         if (rWithout !== rLogged) {
           row[2] += rLogged - rWithout;
           row[3]++;

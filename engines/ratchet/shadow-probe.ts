@@ -396,7 +396,7 @@ function evalShadowChild(
     if (cutNode) sum += LMR_CUT_NODE;
     if (ssFailHigh[p + 1] > LMR_FAIL_HIGH_COUNT) sum += LMR_FAIL_HIGH;
     sum += raises * LMR_ALPHA_RAISE;
-    const r = min(depth - 2, max(sum >> 10, 0));
+    const r = min(depth - 2, max(sum >> 8, 0));
     if (r > 0) {
       const reduced = newDepth - r;
       v = -search(-alpha - 1, -alpha, reduced, true);
@@ -662,7 +662,7 @@ function evalShadowChild(
     }
     const lmrDepth = max(
       0,
-      depth - 1 - ((PRUNE_BASE + (LN[min(depth, 63)] * LN[min(simPlayed, 63)]) / PRUNE_DIV) >> 10),
+      depth - 1 - ((PRUNE_BASE + (LN[min(depth, 63)] * LN[min(simPlayed, 63)]) / PRUNE_DIV) >> 8),
     );
     // Downstream FUTILITY cuts the quiet loop when site == SH_LMP
     if (

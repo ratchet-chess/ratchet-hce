@@ -51,10 +51,10 @@ import {
   ppRelRestoreVal,
   ppRelScratch,
 } from "./pprel";
-import { initPsq, recordPsqParts, scratchMat, scratchPsq } from "./psq";
+import { initPsq, recordPsqParts, scratchMatEg, scratchMatMg, scratchPsq } from "./psq";
 import { KB_BASE_EG } from "./psq-tables";
-import { mat, resolvePsq } from "./state";
-import { S, egOf, egOf64, mgOf, mgOf64 } from "./score";
+import { matEg, matMg, resolvePsq } from "./state";
+import { S, egOf, mgOf } from "./score";
 import {
   B_BASE,
   B_DRAWN,
@@ -88,8 +88,8 @@ import {
   X_EVAL,
 } from "./stats-slots";
 
-/** engine units per centipawn; the host reads centipawns */
-export const UNITS_PER_CP = 4;
+/** engine units per centipawn; 1 cp everywhere */
+export const UNITS_PER_CP = 1;
 
 /** phase weights by piece type, PeSTO (CPW "PeSTO's Evaluation Function"): N 1, B 1, R 2, Q 4, out of 24 */
 const PHASE_MAX = 24;
@@ -579,7 +579,7 @@ export function krppkrDoubled(strong: i32, wKing: i32, bKing: i32): bool {
  */
 export function knnkpScore(weak: i32, wKing: i32, bKing: i32, wpSq: i32): i32 {
   const wk = weak == 0 ? wKing : bKing;
-  return 400 + 32 * centerDistance(wk) - 60 * relRank(wpSq, weak);
+  return 100 + 8 * centerDistance(wk) - 15 * relRank(wpSq, weak);
 }
 
 /** the side with exactly a bishop and a knight against a bare king, or -1, on a board with no pawn, rook or queen */
@@ -613,8 +613,8 @@ export function kbnkScore(strong: i32, wKing: i32, bKing: i32): i32 {
 
 // ---------------------------------------------------------------- complexity and top-level eval
 
-/** the eval's bound, below the search's mate range by more than the correction history can add */
-const EVAL_MAX = 30000;
+/** the eval's bound in centipawns, far below the mate range */
+const EVAL_MAX = 15000;
 
 /**
  * The endgame half's adjustment by how likely the stronger side is to convert,
@@ -744,14 +744,13 @@ function evalScratch(): i32 {
   if (phase > PHASE_MAX) phase = PHASE_MAX;
   const wKing = <i32>ctz(bb[KING]);
   const bKing = <i32>ctz(bb[8 | KING]);
-  const m = cached ? mat : scratchMat();
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
   const ppr = cached ? ppRelEval(minors | rooks | queens) : ppRelScratch();
   const pt = cached ? pieceTerms(wKing, bKing, pawns) : pieceTermsScratch(wKing, bKing, pawns);
   const s = psq + kp + pnp + ppr + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
-  let v = mgOf64(m) + mgOf(s) + kingSafetyMg;
+  let v = (cached ? matMg : scratchMatMg()) + mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
     statSet(X_EVAL + E_EG, 0);
@@ -766,7 +765,7 @@ function evalScratch(): i32 {
   }
   // at the full phase the endgame half weighs nothing
   if (phase < PHASE_MAX) {
-    const egRaw = egOf64(m) + egOf(s) + kingSafetyEg;
+    const egRaw = (cached ? matEg : scratchMatEg()) + egOf(s) + kingSafetyEg;
     let eg = egRaw + complexity(egRaw, pawns);
     let scale = cannotWin(v, eg, wKing, bKing, phase);
     const whole = scale >= 0;
