@@ -3,7 +3,7 @@
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "typecheck": "bunx --bun tsc",
     "lint": "oxlint --type-aware host tools test bench",
