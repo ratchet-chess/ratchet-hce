@@ -466,7 +466,7 @@ export function checkEarlyEndgame(pawns: u64, rooks: u64, queens: u64, minors: u
     }
     const stop = strong == 0 ? psq + 8 : psq - 8;
     const sKing = strong == 0 ? wKing : bKing;
-    const won = KPK_WIN + MAT_EG[PAWN] + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
+    const won = KPK_WIN + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
     exBranch = B_KPK;
     exScale = 0;
     exMopup = strong == 0 ? won : -won;

@@ -19,10 +19,10 @@ import {
   COMPLEXITY_FLANKS,
   COMPLEXITY_OFFSET,
   COMPLEXITY_PAWNS,
+  KBNK_WIN,
   KPK_KING,
   KPK_RANK,
   KPK_WIN,
-  MAT_EG,
   MOPUP_CLOSE,
   MOPUP_CORNER,
   MOPUP_EDGE,
@@ -207,9 +207,9 @@ function cannotWin(mg: i32, eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
       }
       return max(((sMat - wMat) * 8) / PAWNLESS_MINOR, 0);
     }
-    // KBBvKN sits just above minor when MAT_EG[BISHOP] > MAT_EG[KNIGHT]; quarter-scaling keeps the winning gradient
-    // while damping 50-move-rule draws. Stockfish 11 material.cpp and Stash 37 endgame.c leave KBBvKN unscaled (not
-    // taken: 65% of live-game KBBvKN positions are Syzygy draws). Feature: Draw_Evaluation.
+    // KBBvKN sits just above PAWNLESS_MINOR in pawnlessMat (2*320 - 300 = 340); quarter-scaling keeps the winning
+    // gradient while damping 50-move-rule draws. Stockfish 11 material.cpp and Stash 37 endgame.c leave KBBvKN
+    // unscaled (not taken: 65% of live-game KBBvKN positions are Syzygy draws). Feature: Draw_Evaluation.
     if (
       phase == 3 &&
       !bb[(weak << 3) | PAWN] &&
@@ -569,7 +569,7 @@ export function kbnkStrong(): i32 {
 }
 
 /**
- * The KBNK score in engine units for `strong`: the two pieces' material and the mop-up alone, with the corner of the
+ * The KBNK score in engine units for `strong`: the fixed KBNK_WIN base and the mop-up alone, with the corner of the
  * bishop's color (`cornerDistance`). Stockfish 11 Endgame<KBNK> and Stash 37 eval_kbnk also return a score of their
  * own; Stockfish's 64-entry table is the form not taken. Nor is the mop-up added to the tapered eval: the
  * piece-square and piece terms vary more over the bare king's squares than the mop-up, and can favor the wrong corner.
@@ -580,8 +580,7 @@ export function kbnkScore(strong: i32, wKing: i32, bKing: i32): i32 {
   const dist = abs((wKing & 7) - (bKing & 7)) + abs((wKing >> 3) - (bKing >> 3));
   const dark = (bb[(strong << 3) | BISHOP] & DARK) != 0;
   return (
-    MAT_EG[KNIGHT] +
-    MAT_EG[BISHOP] +
+    KBNK_WIN +
     MOPUP_EDGE * centerDistance(weak) +
     MOPUP_CLOSE * (14 - dist) +
     MOPUP_CORNER * (7 - cornerDistance(weak, dark))
@@ -672,7 +671,7 @@ function evalScratch(): i32 {
       if (!kpkWins(strong, wKing, bKing, psq, side)) return 0;
       const stop = strong == 0 ? psq + 8 : psq - 8;
       const sKing = strong == 0 ? wKing : bKing;
-      const won = KPK_WIN + MAT_EG[PAWN] + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
+      const won = KPK_WIN + relRank(psq, strong) * KPK_RANK + (7 - distance(sKing, stop)) * KPK_KING;
       if (isDefined(STATS)) {
         statSet(X_EVAL + E_MG, 0);
         statSet(X_EVAL + E_EG, 0);

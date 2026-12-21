@@ -540,7 +540,7 @@ Used in: `search.ts` searchWindow.
 
 ## KBNK_Endgame
 <!-- used-in -->
-Used in: `eval.ts` cornerDistance, kbnkScore, evalWith.
+Used in: `eval.ts` cornerDistance, kbnkScore, evalWith; `params.ts` KBNK_WIN.
 <!-- /used-in -->
 - 1977-05-14, Tech II 614 chess2.614 EVEGPC, TENT: in a pawnless ending with exactly a knight and a bishop, a term
   drives the bare king toward a corner of the bishop's color, beside its centrality and the kings' closeness.

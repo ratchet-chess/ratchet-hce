@@ -28,16 +28,20 @@ export const TEMPO_EG = 49;
 export const MOPUP_EDGE = 20;
 export const MOPUP_CLOSE = 8;
 /**
- * KBNK: per step the bare king nears a corner of the bishop's color (eval.ts cornerDistance). Twice MOPUP_EDGE, so a
- * step along an edge toward that corner gains even where the edge term falls
+ * KBNK: fixed known-win base (independent of 4v4-pawn-centered MAT_EG, placing KBNK above KBNvKP and below
+ * KBNPK/KRK/KBBK/KQK) and per-step corner bonus for the bishop's color (eval.ts cornerDistance). MOPUP_CORNER is
+ * twice MOPUP_EDGE, so a step along an edge toward that corner gains even where the edge term falls.
+ * Feature: KBNK_Endgame.
  */
+export const KBNK_WIN = 700;
 export const MOPUP_CORNER = 40;
 /**
- * Known-win score for a bitbase-won KPK ending (kpk.ts): base bonus added to MAT_EG[PAWN], per relative rank of the
- * pawn, and per step the strong king nears the pawn's stop square (Stockfish 15 Endgame<KPK> and Stash 37 eval_kpk).
- * Scaled below Ratchet's KRvK and KNPvK evals because Ratchet has no separate known-win score band. Feature: KPK.
+ * Known-win score for a bitbase-won KPK ending (kpk.ts): fixed base (independent of 4v4-pawn-centered MAT_EG[PAWN]),
+ * per relative rank of the pawn, and per step the strong king nears the pawn's stop square (Stockfish 15 Endgame<KPK>
+ * and Stash 37 eval_kpk). Scaled below Ratchet's KNPvK, KBPvK, KBNvK, and KRvK evals because Ratchet has no separate
+ * known-win score band. Feature: KPK.
  */
-export const KPK_WIN = 250;
+export const KPK_WIN = 425;
 export const KPK_RANK = 16;
 export const KPK_KING = 2;
 
