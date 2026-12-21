@@ -18,8 +18,6 @@ import { BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK } from "../../core/constants";
 import { bb } from "../../core/position";
 import { KING_EG, KING_MG, MAT_EG, MAT_MG } from "./params";
 import {
-  KB_BASE_EG,
-  KB_BASE_MG,
   KB_BUCKETS_Q0,
   KB_BUCKETS_Q1,
   KB_KING_EG,
@@ -29,7 +27,6 @@ import {
   KB_QSTATES,
 } from "./psq-tables";
 import { pnpSideScratch } from "./pnp";
-import { ppRelSideScratch } from "./pprel";
 import { S, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
@@ -42,7 +39,7 @@ const KB_STATES: i32 = KB_BUCKETS_TOTAL * 2;
 /** stride of one expanded state: 16 piece codes x 64 board squares */
 const STATE_STRIDE = 16 * 64;
 
-/** unpacked signed (MAT + KB_BASE) per piece code (0..15): positive for White, negative for Black, 0 for kings */
+/** unpacked signed MAT per piece code (0..15): positive for White, negative for Black, 0 for kings */
 export const MAT_SIGNED_MG = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 export const MAT_SIGNED_EG = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 /** packed king PSQT (KING + KB_KING) indexed by (qstate << 6) | kingSq; KING_B is pre-negated */
@@ -90,8 +87,8 @@ export function initPsq(): void {
     MAT_SIGNED_EG[i] = 0;
   }
   for (let type = PAWN; type <= QUEEN; type++) {
-    const mg = MAT_MG[type] + KB_BASE_MG[type];
-    const eg = MAT_EG[type] + KB_BASE_EG[type];
+    const mg = MAT_MG[type];
+    const eg = MAT_EG[type];
     MAT_SIGNED_MG[type] = mg;
     MAT_SIGNED_MG[8 | type] = -mg;
     MAT_SIGNED_EG[type] = eg;
@@ -324,8 +321,8 @@ export function recordPsqParts(wKing: i32, bKing: i32): void {
 
   for (let t = 0; t < 5; t++) {
     const type = t + 1;
-    const matMg = MAT_MG[type] + KB_BASE_MG[type];
-    const matEg = MAT_EG[type] + KB_BASE_EG[type];
+    const matMg = MAT_MG[type];
+    const matEg = MAT_EG[type];
     let m = bb[type];
     while (m) {
       const s = <i32>ctz(m);
@@ -349,8 +346,8 @@ export function recordPsqParts(wKing: i32, bKing: i32): void {
       bEg += matEg + <i32>KB_PSQ_EG[bi];
     }
   }
-  const wPnp = pnpSideScratch(0) + ppRelSideScratch(0);
-  const bPnp = pnpSideScratch(1) + ppRelSideScratch(1);
+  const wPnp = pnpSideScratch(0);
+  const bPnp = pnpSideScratch(1);
   wMg += mgOf(wPnp);
   wEg += egOf(wPnp);
   bMg += mgOf(bPnp);

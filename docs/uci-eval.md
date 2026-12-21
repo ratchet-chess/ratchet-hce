@@ -117,8 +117,8 @@ The sum of every term's `mg` and `eg` equals `eval.total.mg` and `eval.total.eg`
 | `count` | `number` *(optional)* | Attacker count (`kingZoneAttack`) or flank hit count (`flankAttacks`) |
 | `mg`, `eg` | `number` | Contribution in centipawns, in `side`'s own view |
 
-For every term that emits motifs (`pawns`, `shelter`, `knights`, `bishops`, `rooks`, `kingSafety`, `threats`,
-`passed`), summing `motifs` by `(term, side)` equals `terms[term][side]` exactly.
+For every term that emits motifs (`pawns`, `shelter`, `knights`, `bishops`, `rooks`, `queens`, `kingSafety`,
+`threats`, `passed`), summing `motifs` by `(term, side)` equals `terms[term][side]` exactly.
 
 ### `pieces[]` entries
 
@@ -129,10 +129,10 @@ One entry per piece on the evaluated leaf board (ordered `a1`..`h8`):
 | `sq` | `string` | Algebraic square (`a1`..`h8`) |
 | `piece` | `string` | FEN piece letter (`P`, `N`, `B`, `R`, `Q`, `K`, `p`, `n`, `b`, `r`, `q`, `k`) |
 | `side` | `"w" \| "b"` | Piece color |
-| `material` | `{ mg, eg }` | Base material plus king-bucketed PSQT base offset for this piece |
-| `psqt` | `{ mg, eg }` | Piece-ownership sum of both king perspectives plus piece-pawn and piece-piece placement for this piece |
+| `material` | `{ mg, eg }` | Base material for this piece |
+| `psqt` | `{ mg, eg }` | Piece-ownership sum of both king perspectives plus piece-pawn placement for this piece |
 | `mobility` | `{ mg, eg, count }` | Mobility score and safe-square count (`0` for pawns and kings) |
-| `terms` | `{ mg, eg }` | Piece-specific bonus/penalty attributed directly to this square (knights, bishops, rooks, passed pawns) |
+| `terms` | `{ mg, eg }` | Piece-specific bonus/penalty attributed directly to this square (knights, bishops, rooks, queens, passed pawns) |
 
 Summing `material`, `psqt`, and `mobility` across `pieces` per color equals `terms.material`, `terms.psqt`, and
 `terms.mobility` exactly.
@@ -168,9 +168,10 @@ Terminal leaves in `quiet` mode report `checkmate`, `stalemate`, or `draw`.
 |---|---|
 | `pawns` | `isolatedPawn`, `backwardPawn`, `doubledPawn`, `blockedPawn`, `connectedPawn`, `candidatePasser`, `pawnPairs`, `pawnFiles` |
 | `shelter` | `kingShield`, `pawnStorm` |
-| `knights` | `knightOutpost`, `minorBehindPawn` |
-| `bishops` | `bishopPair`, `bishopBadPawns`, `bishopXrayPawns`, `bishopOutpost`, `minorBehindPawn`, `bishopLongDiagonal` |
-| `rooks` | `rookOpenFile`, `rookSemiOpenFile` |
+| `knights` | `piecePawnCount`, `knightOutpost`, `minorBehindPawn` |
+| `bishops` | `piecePawnCount`, `bishopPair`, `bishopBadPawns`, `bishopXrayPawns`, `bishopOutpost`, `minorBehindPawn`, `bishopLongDiagonal` |
+| `rooks` | `piecePawnCount`, `rookOpenFile`, `rookSemiOpenFile` |
+| `queens` | `piecePawnCount` |
 | `kingSafety` | `flankAttacks`, `kingZoneAttack` |
 | `passed` | `passedPawn`, `defendedPasserStop`, `safePasserPath`, `rookBehindPasser`, `enemyRookBehindPasser`, `unstoppablePasser` |
 | `threats` | `weakPawnThreat`, `minorByPawnThreat`, `minorByMinorThreat`, `minorByMajorThreat`, `rookByLesserThreat`, `pieceByKingThreat`, `queenThreat`, `overloadedPiece`, `pawnPushThreat` |

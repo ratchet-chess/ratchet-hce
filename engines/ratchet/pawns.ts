@@ -16,6 +16,14 @@ import { FILE_A, KING, PAWN } from "../../core/constants";
 import { bb } from "../../core/position";
 import { Z_PIECE } from "../../core/zobrist";
 import {
+  PASSED_ENEMY_KING_AHEAD_EG,
+  PASSED_ENEMY_KING_AHEAD_MG,
+  PASSED_MULTI_CONN_EG,
+  PASSED_MULTI_CONN_MG,
+  PASSED_MULTI_SPLIT_EG,
+  PASSED_MULTI_SPLIT_MG,
+  PASSED_OUR_KING_AHEAD_EG,
+  PASSED_OUR_KING_AHEAD_MG,
   PASSED_OUR_KING_EG,
   PASSED_OUR_KING_MG,
   PASSED_THEIR_KING_EG,
@@ -405,7 +413,8 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
   }
 
   // passed pawns: most-advanced pawn on its file only (Stockfish f2430bf0, Fruit 2.1 pawn_comp_info; Weiss 2.0
-  // EvalPawns rear twin not taken), plus each passer's distance to both kings (Ethereal 12.75 evaluatePassed;
+  // EvalPawns rear twin not taken), each passer's stop-square king distance capped at 5 plus king-ahead and
+  // multi-passer terms (Stockfish 15 evaluate.cpp passed, Ethereal 12.75 evaluatePassed, Weiss 2.0 EvalPassedPawns;
   // Stash 37 evaluate_passed_pos 2-D table not taken). A candidate has its own table (Ethereal 12.75 evaluatePawns
   // PawnCandidatePasser) and is not in the passed set (Stash 37 evaluate_passed,
   // vendor/cpw/pages/Candidate_Passed_Pawn.wiki).
@@ -418,19 +427,34 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
   if (passed) {
     const ourDist = ourKing << 6;
     const theirDist = theirKing << 6;
+    const ourKingRank = relRank(ourKing, us);
+    const theirKingRank = relRank(theirKing, us);
     b = passed;
     do {
       const s = <i32>ctz(b);
       const r = relRank(s, us);
-      const pv =
+      const stopSq = us == 0 ? s + 8 : s - 8;
+      const ourD = min(<i32>DIST[ourDist | stopSq], 5);
+      const theirD = min(<i32>DIST[theirDist | stopSq], 5);
+      let pv =
         (cached ? PAWN_PASSED_S[r] : S(PAWN_PASSED_MG[r], PAWN_PASSED_EG[r])) +
-        (cached ? PASSED_OUR_KING_S[r] : S(PASSED_OUR_KING_MG[r], PASSED_OUR_KING_EG[r])) * <i32>DIST[ourDist | s] +
-        (cached ? PASSED_THEIR_KING_S[r] : S(PASSED_THEIR_KING_MG[r], PASSED_THEIR_KING_EG[r])) *
-          <i32>DIST[theirDist | s];
+        (cached ? PASSED_OUR_KING_S[r] : S(PASSED_OUR_KING_MG[r], PASSED_OUR_KING_EG[r])) * ourD +
+        (cached ? PASSED_THEIR_KING_S[r] : S(PASSED_THEIR_KING_MG[r], PASSED_THEIR_KING_EG[r])) * theirD;
+      if (ourKingRank > r) pv += S(PASSED_OUR_KING_AHEAD_MG, PASSED_OUR_KING_AHEAD_EG);
+      if (theirKingRank > r) pv += S(PASSED_ENEMY_KING_AHEAD_MG, PASSED_ENEMY_KING_AHEAD_EG);
       v += pv;
       if (isDefined(STATS)) pk += pv;
       b &= b - 1;
     } while (b);
+    if (passed & (passed - 1)) {
+      const pFiles = fileMaskOf(passed);
+      const mv =
+        pFiles & (pFiles << 1)
+          ? S(PASSED_MULTI_CONN_MG, PASSED_MULTI_CONN_EG)
+          : S(PASSED_MULTI_SPLIT_MG, PASSED_MULTI_SPLIT_EG);
+      v += mv;
+      if (isDefined(STATS)) pk += mv;
+    }
   }
   const semi = front & theirSpan;
   if (semi) {

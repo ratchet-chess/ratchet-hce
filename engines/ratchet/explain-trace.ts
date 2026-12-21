@@ -38,6 +38,14 @@ import {
   MAT_MG,
   MOPUP_CLOSE,
   MOPUP_EDGE,
+  PASSED_ENEMY_KING_AHEAD_EG,
+  PASSED_ENEMY_KING_AHEAD_MG,
+  PASSED_MULTI_CONN_EG,
+  PASSED_MULTI_CONN_MG,
+  PASSED_MULTI_SPLIT_EG,
+  PASSED_MULTI_SPLIT_MG,
+  PASSED_OUR_KING_AHEAD_EG,
+  PASSED_OUR_KING_AHEAD_MG,
   PASSED_OUR_KING_EG,
   PASSED_OUR_KING_MG,
   PASSED_THEIR_KING_EG,
@@ -87,8 +95,7 @@ import {
 import { KP_FM_EG } from "./kp-tables";
 import { BITREV8, PP_OE, PP_OO } from "./pawns";
 import { pnpPieceScratch } from "./pnp";
-import { ppRelPieceScratch } from "./pprel";
-import { KB_BASE_EG, KB_BASE_MG, KB_KING_EG, KB_KING_MG } from "./psq-tables";
+import { KB_KING_EG, KB_KING_MG } from "./psq-tables";
 import { KB_B, KB_W, STATE_B, STATE_W, bQState, wQState } from "./psq";
 import { egOf, mgOf } from "./score";
 import {
@@ -174,6 +181,7 @@ export const M_QUEEN_THREAT = 32;
 export const M_OVERLOADED_PIECE = 33;
 export const M_PAWN_PUSH_THREAT = 34;
 export const M_PAWN_FILES = 35;
+export const M_PIECE_PAWN_COUNT = 36;
 
 // ---------------------------------------------------------------- lazy trace buffers and scalars
 
@@ -353,23 +361,15 @@ export function addMotif(
   return max(3 - f, f - 4) + max(3 - r, r - 4);
 }
 
-function exMaterial(c: i32): i32 {
-  const o = c << 3;
-  return (
-    MAT_MG[KNIGHT] * <i32>popcnt(bb[o | KNIGHT]) +
-    MAT_MG[BISHOP] * <i32>popcnt(bb[o | BISHOP]) +
-    MAT_MG[ROOK] * <i32>popcnt(bb[o | ROOK]) +
-    MAT_MG[QUEEN] * <i32>popcnt(bb[o | QUEEN])
-  );
-}
+const EX_PAWNLESS_MINOR = 320;
 
-function exMaterialEg(c: i32): i32 {
+function exPawnlessMat(c: i32): i32 {
   const o = c << 3;
   return (
-    MAT_EG[KNIGHT] * <i32>popcnt(bb[o | KNIGHT]) +
-    MAT_EG[BISHOP] * <i32>popcnt(bb[o | BISHOP]) +
-    MAT_EG[ROOK] * <i32>popcnt(bb[o | ROOK]) +
-    MAT_EG[QUEEN] * <i32>popcnt(bb[o | QUEEN])
+    300 * <i32>popcnt(bb[o | KNIGHT]) +
+    320 * <i32>popcnt(bb[o | BISHOP]) +
+    500 * <i32>popcnt(bb[o | ROOK]) +
+    1000 * <i32>popcnt(bb[o | QUEEN])
   );
 }
 
@@ -516,8 +516,8 @@ export function analyzePsq(wKing: i32, bKing: i32): void {
   addTerm(T_PSQT, 1, bkMg, bkEg);
 
   for (let type = PAWN; type <= QUEEN; type++) {
-    const matMg = MAT_MG[type] + KB_BASE_MG[type];
-    const matEg = MAT_EG[type] + KB_BASE_EG[type];
+    const matMg = MAT_MG[type];
+    const matEg = MAT_EG[type];
     let m = bb[type];
     while (m) {
       const s = <i32>ctz(m);
@@ -525,7 +525,7 @@ export function analyzePsq(wKing: i32, bKing: i32): void {
       const psq =
         KB_W[wBase + (type << 6) + s] +
         KB_B[bBase + (type << 6) + s] +
-        (type >= KNIGHT ? pnpPieceScratch(0, type - KNIGHT, s) + ppRelPieceScratch(0, type - KNIGHT, s) : 0);
+        (type >= KNIGHT ? pnpPieceScratch(0, type - KNIGHT, s) : 0);
       const pMg = mgOf(psq);
       const pEg = egOf(psq);
       sqMatMg[s] = matMg;
@@ -541,7 +541,7 @@ export function analyzePsq(wKing: i32, bKing: i32): void {
       m &= m - 1;
       const psq =
         -(KB_W[wBase + ((8 | type) << 6) + s] + KB_B[bBase + ((8 | type) << 6) + s]) +
-        (type >= KNIGHT ? pnpPieceScratch(1, type - KNIGHT, s) + ppRelPieceScratch(1, type - KNIGHT, s) : 0);
+        (type >= KNIGHT ? pnpPieceScratch(1, type - KNIGHT, s) : 0);
       const pMg = mgOf(psq);
       const pEg = egOf(psq);
       sqMatMg[s] = matMg;
@@ -710,26 +710,45 @@ export function analyzePawnsSide(us: i32, ourKing: i32, theirKing: i32, ourAtt: 
     if (passed) {
       const ourDist = ourKing << 6;
       const theirDist = theirKing << 6;
+      const ourKingRank = relRank(ourKing, us);
+      const theirKingRank = relRank(theirKing, us);
       let pMg = 0;
       let pEg = 0;
       b = passed;
       do {
         const s = <i32>ctz(b);
         const r = relRank(s, us);
-        const smg =
-          PAWN_PASSED_MG[r] +
-          PASSED_OUR_KING_MG[r] * <i32>DIST[ourDist | s] +
-          PASSED_THEIR_KING_MG[r] * <i32>DIST[theirDist | s];
-        const seg =
-          PAWN_PASSED_EG[r] +
-          PASSED_OUR_KING_EG[r] * <i32>DIST[ourDist | s] +
-          PASSED_THEIR_KING_EG[r] * <i32>DIST[theirDist | s];
+        const stopSq = us == 0 ? s + 8 : s - 8;
+        const ourD = min(<i32>DIST[ourDist | stopSq], 5);
+        const theirD = min(<i32>DIST[theirDist | stopSq], 5);
+        let smg = PAWN_PASSED_MG[r] + PASSED_OUR_KING_MG[r] * ourD + PASSED_THEIR_KING_MG[r] * theirD;
+        let seg = PAWN_PASSED_EG[r] + PASSED_OUR_KING_EG[r] * ourD + PASSED_THEIR_KING_EG[r] * theirD;
+        if (ourKingRank > r) {
+          smg += PASSED_OUR_KING_AHEAD_MG;
+          seg += PASSED_OUR_KING_AHEAD_EG;
+        }
+        if (theirKingRank > r) {
+          smg += PASSED_ENEMY_KING_AHEAD_MG;
+          seg += PASSED_ENEMY_KING_AHEAD_EG;
+        }
         pMg += smg;
         pEg += seg;
         sqTermMg[s] += smg;
         sqTermEg[s] += seg;
         b &= b - 1;
       } while (b);
+      if (passed & (passed - 1)) {
+        let pf = passed | (passed >> 8);
+        pf |= pf >> 16;
+        const pFiles = <i32>((pf | (pf >> 32)) & 0xff);
+        if (pFiles & (pFiles << 1)) {
+          pMg += PASSED_MULTI_CONN_MG;
+          pEg += PASSED_MULTI_CONN_EG;
+        } else {
+          pMg += PASSED_MULTI_SPLIT_MG;
+          pEg += PASSED_MULTI_SPLIT_EG;
+        }
+      }
       addTerm(T_PASSED, us, pMg, pEg);
       addMotif(M_PASSED_PAWN, us, T_PASSED, passed, pMg, pEg);
     }
@@ -830,21 +849,20 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
     const cStrong = eg > 0 || (eg == 0 && mgSum > 0) ? 0 : 1;
     const cWeak = cStrong ^ 1;
     if (!bb[(cStrong << 3) | PAWN]) {
-      const minor = max(MAT_EG[KNIGHT], MAT_EG[BISHOP]);
-      const sMat = exMaterialEg(cStrong);
-      const wMat = exMaterialEg(cWeak);
-      if (sMat - wMat <= minor) {
-        exBranch = sMat <= minor ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED;
-        if (sMat <= minor) scale = 0;
+      const sMat = exPawnlessMat(cStrong);
+      const wMat = exPawnlessMat(cWeak);
+      if (sMat - wMat <= EX_PAWNLESS_MINOR) {
+        exBranch = sMat <= EX_PAWNLESS_MINOR ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED;
+        if (sMat <= EX_PAWNLESS_MINOR) scale = 0;
         else if (sMat > wMat) {
           const sO = cStrong << 3;
           const wO = cWeak << 3;
           const sMaj = <i32>popcnt(bb[sO | ROOK]) + 3 * <i32>popcnt(bb[sO | QUEEN]);
           const wMaj = <i32>popcnt(bb[wO | ROOK]) + 3 * <i32>popcnt(bb[wO | QUEEN]);
-          if (sMaj > wMaj) scale = wMat <= minor ? 16 : 56;
-          else scale = max(((sMat - wMat) * 8) / minor, 0);
+          if (sMaj > wMaj) scale = wMat <= EX_PAWNLESS_MINOR ? 16 : 56;
+          else scale = max(((sMat - wMat) * 8) / EX_PAWNLESS_MINOR, 0);
         } else {
-          scale = max(((sMat - wMat) * 8) / minor, 0);
+          scale = max(((sMat - wMat) * 8) / EX_PAWNLESS_MINOR, 0);
         }
       } else if (
         phase == 3 &&
@@ -884,13 +902,12 @@ export function finishScalingAndMopup(wk: i32, bk: i32, pawns: u64, phase: i32):
       const strong = eg > 0 ? 0 : 1;
       const weak = strong ^ 1;
       const sPawns = bb[(strong << 3) | PAWN];
-      const bishop = MAT_MG[BISHOP];
       const wb = bb[BISHOP];
       const bbish = bb[8 | BISHOP];
       const sPawnCount = <i32>popcnt(sPawns);
       const oneWing = sPawns != 0 && (!(sPawns & KINGSIDE) || !(sPawns & QUEENSIDE));
       if (wb && bbish && !(wb & (wb - 1)) && !(bbish & (bbish - 1)) && ((wb & DARK) != 0) != ((bbish & DARK) != 0)) {
-        const more = exMaterial(strong) + exMaterial(weak) > 2 * bishop;
+        const more = (bb[KNIGHT] | bb[8 | KNIGHT] | bb[ROOK] | bb[8 | ROOK] | bb[QUEEN] | bb[8 | QUEEN]) != 0;
         exBranch = more ? B_OCB_PIECES : B_OCB;
         scale = more
           ? SCALE_OCB_PIECES + SCALE_OCB_PIECES_PER * <i32>popcnt(bb[strong << 3])

@@ -23,7 +23,6 @@ import {
   KPK_RANK,
   KPK_WIN,
   MAT_EG,
-  MAT_MG,
   MOPUP_CLOSE,
   MOPUP_CORNER,
   MOPUP_EDGE,
@@ -43,16 +42,7 @@ import { initKpk, kpkWins } from "./kpk";
 import { FORWARD, initPawns, kingPawn, kingPawnScratch, passedAt } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
 import { initPnp, pnpCurrentVal, pnpEval, pnpIsValid, pnpRestoreVal, pnpScratch } from "./pnp";
-import {
-  initPpRel,
-  ppRelCurrentVal,
-  ppRelEval,
-  ppRelIsValid,
-  ppRelRestoreVal,
-  ppRelScratch,
-} from "./pprel";
 import { initPsq, recordPsqParts, scratchMatEg, scratchMatMg, scratchPsq } from "./psq";
-import { KB_BASE_EG } from "./psq-tables";
 import { matEg, matMg, resolvePsq } from "./state";
 import { S, egOf, mgOf } from "./score";
 import {
@@ -104,7 +94,6 @@ export function initEval(): void {
   initPieces();
   initPsq();
   initPnp();
-  initPpRel();
 }
 
 /** the center Manhattan distance of a square, 0 to 6 */
@@ -161,25 +150,21 @@ export function wrongBishop(strong: i32, wKing: i32, bKing: i32): bool {
 const KINGSIDE: u64 = 0xf0f0f0f0f0f0f0f0;
 const QUEENSIDE: u64 = ~KINGSIDE;
 
-/** a color's non-pawn material at the middlegame values, Stash 37 stack->material. Feature: Material. */
-@inline function material(c: i32): i32 {
-  const o = c << 3;
-  return (
-    MAT_MG[KNIGHT] * <i32>popcnt(bb[o | KNIGHT]) +
-    MAT_MG[BISHOP] * <i32>popcnt(bb[o | BISHOP]) +
-    MAT_MG[ROOK] * <i32>popcnt(bb[o | ROOK]) +
-    MAT_MG[QUEEN] * <i32>popcnt(bb[o | QUEEN])
-  );
-}
+/** canonical minor-piece threshold for pawnless draw classification (`pawnlessMat`) */
+const PAWNLESS_MINOR = 320;
 
-/** a color's non-pawn material at the endgame values. Feature: Material. */
-@inline function materialEg(c: i32): i32 {
+/**
+ * Canonical non-pawn material weights (N=300, B=320, R=500, Q=1000) for pawnless endgame classification,
+ * decoupling Syzygy draw boundaries (`KQvKBB`/`KQvKBN`/`KQvKNN` won, `KBBvKN` above minor, `KRvKN`/`KRNvKR`/
+ * `KQvKRN`/`KQvKRR` drawn) from fitted `MAT_EG` values. Feature: Draw_Evaluation.
+ */
+@inline function pawnlessMat(c: i32): i32 {
   const o = c << 3;
   return (
-    MAT_EG[KNIGHT] * <i32>popcnt(bb[o | KNIGHT]) +
-    MAT_EG[BISHOP] * <i32>popcnt(bb[o | BISHOP]) +
-    MAT_EG[ROOK] * <i32>popcnt(bb[o | ROOK]) +
-    MAT_EG[QUEEN] * <i32>popcnt(bb[o | QUEEN])
+    300 * <i32>popcnt(bb[o | KNIGHT]) +
+    320 * <i32>popcnt(bb[o | BISHOP]) +
+    500 * <i32>popcnt(bb[o | ROOK]) +
+    1000 * <i32>popcnt(bb[o | QUEEN])
   );
 }
 
@@ -198,33 +183,29 @@ function cannotWin(mg: i32, eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   // When complexity clamps eg to 0, only mg is scaled, so pick the side mg favors to stay color-symmetric.
   const strong = eg > 0 || (eg == 0 && mg > 0) ? 0 : 1;
   const weak = strong ^ 1;
-  // no pawns, and at most a minor ahead. Stash 37 draws the line at its bishop's middlegame value, which its values
-  // make the greater minor; the line here is the greater of the two tuned minors, so a tune that puts the knight
-  // above the bishop cannot carry a lone knight past it. It is drawn at the endgame values: the tuned middlegame
-  // values put a queen, or two rooks, within a minor of two minors, endings the Syzygy tables call won, and at the
-  // endgame values those leave the line while a knight pair against a bishop, which the tables call drawn, enters it.
-  // When the stronger side holds a major-piece advantage (exchange up or queen against rooks/minors: R + 3*Q > weak),
-  // Stash 37's graded scale collapses won pawnless endings (KRvKN, KRRvKRN, KRNvKNN, KQvKRN, KQBvKRR) to 2-6/256;
-  // those take Stockfish 11 material.cpp and Clockwork 641d9f5 apply_eg_scale's split of 16/256 (4/64) at
-  // wMat <= minor and 56/256 (14/64) above it (Laser 1.7 PAWNLESS_SCALING uses 24/256 and 56/256). Applying that
-  // split to minor-up classes (KRNvKR, KRBvKR, KBNvKB) is the form not taken: Syzygy tables call those ~95% drawn,
-  // where Stash 37's graded scale stays near optimal.
+  // no pawns, and at most a minor ahead in canonical structural material (`pawnlessMat`, PAWNLESS_MINOR = 320).
+  // Fixed structural weights keep Syzygy-won queen-vs-two-minors (KQvKBB, KQvKBN, KQvKNN) and KRRvKBB outside this
+  // branch even when fitted MAT_EG puts Q - 2*B below B, while keeping KBBvKN above PAWNLESS_MINOR for its dedicated
+  // 64/256 branch below and keeping minor-up (KRNvKR, KRBvKR, KBNvKB, KNNvKB) and exchange-up (KRvKN, KRRvKRN,
+  // KQvKRN, KQBvKRR) pawnless endings inside it. When the stronger side holds a major-piece advantage (R + 3*Q > weak),
+  // Stash 37's graded scale collapses won pawnless endings to 2-6/256; those take Stockfish 11 material.cpp and
+  // Clockwork 641d9f5 apply_eg_scale's split of 16/256 (4/64) at wMat <= minor and 56/256 (14/64) above it (Laser 1.7
+  // PAWNLESS_SCALING uses 24/256 and 56/256). Applying that split to minor-up classes is the form not taken.
   // Feature: Draw_Evaluation.
   if (!bb[(strong << 3) | PAWN]) {
-    const minor = max(MAT_EG[KNIGHT], MAT_EG[BISHOP]);
-    const sMat = materialEg(strong);
-    const wMat = materialEg(weak);
-    if (sMat - wMat <= minor) {
-      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, sMat <= minor ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED);
-      if (sMat <= minor) return 0;
+    const sMat = pawnlessMat(strong);
+    const wMat = pawnlessMat(weak);
+    if (sMat - wMat <= PAWNLESS_MINOR) {
+      if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, sMat <= PAWNLESS_MINOR ? B_NO_PAWNS_MINOR : B_NO_PAWNS_GRADED);
+      if (sMat <= PAWNLESS_MINOR) return 0;
       if (sMat > wMat) {
         const sO = strong << 3;
         const wO = weak << 3;
         const sMaj = <i32>popcnt(bb[sO | ROOK]) + 3 * <i32>popcnt(bb[sO | QUEEN]);
         const wMaj = <i32>popcnt(bb[wO | ROOK]) + 3 * <i32>popcnt(bb[wO | QUEEN]);
-        if (sMaj > wMaj) return wMat <= minor ? 16 : 56;
+        if (sMaj > wMaj) return wMat <= PAWNLESS_MINOR ? 16 : 56;
       }
-      return max(((sMat - wMat) * 8) / minor, 0);
+      return max(((sMat - wMat) * 8) / PAWNLESS_MINOR, 0);
     }
     // KBBvKN sits just above minor when MAT_EG[BISHOP] > MAT_EG[KNIGHT]; quarter-scaling keeps the winning gradient
     // while damping 50-move-rule draws. Stockfish 11 material.cpp and Stash 37 endgame.c leave KBBvKN unscaled (not
@@ -279,15 +260,13 @@ function endgameScale(eg: i32, wKing: i32, bKing: i32, phase: i32): i32 {
   const strong = eg > 0 ? 0 : 1;
   const weak = strong ^ 1;
   const sPawns = bb[(strong << 3) | PAWN];
-  const bishop = MAT_MG[BISHOP];
   // opposite bishops
   const wb = bb[BISHOP];
   const bbish = bb[8 | BISHOP];
   if (wb && bbish && !(wb & (wb - 1)) && !(bbish & (bbish - 1)) && ((wb & DARK) != 0) != ((bbish & DARK) != 0)) {
-    if (isDefined(STATS)) {
-      statSet(X_EVAL + E_BRANCH, material(strong) + material(weak) > 2 * bishop ? B_OCB_PIECES : B_OCB);
-    }
-    return material(strong) + material(weak) > 2 * bishop
+    const more = (bb[KNIGHT] | bb[8 | KNIGHT] | bb[ROOK] | bb[8 | ROOK] | bb[QUEEN] | bb[8 | QUEEN]) != 0;
+    if (isDefined(STATS)) statSet(X_EVAL + E_BRANCH, more ? B_OCB_PIECES : B_OCB);
+    return more
       ? SCALE_OCB_PIECES + SCALE_OCB_PIECES_PER * <i32>popcnt(bb[strong << 3])
       : SCALE_OCB + SCALE_OCB_PASSED * <i32>popcnt(passedAt(strong));
   }
@@ -602,9 +581,7 @@ export function kbnkScore(strong: i32, wKing: i32, bKing: i32): i32 {
   const dark = (bb[(strong << 3) | BISHOP] & DARK) != 0;
   return (
     MAT_EG[KNIGHT] +
-    KB_BASE_EG[KNIGHT] +
     MAT_EG[BISHOP] +
-    KB_BASE_EG[BISHOP] +
     MOPUP_EDGE * centerDistance(weak) +
     MOPUP_CLOSE * (14 - dist) +
     MOPUP_CORNER * (7 - cornerDistance(weak, dark))
@@ -747,9 +724,8 @@ function evalScratch(): i32 {
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
-  const ppr = cached ? ppRelEval(minors | rooks | queens) : ppRelScratch();
   const pt = cached ? pieceTerms(wKing, bKing, pawns) : pieceTermsScratch(wKing, bKing, pawns);
-  const s = psq + kp + pnp + ppr + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
+  const s = psq + kp + pnp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = (cached ? matMg : scratchMatMg()) + mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
@@ -806,9 +782,9 @@ function evalScratch(): i32 {
 // ---------------------------------------------------------------- evaluation cache
 
 /**
- * By low bits of the position's hash: word 0 holds its high 47 bits, bit 16 as pair-accumulator validity, and its
- * eval in the low 16 (0 when empty, Ethereal 12.75 EvalEntry); word 1 co-stores both packed pnp (low 32) and
- * pp-rel (high 32) accumulators so hits keep both lazy stacks warm. Feature: Evaluation_Hash_Table.
+ * By low bits of the position's hash: word 0 holds its high 47 bits, bit 16 as pnp-accumulator validity, and its
+ * eval in the low 16 (0 when empty, Ethereal 12.75 EvalEntry); word 1 co-stores the packed pnp accumulator so hits
+ * keep the lazy stack warm. Feature: Evaluation_Hash_Table.
  */
 const EVAL_CACHE_SIZE = 1 << 14;
 const evalCache = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * EVAL_CACHE_SIZE * 2, 64));
@@ -825,17 +801,13 @@ export function evalCached(): i32 {
   const slot = (<i32>hash & (EVAL_CACHE_SIZE - 1)) << 1;
   const entry = evalCache[slot];
   if ((entry ^ hash) >> 17 == 0 && entry != 0) {
-    if (entry & 0x10000) {
-      const w1 = evalCache[slot + 1];
-      pnpRestoreVal(<i32>w1);
-      ppRelRestoreVal(<i32>(w1 >> 32));
-    }
+    if (entry & 0x10000) pnpRestoreVal(<i32>evalCache[slot + 1]);
     return <i32><i16>entry;
   }
   const v = evalFast();
-  const both = pnpIsValid() && ppRelIsValid();
-  evalCache[slot] = (hash & ~<u64>0x1ffff) | (both ? <u64>0x10000 : 0) | <u64><u16>v;
-  evalCache[slot + 1] = both ? ((<u64>pnpCurrentVal()) & 0xffffffff) | ((<u64>ppRelCurrentVal()) << 32) : 0;
+  const valid = pnpIsValid();
+  evalCache[slot] = (hash & ~<u64>0x1ffff) | (valid ? <u64>0x10000 : 0) | <u64><u16>v;
+  evalCache[slot + 1] = valid ? <u64><u32>pnpCurrentVal() : 0;
   return v;
 }
 

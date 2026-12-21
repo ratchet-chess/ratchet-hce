@@ -46,6 +46,7 @@ import {
   M_PAWN_PUSH_THREAT,
   M_PAWN_STORM,
   M_PIECE_BY_KING_THREAT,
+  M_PIECE_PAWN_COUNT,
   M_QUEEN_THREAT,
   M_ROOK_BEHIND_PASSER,
   M_ROOK_BY_LESSER_THREAT,
@@ -331,6 +332,7 @@ function motifName(id: i32): string {
     case M_OVERLOADED_PIECE: return "overloadedPiece";
     case M_PAWN_PUSH_THREAT: return "pawnPushThreat";
     case M_PAWN_FILES: return "pawnFiles";
+    case M_PIECE_PAWN_COUNT: return "piecePawnCount";
     default: return "unknown";
   }
 }

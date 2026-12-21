@@ -1,18 +1,17 @@
 /**
  * Multi-threaded sparse linear fit of the linear eval terms in engines/ratchet/params.ts (holding
- * MAT_*, TEMPO_*, SCALE_*, COMPLEXITY_*, and SAFETY_* fixed), either standalone or jointly with kb32-oppq PSQTs
- * (engines/ratchet/psq-tables.ts, KING_MG/EG), pawnpair-kmir (engines/ratchet/kp-tables.ts), pnp-pmir
- * (engines/ratchet/pnp-tables.ts), and pp-rel (engines/ratchet/pprel-tables.ts).
+ * TEMPO_*, SCALE_*, COMPLEXITY_*, and SAFETY_* fixed), either standalone or jointly with kb32-oppq PSQTs
+ * (engines/ratchet/psq-tables.ts, MAT_MG/EG, KING_MG/EG), pawnpair-kmir (engines/ratchet/kp-tables.ts), and
+ * pnp-pmir (engines/ratchet/pnp-tables.ts).
  *
  *   bun tools/psqt/terms-fit.ts <positions-dir> <meta-dir> <out-prefix> [options]
  *
  *   <positions-dir>       the folder meta.ts read: train.pos and valid.pos
  *   <meta-dir>            meta.ts's output for this tree's eval
  *   <out-prefix>          writes <out-prefix>.json (eval terms) and <out-prefix>.f32 (when --joint-tables)
- *   --joint-tables        jointly refit kb32-oppq PSQT + KING + pawnpair-kmir + pnp-pmir + pp-rel + KP_FM_EG
+ *   --joint-tables        jointly refit kb32-oppq PSQT + MAT + KING + pawnpair-kmir + pnp-pmir + KP_FM_EG
  *   --fm-only             fit KP_FM_EG additively while holding all other tables and params.ts fixed
  *   --zero-pnp-cur        treat current pnp-pmir tables as zero (when fitting against pre-pnp metadata)
- *   --zero-pprel-cur      treat current pp-rel tables as zero (when fitting against pre-pprel metadata)
  *   --zero-t3a-cur        treat current Track 3-A tables as zero (when fitting against pre-T3A metadata)
  *   --k <x>               held K (default: K of tools/texel/maps/ratchet.json)
  *   --score-k <x>         K for main set search scores (default: --k)
@@ -22,7 +21,8 @@
  *   --eg-score-k <x>      K for --eg-pos search scores (default: --score-k)
  *   --blend-score-k <x>   K for blend scored positions (default: --k)
  *   --wdl <x>             result weight in scored target (default 0.5)
- *   --l2 <x>              weight decay on PSQT/PP hierarchical leaves (default 0.01)
+ *   --l2 <x>              weight decay on PSQT and KP_FM_EG hierarchical leaves (default 0.01)
+ *   --l2-pair-mul <x>     multiplier on --l2 for high-multiplicity PP and PNP tables (default 4)
  *   --terms-l2 <x>        weight decay on eval-term leaves and shelter/storm parents (default 0.01)
  *   --scored <x>          batch share from blend scored positions (default 0.05)
  *   --unscored <x>        batch share from blend unscored positions (default 0.1)
@@ -36,6 +36,7 @@
  *   --eg-only             freeze middlegame at current engine values and fit endgame only (implies --warm-start)
  *   --mg-only             freeze endgame at current engine values and fit middlegame only (implies --warm-start)
  *   --mob-zero-mean       keep MOB_* curves zero-mean by folding mean shifts into J_FLAT (requires --joint-tables)
+ *   --pnp-zero-mean       keep PNP slices zero-mean by projecting means into PIECE_*_PAWN + J_FLAT (--joint-tables)
  *   --mob-smooth <x>      second-difference roughness penalty on MOB_* curves (default 0)
  *   --kb-layout <name>    target KB_PSQ bucket layout: full64, compact44, or compact36 (default: engine's)
  *   --no-live-complexity  disable live complexity() even when *.eg raw endgame files exist beside *.meta
@@ -49,7 +50,6 @@ import { join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { readPawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, readPnpTables } from "./pnp-tables.ts";
-import { PP_REL_LEN, readPpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, KP_FM_PAR_LEN, kpFmSum, readT3aTables, zeroT3aTables } from "./t3a-tables.ts";
 import { fitK, lossAt } from "./loss.ts";
 import {
@@ -83,6 +83,7 @@ import {
   measureTableBounds,
   packFoldedFlat,
   readComplexityParams,
+  readMatParams,
 } from "./terms-joint.ts";
 import { type TermsSpec, auditTermBlocks, foldTermWeights, loadTermsSpec } from "./terms-map.ts";
 import * as ts from "./terms-slots.ts";
@@ -103,11 +104,11 @@ interface Settings {
   fmOnly: boolean;
   kbLayout: KbLayoutSpec;
   zeroPnpCur: boolean;
-  zeroPpRelCur: boolean;
   zeroT3aCur: boolean;
   priorL2: boolean;
   phaseMask: number;
   mobZeroMean: boolean;
+  pnpZeroMean: boolean;
   mobSmooth: number;
   liveComplexity: boolean;
   comp: ComplexityParams;
@@ -118,6 +119,7 @@ interface Settings {
   blendScorePerCp: Float32Array;
   wdl: number;
   l2: number;
+  l2PairMul: number;
   termsL2: number;
   scored: number;
   unscored: number;
@@ -213,9 +215,6 @@ function runWorker(): void {
   if (psq.qstates !== 2) throw new Error(`terms-fit requires KB_QSTATES=2, got ${psq.qstates}`);
   const pp = readPawnPairTables();
   const pnp = settings.zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
-  const pprel = settings.zeroPpRelCur
-    ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) }
-    : readPpRelTables();
   const t3a = settings.zeroT3aCur ? zeroT3aTables() : readT3aTables();
   const unpack = (s: ChunkSet) =>
     [
@@ -247,7 +246,7 @@ function runWorker(): void {
     data.kernel,
     settings.weights,
     chunk,
-    { terms: spec.currentVec, psq, pp, pnp, pprel, t3a },
+    { terms: spec.currentVec, psq, pp, pnp, t3a },
     settings.kbLayout,
   );
   const share = (count: number) => [
@@ -296,6 +295,7 @@ function runWorker(): void {
     }
     const keepTerms = 1 - settings.termsL2 * order.rate;
     const keepTbl = 1 - settings.l2 * order.rate;
+    const keepPair = 1 - settings.l2 * settings.l2PairMul * order.rate;
     const flatEnd = ts.J_FLAT_OFF + ts.J_BUCKET;
     const kbStart = ts.J_KING_BASE_OFF;
     const kbEnd = kbStart + 128;
@@ -375,30 +375,61 @@ function runWorker(): void {
         } else if (i < ts.TERM_WEIGHTS) {
           // in terms-only mode, mobility piece means stay unregularized; in joint mode J_FLAT_OFF owns piece means
           decay = !settings.jointTables && i >= ts.T_MOB_PAR_OFF ? 1 : keepTerms;
+        } else if (i < flatEnd || (i >= kbStart && i < kbEnd)) {
+          decay = 1;
+        } else if (i >= ts.J_PP_PAR_OFF && i < ts.J_FM_PAR_OFF) {
+          decay = keepPair;
         } else {
-          decay = i < flatEnd || (i >= kbStart && i < kbEnd) ? 1 : keepTbl;
+          decay = keepTbl;
         }
         const anchor = settings.priorL2 ? wPrior[i] : 0;
         const x = anchor + (w[i] - anchor) * decay - (rate * m[i]) / (Math.sqrt(v[i]) + EPS);
         w[i] = x > CLIP ? CLIP : x < -CLIP ? -CLIP : x;
       }
       barrier(sync, threads);
-      if (settings.mobZeroMean) {
+      if (settings.mobZeroMean || settings.pnpZeroMean) {
         if (thread === 0) {
-          for (let ph = 0; ph < 2; ph++) {
-            if ((settings.phaseMask === 2 && ph === 0) || (settings.phaseMask === 1 && ph === 1)) continue;
-            const phOff = ts.J_FLAT_OFF + ph * STRIDE;
-            for (const [basePair, len, pieceType] of MOB_BLOCKS) {
-              let sum = 0;
-              for (let j = 0; j < len; j++) sum += w[(basePair + j) * 2 + ph];
-              const mean = sum / len;
-              for (let j = 0; j < len; j++) w[(basePair + j) * 2 + ph] -= mean;
-              const half = 0.5 * mean;
-              const ownOff = phOff + pieceType * 64;
-              const eneOff = phOff + (5 + pieceType) * 64;
-              for (let sq = 0; sq < 64; sq++) {
-                w[ownOff + sq] += half;
-                w[eneOff + sq] -= half;
+          if (settings.mobZeroMean) {
+            for (let ph = 0; ph < 2; ph++) {
+              if ((settings.phaseMask === 2 && ph === 0) || (settings.phaseMask === 1 && ph === 1)) continue;
+              const phOff = ts.J_FLAT_OFF + ph * STRIDE;
+              for (const [basePair, len, pieceType] of MOB_BLOCKS) {
+                let sum = 0;
+                for (let j = 0; j < len; j++) sum += w[(basePair + j) * 2 + ph];
+                const mean = sum / len;
+                for (let j = 0; j < len; j++) w[(basePair + j) * 2 + ph] -= mean;
+                const half = 0.5 * mean;
+                const ownOff = phOff + pieceType * 64;
+                const eneOff = phOff + (5 + pieceType) * 64;
+                for (let sq = 0; sq < 64; sq++) {
+                  w[ownOff + sq] += half;
+                  w[eneOff + sq] -= half;
+                }
+              }
+            }
+          }
+          if (settings.pnpZeroMean) {
+            for (let ph = 0; ph < 2; ph++) {
+              if ((settings.phaseMask === 2 && ph === 0) || (settings.phaseMask === 1 && ph === 1)) continue;
+              const phOff = ts.J_FLAT_OFF + ph * STRIDE;
+              for (let t = 0; t < 4; t++) {
+                const pieceType = t + 1;
+                const ownOff = phOff + pieceType * 64;
+                const eneOff = phOff + (5 + pieceType) * 64;
+                for (let pIsEne = 0; pIsEne < 2; pIsEne++) {
+                  const base = (t * 2 + pIsEne) * 1536;
+                  let sum = 0;
+                  for (let j = 0; j < 1536; j++) sum += w[ts.J_PNP_LEAF_OFF + (base + j) * 2 + ph];
+                  const mean = sum / 1536;
+                  for (let j = 0; j < 1536; j++) w[ts.J_PNP_LEAF_OFF + (base + j) * 2 + ph] -= mean;
+                  const parSlot = ((pIsEne === 0 ? ts.F_PIECE_OWN_PAWN : ts.F_PIECE_ENE_PAWN) + t) * 2 + ph;
+                  w[parSlot] += mean;
+                  const half4 = 2.0 * mean;
+                  for (let sq = 0; sq < 64; sq++) {
+                    w[ownOff + sq] += half4;
+                    w[eneOff + sq] -= half4;
+                  }
+                }
               }
             }
           }
@@ -531,6 +562,7 @@ async function main(): Promise<void> {
     "--blend-score-k",
     "--wdl",
     "--l2",
+    "--l2-pair-mul",
     "--terms-l2",
     "--lr",
     "--mob-smooth",
@@ -551,7 +583,6 @@ async function main(): Promise<void> {
   const fmOnly = args.includes("--fm-only");
   const jointTables = !fmOnly && args.includes("--joint-tables");
   const zeroPnpCur = args.includes("--zero-pnp-cur");
-  const zeroPpRelCur = args.includes("--zero-pprel-cur");
   const zeroT3aCur = args.includes("--zero-t3a-cur");
   const priorL2 = args.includes("--prior-l2");
   const egOnly = args.includes("--eg-only");
@@ -562,6 +593,8 @@ async function main(): Promise<void> {
   const warmStart = args.includes("--warm-start") || priorL2 || phaseMask !== 0;
   const mobZeroMean = args.includes("--mob-zero-mean");
   if (mobZeroMean && !jointTables) throw new Error("--mob-zero-mean requires --joint-tables");
+  const pnpZeroMean = args.includes("--pnp-zero-mean");
+  if (pnpZeroMean && !jointTables) throw new Error("--pnp-zero-mean requires --joint-tables");
   const mobSmooth = Number(opt("--mob-smooth") ?? 0);
   const liveComplexity = !args.includes("--no-live-complexity");
   const phaseScoreK = args.includes("--phase-score-k");
@@ -576,13 +609,13 @@ async function main(): Promise<void> {
 
   const spec = loadTermsSpec();
   const comp = readComplexityParams(spec);
+  const curMat = readMatParams(spec);
   const psq = readEngineTables();
   if (psq.qstates !== 2) throw new Error(`terms-fit requires KB_QSTATES=2, got ${psq.qstates}`);
   const kbLayoutArg = opt("--kb-layout");
   const targetLayout = kbLayoutArg ? parseKbLayout(kbLayoutArg) : psq.kbLayout;
   const pp = readPawnPairTables();
   const pnp = zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
-  const pprel = zeroPpRelCur ? { mg: new Int16Array(PP_REL_LEN), eg: new Int16Array(PP_REL_LEN) } : readPpRelTables();
   const t3a = zeroT3aCur ? zeroT3aTables() : readT3aTables();
 
   const mapK = spec.map.map.k ?? 1.022;
@@ -598,6 +631,7 @@ async function main(): Promise<void> {
   const blendScoreK = Number(opt("--blend-score-k") ?? k);
   const wdl = Number(opt("--wdl") ?? 0.5);
   const l2 = Number(opt("--l2") ?? 0.01);
+  const l2PairMul = Number(opt("--l2-pair-mul") ?? 4);
   const termsL2 = Number(opt("--terms-l2") ?? 0.01);
   const threads = Number(opt("--threads") ?? 24);
   const superbatches = Number(opt("--superbatches") ?? 36);
@@ -608,22 +642,7 @@ async function main(): Promise<void> {
   const kernelBytes = new Uint8Array(readFileSync(join(root, "build/terms-kernel.wasm")));
 
   if (check) {
-    await runTermsCheck(
-      kernelBytes,
-      spec,
-      comp,
-      psq,
-      pp,
-      pnp,
-      pprel,
-      t3a,
-      posDir,
-      metaDir,
-      egPosDir,
-      k,
-      scoreK,
-      targetLayout,
-    );
+    await runTermsCheck(kernelBytes, spec, comp, psq, pp, pnp, t3a, posDir, metaDir, egPosDir, k, scoreK, targetLayout);
     return;
   }
 
@@ -639,7 +658,7 @@ async function main(): Promise<void> {
       kernelBytes,
       ts.TERM_WEIGHTS,
       4096,
-      { terms: spec.currentVec, psq, pp, pnp, pprel, t3a },
+      { terms: spec.currentVec, psq, pp, pnp, t3a },
       targetLayout,
     );
     const curValues: Record<string, number> = {};
@@ -711,11 +730,11 @@ async function main(): Promise<void> {
     fmOnly,
     kbLayout: targetLayout,
     zeroPnpCur,
-    zeroPpRelCur,
     zeroT3aCur,
     priorL2,
     phaseMask,
     mobZeroMean,
+    pnpZeroMean,
     mobSmooth,
     liveComplexity: hasLiveEg,
     comp,
@@ -726,6 +745,7 @@ async function main(): Promise<void> {
     blendScorePerCp: blendSpc.perCp,
     wdl,
     l2,
+    l2PairMul,
     termsL2,
     scored,
     unscored,
@@ -779,13 +799,13 @@ async function main(): Promise<void> {
         psq,
         pp,
         pnp,
-        pprel,
         t3a,
         unitsPerLogit,
         weightsCount,
         jointTables,
         fmOnly,
         mobZeroMean,
+        pnpZeroMean,
         phaseMask,
         targetLayout,
       ),
@@ -797,7 +817,7 @@ async function main(): Promise<void> {
   const modeLabel = fmOnly
     ? "fm-only(KP_FM_EG)"
     : jointTables
-      ? `joint(terms+kb:${psq.kbLayout.name}->${targetLayout.name}+pp+pnp+pprel+fm)`
+      ? `joint(terms+kb:${psq.kbLayout.name}->${targetLayout.name}+pp+pnp+fm)`
       : "terms-only";
   console.log(
     `terms-fit: mode=${modeLabel} ` +
@@ -805,9 +825,9 @@ async function main(): Promise<void> {
       `eg=${egTrain.count}(share=${settings.egShare}) ` +
       `blend=${blend.count}(s=${scoredIdx.length},u=${unscoredIdx.length}) ` +
       `K=${k} scoreK=${phaseScoreK ? "phase" : `${scoreK}/${egScoreK}/${blendScoreK}`} wdl=${wdl} ` +
-      `l2=${l2} termsL2=${termsL2} lr=${peakLr} sb=${superbatches} warm=${warmStart} priorL2=${priorL2} ` +
-      `phase=${phaseLabel} mobZM=${mobZeroMean} mobSm=${mobSmooth} egRaw=${hasLiveEg ? "live" : "off"} ` +
-      `stats=${metaInfo.stats.slice(0, 12)}`,
+      `l2=${l2}(pairMul=${l2PairMul}) termsL2=${termsL2} lr=${peakLr} sb=${superbatches} ` +
+      `warm=${warmStart} priorL2=${priorL2} phase=${phaseLabel} mobZM=${mobZeroMean} pnpZM=${pnpZeroMean} ` +
+      `mobSm=${mobSmooth} egRaw=${hasLiveEg ? "live" : "off"} stats=${metaInfo.stats.slice(0, 12)}`,
   );
   if (phaseScoreK) {
     console.log(
@@ -927,7 +947,6 @@ async function main(): Promise<void> {
       psq,
       pp,
       pnp,
-      pprel,
       t3a,
     },
     targetLayout,
@@ -1022,13 +1041,22 @@ async function main(): Promise<void> {
     console.log(`  ${"cw5 bestK".padEnd(14)} fit=${cw5BestK.toFixed(4)}`);
   }
 
+  let fittedMatMg: number[] | null = null;
+  let fittedMatEg: number[] | null = null;
   if (foldedTbl && !fmOnly) {
     const bounds = measureTableBounds(foldedTbl, vRec, targetLayout);
+    fittedMatMg = curMat.mg.map((v, t) => v + bounds.matMgDelta[t]);
+    fittedMatEg = curMat.eg.map((v, t) => v + bounds.matEgDelta[t]);
+    const maxLegalEg =
+      fittedMatEg[0] * 8 + fittedMatEg[1] * 2 + fittedMatEg[2] * 2 + fittedMatEg[3] * 2 + fittedMatEg[4] * 9;
     console.log(
       `\nTable bounds on valid.pos: maxEntry=${bounds.maxEntry} maxKingState=${bounds.maxKingState} ` +
         `maxView=${bounds.maxView} maxKp=${bounds.maxKp} maxPnpEntry=${bounds.maxPnpEntry} maxPnp=${bounds.maxPnp} ` +
-        `maxPpRelEntry=${bounds.maxPpRelEntry} maxPpRel=${bounds.maxPpRel} ` +
         `maxFmEntry=${bounds.maxFmEntry} maxFm=${bounds.maxFm}`,
+    );
+    console.log(
+      `Fitted MAT_MG=[0, ${fittedMatMg.join(", ")}, 0]  MAT_EG=[0, ${fittedMatEg.join(", ")}, 0]  ` +
+        `maxLegalEg=${maxLegalEg}`,
     );
   } else if (foldedTbl && fmOnly) {
     const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -1074,7 +1102,7 @@ async function main(): Promise<void> {
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
 
   const diffLabel = diffAgainstPath ? ` vs ${diffAgainstPath}` : "";
-  console.log(`\nTop 20 largest params.ts deltas${diffLabel} (engine units; 4 units = 1 cp):`);
+  console.log(`\nTop 20 largest params.ts deltas${diffLabel} (centipawns):`);
   for (const d of diffs.slice(0, 20)) {
     console.log(
       `  ${d.name.padEnd(28)} ${String(d.old).padStart(6)} -> ${String(d.next).padStart(6)} ` +
@@ -1103,6 +1131,7 @@ async function main(): Promise<void> {
     blendScoreK,
     wdl,
     l2,
+    l2PairMul,
     termsL2,
     superbatches,
     peakLr,
@@ -1111,9 +1140,11 @@ async function main(): Promise<void> {
     priorL2,
     phaseMask,
     mobZeroMean,
+    pnpZeroMean,
     mobSmooth,
     liveComplexity: hasLiveEg,
     stats: metaInfo.stats,
+    ...(fittedMatMg && fittedMatEg ? { matMg: fittedMatMg, matEg: fittedMatEg } : {}),
     values: termValues,
     touches: touchMap,
   };

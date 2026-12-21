@@ -8,9 +8,11 @@ import { join } from "node:path";
 import { findDeclaration } from "../texel/source.ts";
 import { KP_PP_TABLE } from "./kp-tables.ts";
 import { PNP_TABLE } from "./pnp-tables.ts";
-import { PP_REL_TABLE } from "./pprel-tables.ts";
 import { T3A_TABLE } from "./t3a-tables.ts";
 import { KB_LAYOUTS, KB_LAYOUT_LIST, type KbLayoutSpec, type QStates, compactLayout } from "./records.ts";
+
+/** 5 MG + 5 EG material deltas folded out of zero-mean KB_PSQ into params.ts MAT_MG/MAT_EG[1..5] */
+export const MAT_DELTAS = 10;
 
 const FILE = join(import.meta.dirname, "../../engines/ratchet/psq-tables.ts");
 const SYMBOLS = ["KB_PSQ_MG", "KB_PSQ_EG"] as const;
@@ -21,16 +23,16 @@ export interface FitFormat {
   kbLayout: KbLayoutSpec;
   jointPp: boolean;
   jointPnp: boolean;
-  jointPpRel: boolean;
   jointT3a: boolean;
+  jointMat: boolean;
   psqEntries: number;
   kingBaseOff: number;
   kingStateOff: number;
   kingStateEntries: number;
   ppOff: number;
   pnpOff: number;
-  ppRelOff: number;
   t3aOff: number;
+  matOff: number;
   totalFloats: number;
 }
 
@@ -39,8 +41,8 @@ export function fitFormatOf(
   qstates: QStates,
   jointPp: boolean,
   jointPnp = false,
-  jointPpRel = false,
   jointT3a = false,
+  jointMat = false,
   kbLayout: KbLayoutSpec = KB_LAYOUTS.full64,
 ): FitFormat {
   const layout = qstates === 2 ? kbLayout : KB_LAYOUTS.full64;
@@ -50,24 +52,24 @@ export function fitFormatOf(
   const kingStateEntries = qstates > 1 ? qstates * 64 : 0;
   const ppOff = kingStateOff + kingStateEntries * 2;
   const pnpOff = ppOff + (jointPp ? KP_PP_TABLE : 0);
-  const ppRelOff = pnpOff + (jointPnp ? PNP_TABLE : 0);
-  const t3aOff = ppRelOff + (jointPpRel ? PP_REL_TABLE : 0);
-  const totalFloats = t3aOff + (jointT3a ? T3A_TABLE : 0);
+  const t3aOff = pnpOff + (jointPnp ? PNP_TABLE : 0);
+  const matOff = t3aOff + (jointT3a ? T3A_TABLE : 0);
+  const totalFloats = matOff + (jointMat ? MAT_DELTAS : 0);
   return {
     qstates,
     kbLayout: layout,
     jointPp,
     jointPnp,
-    jointPpRel,
     jointT3a,
+    jointMat,
     psqEntries,
     kingBaseOff,
     kingStateOff,
     kingStateEntries,
     ppOff,
     pnpOff,
-    ppRelOff,
     t3aOff,
+    matOff,
     totalFloats,
   };
 }
@@ -82,9 +84,9 @@ export function detectFitFormat(floatCount: number, preferredLayout?: KbLayoutSp
       if (q !== 2 && layout.name !== "full64") continue;
       for (const jointPp of [false, true]) {
         for (const jointPnp of [false, true]) {
-          for (const jointPpRel of [false, true]) {
-            for (const jointT3a of [false, true]) {
-              const fmt = fitFormatOf(q, jointPp, jointPnp, jointPpRel, jointT3a, layout);
+          for (const jointT3a of [false, true]) {
+            for (const jointMat of [false, true]) {
+              const fmt = fitFormatOf(q, jointPp, jointPnp, jointT3a, jointMat, layout);
               if (fmt.totalFloats === floatCount) return fmt;
             }
           }

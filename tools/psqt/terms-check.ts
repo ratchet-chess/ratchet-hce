@@ -11,7 +11,6 @@ import { Engine } from "../../host/wasm.ts";
 import { buildTuning } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, type PawnPairTables, pawnPairSum } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables } from "./pnp-tables.ts";
-import { PP_REL_LEN, type PpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import {
   EVAL_MAX,
@@ -87,7 +86,6 @@ export async function runTermsCheck(
   psq: EnginePsqTables,
   pp: PawnPairTables,
   pnp: PnpTables,
-  pprel: PpRelTables,
   t3a: T3aTables,
   posDir: string,
   metaDir: string,
@@ -142,7 +140,6 @@ export async function runTermsCheck(
       psq,
       pp,
       pnp,
-      pprel,
       t3a,
     },
     targetLayout,
@@ -312,8 +309,9 @@ export async function runTermsCheck(
       if (coef === 0) continue;
       if (e.phase === 1 && info.phase === PHASE_MAX) continue;
       const dRaw = delta * coef;
-      if (e.phase === 1 && Math.abs(info.eg) <= Math.abs(dRaw) + 800) continue;
-      if (Math.abs(info.baseEval) > 25000) continue;
+      if (e.phase === 1 && Math.abs(info.eg) <= Math.abs(dRaw) + 200) continue;
+      if (e.phase === 0 && info.eg === 0 && Math.abs(info.mg) <= Math.abs(dRaw)) continue;
+      if (Math.abs(info.baseEval) > 12000) continue;
       tuneEngine.setBoard(info.board, info.side, 0, -1, 0, 1);
       const u = tuneEngine.evaluateUnits();
       const got = info.side ? -u : u;
@@ -367,12 +365,12 @@ export async function runTermsCheck(
     psq,
     pp,
     pnp,
-    pprel,
     t3a,
     unitsPerLogit,
     ts.JOINT_WEIGHTS,
     true,
     false,
+    true,
     true,
     2,
     targetLayout,
@@ -385,39 +383,41 @@ export async function runTermsCheck(
   }
   if (sameLayout) {
     for (const mobZM of [false, true]) {
-      const wPrior = buildPriorWeights(
-        spec,
-        psq,
-        pp,
-        pnp,
-        pprel,
-        t3a,
-        unitsPerLogit,
-        ts.JOINT_WEIGHTS,
-        true,
-        false,
-        mobZM,
-        0,
-        targetLayout,
-      );
-      kernel.w.set(wPrior);
-      for (const useEgRaw of [false, true]) {
-        kernel.stepBatch(
-          priorSample.length,
+      for (const pnpZM of [false, true]) {
+        const wPrior = buildPriorWeights(
+          spec,
+          psq,
+          pp,
+          pnp,
+          t3a,
           unitsPerLogit,
-          scorePerCp,
-          1.0,
+          ts.JOINT_WEIGHTS,
+          true,
+          false,
+          mobZM,
+          pnpZM,
           0,
-          useEgRaw,
-          comp,
-          true,
-          false,
-          false,
-          false,
-          false,
-          true,
+          targetLayout,
         );
-        checkPriorOut();
+        kernel.w.set(wPrior);
+        for (const useEgRaw of [false, true]) {
+          kernel.stepBatch(
+            priorSample.length,
+            unitsPerLogit,
+            scorePerCp,
+            1.0,
+            0,
+            useEgRaw,
+            comp,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+          );
+          checkPriorOut();
+        }
       }
     }
     kernel.w.set(wPriorEgOnly);
@@ -446,11 +446,11 @@ export async function runTermsCheck(
       psq,
       pp,
       pnp,
-      pprel,
       t3a,
       unitsPerLogit,
       ts.JOINT_WEIGHTS,
       true,
+      false,
       false,
       false,
       0,
@@ -484,7 +484,7 @@ export async function runTermsCheck(
     let maxCompErr = 0;
     for (let i = 0; i < priorSample.length; i++) {
       const info = priorSample[i];
-      if (info.phase === PHASE_MAX || Math.abs(info.baseEval) > 25000) continue;
+      if (info.phase === PHASE_MAX || Math.abs(info.baseEval) > 12000) continue;
       let dEg = 0;
       for (const { entry } of shiftEntries) dEg += info.featEg[entry.pair] * compDelta;
       if (dEg === 0) continue;
@@ -537,11 +537,11 @@ export async function runTermsCheck(
     psq,
     pp,
     pnp,
-    pprel,
     t3a,
     unitsPerLogit,
     ts.JOINT_WEIGHTS,
     true,
+    false,
     false,
     false,
     0,
@@ -715,6 +715,13 @@ export async function runTermsCheck(
       }
     }
   }
+  for (let ph = 0; ph < 2; ph++) {
+    const phOff = ts.J_FLAT_OFF + ph * STRIDE;
+    for (let t = 0; t < 5; t++) {
+      const dm = tblFold[fmt.matOff + ph * 5 + t] * inv;
+      for (let sq = 0; sq < 64; sq++) unroundedFlat[phOff + t * 64 + sq] = dm;
+    }
+  }
   for (let i = 0; i < 128; i++) unroundedFlat[ts.J_KING_BASE_OFF + i] = tblFold[fmt.kingBaseOff + i] * inv;
   for (let qs = 0; qs < 2; qs++) {
     for (let s = 0; s < 64; s++) {
@@ -747,11 +754,33 @@ export async function runTermsCheck(
     unroundedFlat[ts.J_PNP_LEAF_OFF + i * 2] = tblFold[fmt.pnpOff + i] * inv;
     unroundedFlat[ts.J_PNP_LEAF_OFF + i * 2 + 1] = tblFold[fmt.pnpOff + PNP_LEN + i] * inv;
   }
-  for (let i = 0; i < PP_REL_LEN; i++) {
-    unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2] = tblFold[fmt.ppRelOff + i] * inv;
-    unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = tblFold[fmt.ppRelOff + PP_REL_LEN + i] * inv;
-  }
   for (let i = 0; i < KP_FM_LEN; i++) unroundedFlat[ts.J_FM_LEAF_OFF + i] = tblFold[fmt.t3aOff + i] * inv;
+
+  // verify zero-mean KB_PSQ per piece class after folding
+  let maxKbMean = 0;
+  for (let ph = 0; ph < 2; ph++) {
+    const phBase = ph * fmt.psqEntries;
+    for (let cls = 0; cls < 10; cls++) {
+      let sum = 0;
+      let cnt = 0;
+      for (let qs = 0; qs < 2; qs++) {
+        const stOff = compact.stateOff[qs];
+        const bStride = compact.bucketStride[qs];
+        const nBk = compact.buckets[qs];
+        for (let bk = 0; bk < nBk; bk++) {
+          const dstBase = stOff + bk * bStride;
+          for (let sq = 0; sq < 64; sq++) {
+            const off = compactEntryOff(compact, qs, cls, sq);
+            if (off < 0) continue;
+            sum += tblFold[phBase + dstBase + off];
+            cnt++;
+          }
+        }
+      }
+      if (cnt > 0) maxKbMean = Math.max(maxKbMean, Math.abs(sum / cnt));
+    }
+  }
+  if (maxKbMean > 1e-3) throw new Error(`KB_PSQ zero-mean check failed: maxClsMean=${maxKbMean}`);
 
   kernel.w.set(wRand);
   kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, 0, false, comp, true, false, false, false, false, true);
@@ -761,8 +790,13 @@ export async function runTermsCheck(
   let maxFoldErr = 0;
   for (let i = 0; i < gN; i++) maxFoldErr = Math.max(maxFoldErr, Math.abs(hierEval[i] - kernel.evalOut[i]));
 
-  // verify phase-locked foldJointTables keeps frozen MG king base delta == 0 and KB_KING_MG exact
+  // verify phase-locked foldJointTables keeps frozen MG king base delta == 0, MG mat delta == 0, and KB_KING_MG exact
   const egOnlyFold = foldJointTables(wPriorEgOnly, unitsPerLogit, 2, targetLayout);
+  for (let t = 0; t < 5; t++) {
+    if (egOnlyFold[fmt.matOff + t] !== 0) {
+      throw new Error(`eg-only foldJointTables altered MG matDelta[${t}] = ${egOnlyFold[fmt.matOff + t]}`);
+    }
+  }
   for (let s = 0; s < 64; s++) {
     if (egOnlyFold[fmt.kingBaseOff + s] !== 0) {
       throw new Error(`eg-only foldJointTables altered MG kingBase[${s}] = ${egOnlyFold[fmt.kingBaseOff + s]}`);

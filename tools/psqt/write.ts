@@ -1,10 +1,9 @@
 /**
  * Writes a fit of tools/psqt/fit.ts into the engine:
  * - engines/ratchet/psq-tables.ts takes KB_PSQ_MG/EG (and KB_KING_MG/EG when KB_QSTATES > 1)
- * - engines/ratchet/params.ts takes the fitted KING_MG/EG differences via the Texel map
+ * - engines/ratchet/params.ts takes the fitted KING_MG/EG (and MAT_MG/EG when present) differences via the Texel map
  * - engines/ratchet/kp-tables.ts takes PP_OO_MG/EG and PP_OE_MG/EG when the fit ran with --joint-pp
  * - engines/ratchet/pnp-tables.ts takes PNP_MG/EG when the fit included pnp-pmir
- * - engines/ratchet/pprel-tables.ts takes PP_REL_MG/EG when the fit included pp-rel
  * - engines/ratchet/kp-tables.ts also takes KP_FM_EG when the fit included kp-filemask-full EG
  *
  *   bun tools/psqt/write.ts <fit.f32>
@@ -18,7 +17,6 @@ import { loadMap } from "../texel/map.ts";
 import { writeInPlace } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, writePawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, writePnpTables } from "./pnp-tables.ts";
-import { PP_REL_LEN, writePpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, writeT3aTables } from "./t3a-tables.ts";
 import { detectFitFormat, readKbLayout, readQStates, writeTables } from "./tables.ts";
 
@@ -66,9 +64,22 @@ for (const e of map.elements) {
   const phase = e.block === "KING_MG" ? 0 : e.block === "KING_EG" ? 1 : -1;
   if (phase < 0) continue;
   if (e.indices.length !== 1) throw new Error(`${e.name} is tied to other squares, and the fit has one value a square`);
-  values[e.name] = e.default + fit[fmt.kingBaseOff + phase * 64 + e.indices[0]];
+  values[e.name] = e.default + Math.round(fit[fmt.kingBaseOff + phase * 64 + e.indices[0]]);
 }
 if (Object.keys(values).length !== 128) throw new Error("the map does not hold the king's 128 squares");
+if (fmt.jointMat) {
+  let matCount = 0;
+  for (const e of map.elements) {
+    const phase = e.block === "MAT_MG" ? 0 : e.block === "MAT_EG" ? 1 : -1;
+    if (phase < 0 || e.fixed) continue;
+    if (e.indices.length !== 1) throw new Error(`${e.name} is tied to other pieces`);
+    const idx = e.indices[0];
+    if (idx < 1 || idx > 5) throw new Error(`unexpected MAT index ${idx} for ${e.name}`);
+    values[e.name] = e.default + Math.round(fit[fmt.matOff + phase * 5 + (idx - 1)]);
+    matCount++;
+  }
+  if (matCount !== 10) throw new Error(`expected 10 free MAT_* entries in map, found ${matCount}`);
+}
 const changed = writeInPlace(map, values);
 
 const extras: string[] = changed.slice();
@@ -93,15 +104,6 @@ if (fmt.jointPnp) {
     Int16Array.from(fit.subarray(o1, o1 + PNP_LEN), stored),
   );
   extras.push("pnp-tables.ts");
-}
-if (fmt.jointPpRel) {
-  const o0 = fmt.ppRelOff;
-  const o1 = o0 + PP_REL_LEN;
-  writePpRelTables(
-    Int16Array.from(fit.subarray(o0, o1), stored),
-    Int16Array.from(fit.subarray(o1, o1 + PP_REL_LEN), stored),
-  );
-  extras.push("pprel-tables.ts");
 }
 if (fmt.jointT3a) {
   writeT3aTables(Int16Array.from(fit.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), stored));

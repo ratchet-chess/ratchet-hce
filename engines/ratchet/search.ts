@@ -287,7 +287,6 @@ import {
   TT_CUT_NODE,
   UPCOMING_REP,
 } from "./params";
-import { KB_BASE_EG } from "./psq-tables";
 import { seeGe } from "./see";
 import { doMove, doNull, majorKey, minorKey, nonPawnKey, pawnKey, undoMove, undoNull } from "./state";
 import { mayContinue, mustStop } from "./time";
@@ -381,7 +380,7 @@ const LMR_NOISY_TBL = changetype<StaticArray<i16>>(memory.data(sizeof<i16>() * 6
  */
 export const LMP_ROW = 64;
 export const LMP = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2 * LMP_ROW));
-/** precomputed effective endgame piece value (MAT_EG + KB_BASE_EG) for qsearch delta pruning */
+/** precomputed endgame piece value (MAT_EG) for qsearch delta pruning */
 const DELTA_VICTIM = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 7));
 
 /** the root's legal moves and the nodes spent under each, for the time rule */
@@ -520,7 +519,7 @@ export function initSearch(): void {
       (LMP_IMPROVING_BASE + LMP_IMPROVING_PER_DEPTH * d + LMP_IMPROVING_PER_DEPTH_SQ * d * d) >> 8,
     );
   }
-  for (let t = 0; t < 7; t++) DELTA_VICTIM[t] = MAT_EG[t] + KB_BASE_EG[t];
+  for (let t = 0; t < 7; t++) DELTA_VICTIM[t] = MAT_EG[t];
 }
 
 export function nodesSearched(): f64 {

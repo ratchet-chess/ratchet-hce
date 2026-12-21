@@ -213,7 +213,7 @@ Used in: `params.ts` PAWN_DOUBLED_MG, PAWN_DOUBLED2_MG; `pawns.ts` sideValue.
 
 ## Draw_Evaluation
 <!-- used-in -->
-Used in: `eval.ts` header, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, kpskDraw, kqkrpFortress, krpkbScale, kbppkbDraw, krppkrpScale, krppkrDoubled, knnkpScore, evalWith, evalBody; `explain-trace.ts` header; `explain.ts` header; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
+Used in: `eval.ts` header, pawnlessMat, cannotWin, endgameScale, minorPawnDraw, rookPawnDraw, kpskDraw, kqkrpFortress, krpkbScale, kbppkbDraw, krppkrpScale, krppkrDoubled, knnkpScore, evalWith, evalBody; `explain-trace.ts` header; `explain.ts` header; `params.ts` (file), SCALE_MINOR_PAWN, SCALE_ROOK_SPAN.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVCODE MBTAB; EVMINI MINI1–MINI5: below a material threshold a table scores simple endings by
   material alone, a lone minor as a draw, and bare kings are a draw.
@@ -580,7 +580,7 @@ Used in: `history.ts` header; `movepick.ts` header; `search.ts` updateHistories,
 
 ## King_Pawn_Tropism
 <!-- used-in -->
-Used in: `params.ts` PASSED_OUR_KING_MG; `pawns.ts` header, sideValue.
+Used in: `params.ts` PASSED_OUR_KING_MG, PASSED_OUR_KING_AHEAD_MG; `pawns.ts` header, sideValue.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVPOSS MIN26 FKPTRP: in the endgame, a side gains by the enemy king's mean Manhattan distance to all
   the pawns.
@@ -718,7 +718,7 @@ Used in: `search.ts` search.
 
 ## Material
 <!-- used-in -->
-Used in: `eval.ts` material, materialEg; `params.ts` (file).
+Used in: `params.ts` (file), PIECE_OWN_PAWN_MG; `pieces.ts` knights, rooks, queens.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: piece values 9, 5, 3, 3 and 1 as the eval's main term.
 - 1977, Chess 4.6 EVCODE MBEVAL1; CREATE MBCAPT: each side's material, kept up to date as moves are made, with a
@@ -845,7 +845,7 @@ Used in: `params.ts` THREAT_WEAK_PAWN_MG; `pieces.ts` threats.
 
 ## Passed_Pawn
 <!-- used-in -->
-Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, (file), PASSED_ADVANCE_MG, PASSED_SAFE_PATH_MG; `pawns.ts` header, sideValue; `pieces.ts` passers.
+Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, PASSED_MULTI_CONN_MG, (file), PASSED_ADVANCE_MG, PASSED_SAFE_PATH_MG, PASSED_OWN_BLOCKED_MG, PASSED_DEFENDED_STOP_SAFE_MG; `pawns.ts` header, sideValue; `pieces.ts` passers.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: passed pawns are one of the positional factors his
   evaluation weighs.
@@ -910,7 +910,7 @@ Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, kpFileMas
 
 ## Piece-Square_Tables
 <!-- used-in -->
-Used in: `pnp-tables.ts` header; `pnp.ts` header; `pprel-tables.ts` PP_OO_SAME_OFF; `pprel.ts` header; `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
+Used in: `pnp-tables.ts` header; `pnp.ts` header; `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
 <!-- /used-in -->
 - 1978, Sargon 1978 POINTS: piece-square bonuses by piece type and square, including center control and king placement.
 - 2019-10-06, Fizbo 814cfb9 eval.cpp O_KP: piece-square offsets for each non-pawn piece by each pawn's horizontally

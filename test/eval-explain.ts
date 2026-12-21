@@ -101,7 +101,17 @@ const COLOR_TERMS = [
   "space",
 ] as const;
 
-const MOTIF_TERMS = ["pawns", "shelter", "knights", "bishops", "rooks", "kingSafety", "threats", "passed"] as const;
+const MOTIF_TERMS = [
+  "pawns",
+  "shelter",
+  "knights",
+  "bishops",
+  "rooks",
+  "queens",
+  "kingSafety",
+  "threats",
+  "passed",
+] as const;
 
 /** targeted positions covering every endgame branch, mop-up, tactical capture, check, checkmate, and stalemate */
 const EXTRA_FENS: string[] = [

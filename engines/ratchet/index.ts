@@ -22,7 +22,6 @@ import { clearCorrection } from "./correction";
 import { initCycle } from "./cycle";
 import { clearPawns } from "./pawns";
 import { pnpEval, setBenchPnp } from "./pnp";
-import { ppRelScratch, setBenchPpRel } from "./pprel";
 import { clearHistory } from "./history";
 import {
   MAX_DEPTH,
@@ -230,7 +229,7 @@ export function evalWalk(depth: i32): i32 {
 
 // ------------------------------------------------------------------ eval bench
 
-/** a position in the eval bench's set: bb, side/castling/packed psq, pawn key, pnp/pp-rel sums, and packed material */
+/** a position in the eval bench's set: bb, side/castling/packed psq, pawn key, pnp sum, and packed material */
 const BENCH_WORDS = 20;
 /** allocated by evalBenchInit, so a build that plays never holds the set */
 let benchSet = changetype<StaticArray<u64>>(0);
@@ -249,10 +248,9 @@ export function evalBenchAdd(): void {
   for (let i = 0; i < 16; i++) benchSet[at + i] = bb[i];
   const packed = resolvePsq(<i32>ctz(bb[KING]), <i32>ctz(bb[8 | KING]));
   const pnp = pnpEval(bb[PAWN] | bb[8 | PAWN]);
-  const ppr = ppRelScratch();
   benchSet[at + 16] = <u64>side | (<u64>castling << 1) | (<u64><u32>packed << 32);
   benchSet[at + 17] = pawnKey;
-  benchSet[at + 18] = ((<u64>pnp) & 0xffffffff) | ((<u64>ppr) << 32);
+  benchSet[at + 18] = <u64><u32>pnp;
   benchSet[at + 19] = (<u64><u32>matMg) | ((<u64><u32>matEg) << 32);
 }
 
@@ -275,9 +273,7 @@ export function evalBenchRun(reps: i32, withEval: bool): i32 {
       const packed = <i32>(state >> 32);
       const mWord = set[at + 19];
       setBenchPsq(<i32>mWord, <i32>(mWord >> 32), packed);
-      const pairAcc = set[at + 18];
-      setBenchPnp(<i32>pairAcc);
-      setBenchPpRel(<i32>(pairAcc >> 32));
+      setBenchPnp(<i32>set[at + 18]);
       sum = sum * 31 + (withEval ? evalWith(true) : packed);
     }
   }

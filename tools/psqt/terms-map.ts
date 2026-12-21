@@ -106,8 +106,40 @@ const BINDINGS: PairBinding[] = [
     count: 6,
     indexOffset: 1,
   },
+  {
+    pair: ts.F_PASSED_OUR_KING_AHEAD,
+    mgBlock: "PASSED_OUR_KING_AHEAD_MG",
+    egBlock: "PASSED_OUR_KING_AHEAD_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_ENEMY_KING_AHEAD,
+    mgBlock: "PASSED_ENEMY_KING_AHEAD_MG",
+    egBlock: "PASSED_ENEMY_KING_AHEAD_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_MULTI_CONN,
+    mgBlock: "PASSED_MULTI_CONN_MG",
+    egBlock: "PASSED_MULTI_CONN_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
+  {
+    pair: ts.F_PASSED_MULTI_SPLIT,
+    mgBlock: "PASSED_MULTI_SPLIT_MG",
+    egBlock: "PASSED_MULTI_SPLIT_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
   { pair: ts.F_SHELTER, mgBlock: "SHELTER_MG", egBlock: "SHELTER_EG", count: 128, indexOffset: 0 },
   { pair: ts.F_STORM, mgBlock: "STORM_MG", egBlock: "STORM_EG", count: 64, indexOffset: 0 },
+  { pair: ts.F_PIECE_OWN_PAWN, mgBlock: "PIECE_OWN_PAWN_MG", egBlock: "PIECE_OWN_PAWN_EG", count: 4, indexOffset: 0 },
+  { pair: ts.F_PIECE_ENE_PAWN, mgBlock: "PIECE_ENE_PAWN_MG", egBlock: "PIECE_ENE_PAWN_EG", count: 4, indexOffset: 0 },
   { pair: ts.F_MOB_KNIGHT, mgBlock: "MOB_KNIGHT_MG", egBlock: "MOB_KNIGHT_EG", count: 9, indexOffset: 0 },
   { pair: ts.F_MOB_BISHOP, mgBlock: "MOB_BISHOP_MG", egBlock: "MOB_BISHOP_EG", count: 14, indexOffset: 0 },
   { pair: ts.F_MOB_ROOK, mgBlock: "MOB_ROOK_MG", egBlock: "MOB_ROOK_EG", count: 15, indexOffset: 0 },
@@ -158,7 +190,14 @@ const BINDINGS: PairBinding[] = [
     indexOffset: 0,
     expectedSign: 1,
   },
-  { pair: ts.F_BISHOP_PAWNS, mgBlock: "BISHOP_PAWNS_MG", egBlock: "BISHOP_PAWNS_EG", count: 1, indexOffset: 0 },
+  {
+    pair: ts.F_BISHOP_PAWNS,
+    mgBlock: "BISHOP_PAWNS_MG",
+    egBlock: "BISHOP_PAWNS_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
   {
     pair: ts.F_BISHOP_RAMMED,
     mgBlock: "BISHOP_RAMMED_MG",
@@ -192,6 +231,13 @@ const BINDINGS: PairBinding[] = [
   },
   { pair: ts.F_PASSED_ADVANCE, mgBlock: "PASSED_ADVANCE_MG", egBlock: "PASSED_ADVANCE_EG", count: 32, indexOffset: 0 },
   {
+    pair: ts.F_PASSED_OWN_BLOCKED,
+    mgBlock: "PASSED_OWN_BLOCKED_MG",
+    egBlock: "PASSED_OWN_BLOCKED_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
     pair: ts.F_PASSED_SAFE_PATH,
     mgBlock: "PASSED_SAFE_PATH_MG",
     egBlock: "PASSED_SAFE_PATH_EG",
@@ -214,9 +260,17 @@ const BINDINGS: PairBinding[] = [
     indexOffset: 0,
   },
   {
-    pair: ts.F_PASSED_DEFENDED_STOP,
-    mgBlock: "PASSED_DEFENDED_STOP_MG",
-    egBlock: "PASSED_DEFENDED_STOP_EG",
+    pair: ts.F_PASSED_DEFENDED_STOP_SAFE,
+    mgBlock: "PASSED_DEFENDED_STOP_SAFE_MG",
+    egBlock: "PASSED_DEFENDED_STOP_SAFE_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
+  {
+    pair: ts.F_PASSED_DEFENDED_STOP_ATT,
+    mgBlock: "PASSED_DEFENDED_STOP_ATT_MG",
+    egBlock: "PASSED_DEFENDED_STOP_ATT_EG",
     count: 1,
     indexOffset: 0,
     expectedSign: 1,
@@ -495,7 +549,7 @@ export function auditTermBlocks(
           violations.push({ name: pe.eg.name, pair, value: egVal, expectedSign: pe.eg.expectedSign, touches: t });
         }
       }
-      if (pe.mg && pe.eg && mgVal * egVal < 0 && Math.min(Math.abs(mgVal), Math.abs(egVal)) >= 20) {
+      if (pe.mg && pe.eg && mgVal * egVal < 0 && Math.min(Math.abs(mgVal), Math.abs(egVal)) >= 5) {
         phaseFlips++;
       }
     }
