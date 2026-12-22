@@ -32,15 +32,17 @@ import { pawnKey } from "./state";
 
 const HIST_MAX = 16384;
 /**
- * Online running-EMA |hist| normalizers: 16384-sample quiet window (widest shift fitting i32 at 6 * HIST_MAX) and
- * 2048-sample capture window (~30k-node time constant for both), 1/256 output scale clamped to ±4x mean.
+ * Online running-EMA mean and MAD normalizers: 8192-sample quiet window (widest shift fitting i32 at worst-case
+ * |h - mu| <= 12 * HIST_MAX) and 2048-sample capture window, 1/256 output scale clamped to ±4x MAD.
  */
-const QUIET_EMA_SHIFT = 14;
+const QUIET_EMA_SHIFT = 13;
 const CAP_EMA_SHIFT = 11;
 const HIST_EMA_INIT = 2048;
 const HIST_EMA_FLOOR = 1024;
 const HIST_NORM_MAX = 1024;
+let quietHistMean: i32 = 0;
 let quietHistEma: i32 = HIST_EMA_INIT << QUIET_EMA_SHIFT;
+let capHistMean: i32 = 0;
 let capHistEma: i32 = HIST_EMA_INIT << CAP_EMA_SHIFT;
 
 /** (from attacked << 1 | to attacked) * 8192 + side * 4096 + (from | to << 6); butterflyIndex gives it */
@@ -69,7 +71,9 @@ export function clearHistory(): void {
   for (let i = 0; i < 1024 * 1024; i++) contHist[i] = 0;
   for (let i = 0; i < 4 * 16 * 64 * 8; i++) captureHist[i] = 0;
   for (let i = 0; i < MAX_PLY + 2; i++) killers[i] = 0;
+  quietHistMean = 0;
   quietHistEma = HIST_EMA_INIT << QUIET_EMA_SHIFT;
+  capHistMean = 0;
   capHistEma = HIST_EMA_INIT << CAP_EMA_SHIFT;
 }
 
@@ -166,41 +170,56 @@ function makeThreats(p: i32): u64 {
   return <i16>max(-HIST_MAX, min(HIST_MAX, v));
 }
 
-/** read-only normalization of a quiet ordering score into [-1024, +1024] (256 = 1x running mean |hist|) */
+/** read-only z-score normalization of a quiet ordering score into [-1024, +1024] (256 = 1x running MAD) */
 @inline export function normQuietHist(h: i32): i32 {
+  const mu = quietHistMean >> QUIET_EMA_SHIFT;
   const scale = max(HIST_EMA_FLOOR, quietHistEma >> QUIET_EMA_SHIFT);
-  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, ((h - mu) << 8) / scale));
 }
 
 /**
- * Deterministic online running-EMA |hist| normalization for quiet search readers (Ratchet's own form; raw unnormalized
- * multi-table sums in Ethereal 12.75 and Clockwork 641d9f5 drift across depths and time controls and are not taken).
- * Returns a clamped 1/256-scale score in [-1024, +1024], where 256 equals one running mean |hist|.
+ * Deterministic online mean-centered EMA z-score normalization for quiet search readers (Ratchet's own form;
+ * uncentered |hist| normalization drifts negative across warm games as maluses accumulate, and raw unnormalized
+ * multi-table sums in Ethereal 12.75 and Clockwork 641d9f5 drift across depths and time controls). Returns a
+ * clamped 1/256-scale score in [-1024, +1024], where 0 is the running mean and 256 is one running MAD.
  * Feature: History_Heuristic.
  */
 @inline export function observeQuietHist(h: i32): i32 {
+  const mu = quietHistMean >> QUIET_EMA_SHIFT;
+  const diff = h - mu;
   if (isDefined(SHADOW)) {
-    if (!shadowActive()) quietHistEma += abs(h) - (quietHistEma >> QUIET_EMA_SHIFT);
+    if (!shadowActive()) {
+      quietHistMean += diff;
+      quietHistEma += abs(diff) - (quietHistEma >> QUIET_EMA_SHIFT);
+    }
   } else {
-    quietHistEma += abs(h) - (quietHistEma >> QUIET_EMA_SHIFT);
+    quietHistMean += diff;
+    quietHistEma += abs(diff) - (quietHistEma >> QUIET_EMA_SHIFT);
   }
   const scale = max(HIST_EMA_FLOOR, quietHistEma >> QUIET_EMA_SHIFT);
-  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (diff << 8) / scale));
 }
 
-/** read-only normalization of a capture history score into [-1024, +1024] (256 = 1x running mean |captureHist|) */
+/** read-only z-score normalization of a capture history score into [-1024, +1024] (256 = 1x running MAD) */
 @inline export function normCapHist(h: i32): i32 {
+  const mu = capHistMean >> CAP_EMA_SHIFT;
   const scale = max(HIST_EMA_FLOOR, capHistEma >> CAP_EMA_SHIFT);
-  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, ((h - mu) << 8) / scale));
 }
 
-/** observes one capture history score in the online EMA and returns its normalized value in [-1024, +1024] */
+/** observes one capture history score in the online mean/MAD EMA and returns its z-score in [-1024, +1024] */
 @inline export function observeCapHist(h: i32): i32 {
+  const mu = capHistMean >> CAP_EMA_SHIFT;
+  const diff = h - mu;
   if (isDefined(SHADOW)) {
-    if (!shadowActive()) capHistEma += abs(h) - (capHistEma >> CAP_EMA_SHIFT);
+    if (!shadowActive()) {
+      capHistMean += diff;
+      capHistEma += abs(diff) - (capHistEma >> CAP_EMA_SHIFT);
+    }
   } else {
-    capHistEma += abs(h) - (capHistEma >> CAP_EMA_SHIFT);
+    capHistMean += diff;
+    capHistEma += abs(diff) - (capHistEma >> CAP_EMA_SHIFT);
   }
   const scale = max(HIST_EMA_FLOOR, capHistEma >> CAP_EMA_SHIFT);
-  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (h << 8) / scale));
+  return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, (diff << 8) / scale));
 }
