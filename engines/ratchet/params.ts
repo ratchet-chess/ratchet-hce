@@ -710,8 +710,9 @@ export const TT_DEPTH_SHIFT = 8;
  * Features: Depth#Fractional_Plies, Late_Move_Reductions, Futility_Pruning, Improving.
  */
 export const BUDGET_SELECTIVE = 1;
-export const BUDGET_BASE = -112;
-export const BUDGET_RANK_SCALE = 192;
+export const BUDGET_BASE = 0;
+export const BUDGET_RANK_SCALE = 208;
+export const BUDGET_KILLER = 256;
 export const BUDGET_NOISY_BASE = -384;
 export const BUDGET_NOISY_SCALE = 96;
 export const BUDGET_NON_PV = 256;

@@ -19,6 +19,7 @@ import {
   MOVES,
   SCORES,
   STAGE_GOOD_NOISY,
+  STAGE_KILLER,
   STAGE_QUIET,
   killerAt,
   nodeBranchEst,
@@ -339,6 +340,7 @@ function evalShadowChild(
   const scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
   const step256 = budgetStep256(
     simPlayed, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], budgetHistTerm(noisy, hist), scoreCost,
+    picked == STAGE_KILLER,
   );
   const playNum = simPlayed + 1;
   ssMove[p + SS] = cand;

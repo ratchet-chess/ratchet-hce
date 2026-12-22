@@ -1154,9 +1154,10 @@ export class LedgerAccumulator {
     // Exact recomputation of the non-score budget-step terms
     const j = Math.min(Math.max(1, played - 1), 63);
     const nRem = Math.max(1, Math.min(63, nMoves - 1));
+    const rank = (this.budgetTbl.logH[nRem] >> 1) + this.budgetTbl.log2[j];
     const tBase = noisy
       ? p.BUDGET_NOISY_BASE + ((p.BUDGET_NOISY_SCALE * this.budgetTbl.log2[j]) >> 8) - 256
-      : p.BUDGET_BASE + ((p.BUDGET_RANK_SCALE * (this.budgetTbl.logH[nRem] + this.budgetTbl.log2[j])) >> 8) - 256;
+      : p.BUDGET_BASE + ((p.BUDGET_RANK_SCALE * rank) >> 8) - 256;
     const tTtNoisy = !noisy && ttNoisy ? p.BUDGET_TT_NOISY : 0;
     const histCap = p.BUDGET_HIST_MAX << 8;
     const histStep = noisy ? p.BUDGET_NOISY_HIST_STEP : p.BUDGET_HIST_STEP;

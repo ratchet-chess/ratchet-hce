@@ -191,6 +191,7 @@ import {
   BUDGET_FH_COUNT,
   BUDGET_HIST_MAX,
   BUDGET_HIST_STEP,
+  BUDGET_KILLER,
   BUDGET_NOISY_BASE,
   BUDGET_NOISY_HIST_STEP,
   BUDGET_NOISY_SCALE,
@@ -518,18 +519,20 @@ function isRootSkipped(m: i32): bool {
   failHighCount: i32,
   histTerm: i32,
   scoreCost: i32,
+  isKiller: bool,
 ): i32 {
   if (BUDGET_SELECTIVE == 0 || played == 0) return PLY;
   const j = min(played, 63);
   let step = 0;
   if (!noisy) {
     const nRem = max(1, min(63, nMoves - 1));
-    step = BUDGET_BASE + ((BUDGET_RANK_SCALE * (LOG_H_256[nRem] + LOG2_256[j])) >> 8);
+    step = BUDGET_BASE + ((BUDGET_RANK_SCALE * ((LOG_H_256[nRem] >> 1) + LOG2_256[j])) >> 8);
     if (tNoisy) step += BUDGET_TT_NOISY;
   } else {
     step = BUDGET_NOISY_BASE + ((BUDGET_NOISY_SCALE * LOG2_256[j]) >> 8);
   }
   step += nodeTerm + (failHighCount > BUDGET_FH_COUNT ? BUDGET_FAIL_HIGH : 0) - histTerm + scoreCost;
+  if (isKiller) step -= BUDGET_KILLER;
   return max(PLY, step);
 }
 
@@ -1471,7 +1474,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
       nMoves = nodeBranchEst(p, played);
       step256 = budgetStep256(
-        played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], histTerm, scoreCost,
+        played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], histTerm, scoreCost, picked == STAGE_KILLER,
       );
     }
     const childBudget = budget - step256;
@@ -2303,7 +2306,7 @@ function searchRoot(alpha: i32, beta: i32, budget: i32): i32 {
       const hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
       const nMoves = nodeBranchEst(0, played);
       step256 = budgetStep256(
-        played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[1], budgetHistTerm(noisy, hist), 0,
+        played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[1], budgetHistTerm(noisy, hist), 0, picked == STAGE_KILLER,
       );
     }
     ssMove[SS] = m;
