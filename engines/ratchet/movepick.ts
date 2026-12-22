@@ -59,16 +59,6 @@ const cmOf = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
 const fmOf = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
 const f4Of = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
 const f6Of = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
-/** legal noisy count generated at `ply`, and legal quiet count (-1 until STAGE_GEN_QUIET runs) */
-const noisyCount = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
-const quietCount = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
-
-/** estimated legal branching factor at `ply` for probability-normalized budget steps */
-@inline export function nodeBranchEst(ply: i32, played: i32): i32 {
-  const q = quietCount[ply];
-  const n = q >= 0 ? noisyCount[ply] + q : max(24, noisyCount[ply] + 16);
-  return max(played + 1, n);
-}
 
 /** the stage that gave the last move picked, by any ply: a caller reads it before it searches the move */
 export let pickedStage = 0;
@@ -196,8 +186,6 @@ export function initPicker(ply: i32, ttMove: i32, killer: i32, cm: i32, fm: i32,
   fmOf[ply] = fm;
   f4Of[ply] = f4;
   f6Of[ply] = f6;
-  noisyCount[ply] = 0;
-  quietCount[ply] = -1;
 }
 
 /**
@@ -302,7 +290,6 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
       cur[ply] = base;
       end[ply] = e;
       badEnd[ply] = base;
-      noisyCount[ply] = e - base;
       if (e > base) {
         const ct = captureThreatsAt(ply);
         for (let i = base; i < e; i++) SCORES[i] = captureScore(MOVES[i], ct);
@@ -359,7 +346,6 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
         const e = generateQuiets(MOVES, from);
         cur[ply] = from;
         end[ply] = e;
-        quietCount[ply] = e - from;
         if (from < e) {
           const cm = cmOf[ply];
           const fm = fmOf[ply];

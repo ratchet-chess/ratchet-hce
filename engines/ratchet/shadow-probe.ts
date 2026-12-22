@@ -22,7 +22,6 @@ import {
   STAGE_KILLER,
   STAGE_QUIET,
   killerAt,
-  nodeBranchEst,
   pieceTo,
   quietCur,
   quietEnd,
@@ -332,14 +331,13 @@ function evalShadowChild(
   picked: i32,
   hist: i32,
   simPlayed: i32,
-  nMoves: i32,
   mayExt: bool,
 ): i32 {
   const sDouble = ssDouble[p + SS];
   const nodeTerm = budgetNodeBase(pvNode, tPv, improving, cutNode);
   const scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
   const step256 = budgetStep256(
-    simPlayed, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], budgetHistTerm(noisy, hist), scoreCost,
+    simPlayed, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], budgetHistTerm(noisy, hist), scoreCost,
     picked == STAGE_KILLER,
   );
   const playNum = simPlayed + 1;
@@ -437,7 +435,6 @@ function evalShadowChild(
   }
   const rd = getRootDepth();
   const mayExt = p != 0 && p < 2 * rd && 2 * ssDouble[p + SS] < rd;
-  const nMoves = nodeBranchEst(p, played);
   const sMove = ssMove[p + SS];
   const sCont = ssCont[p + SS];
   const sQuiet = ssQuietNumber[p + SS];
@@ -451,7 +448,7 @@ function evalShadowChild(
   ttEnable(false);
   const v = evalShadowChild(
     p, budget, alpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, bestBefore, staticEval, pruneEval, m,
-    noisy, picked, hist, played, nMoves, mayExt,
+    noisy, picked, hist, played, mayExt,
   );
   const capped = shadowStopped;
   const spent = shadowNodes;
@@ -575,7 +572,6 @@ function evalShadowChild(
     }
   }
 
-  const nMoves = nodeBranchEst(p, played);
   const sMove = ssMove[p + SS];
   const sCont = ssCont[p + SS];
   const sQuiet = ssQuietNumber[p + SS];
@@ -612,7 +608,7 @@ function evalShadowChild(
     }
     const v = evalShadowChild(
       p, budget, curAlpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, curBest, staticEval, pruneEval, cand,
-      false, candPicked, candHist, simPlayed, nMoves, mayExt,
+      false, candPicked, candHist, simPlayed, mayExt,
     );
     if (shadowStopped) break;
     tested++;

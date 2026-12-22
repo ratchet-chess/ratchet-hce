@@ -48,7 +48,6 @@ import {
   initPicker,
   isNoisy,
   nextMove,
-  nodeBranchEst,
   pickBest,
   pickedHist,
   pickedStage,
@@ -344,10 +343,8 @@ const CAPTURES_MAX = 32;
 export const quietsTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * QUIETS_MAX));
 const capturesTried = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY * CAPTURES_MAX));
 
-/** round(256 * log2(i)) for i = 1..63 (0 at 0), for probability-normalized rank budget steps */
+/** round(256 * log2(i)) for i = 1..63 (0 at 0), for rank-based fractional budget steps */
 export const LOG2_256 = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
-/** round(256 * log2(H_n)) for n = 1..63 (0 at 0), where H_n = sum_{t=1..n} 1/t */
-export const LOG_H_256 = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
 /** precomputed endgame piece value (MAT_EG) for qsearch delta pruning */
 const DELTA_VICTIM = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 7));
 
@@ -512,7 +509,6 @@ function isRootSkipped(m: i32): bool {
  */
 @inline export function budgetStep256(
   played: i32,
-  nMoves: i32,
   noisy: bool,
   tNoisy: bool,
   nodeTerm: i32,
@@ -525,8 +521,7 @@ function isRootSkipped(m: i32): bool {
   const j = min(played, 63);
   let step = 0;
   if (!noisy) {
-    const nRem = max(1, min(63, nMoves - 1));
-    step = BUDGET_BASE + ((BUDGET_RANK_SCALE * ((LOG_H_256[nRem] >> 1) + LOG2_256[j])) >> 8);
+    step = BUDGET_BASE + ((BUDGET_RANK_SCALE * LOG2_256[j]) >> 8);
     if (tNoisy) step += BUDGET_TT_NOISY;
   } else {
     step = BUDGET_NOISY_BASE + ((BUDGET_NOISY_SCALE * LOG2_256[j]) >> 8);
@@ -553,11 +548,8 @@ function isRootSkipped(m: i32): bool {
 }
 
 export function initSearch(): void {
-  let harmonic: f64 = 0.0;
   for (let i = 1; i < 64; i++) {
     LOG2_256[i] = <i32>Math.round((Math.log(<f64>i) / Math.LN2) * 256.0);
-    harmonic += 1.0 / <f64>i;
-    LOG_H_256[i] = <i32>Math.round((Math.log(harmonic) / Math.LN2) * 256.0);
   }
   for (let t = 0; t < 7; t++) DELTA_VICTIM[t] = MAT_EG[t];
 }
@@ -1466,15 +1458,13 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
     let hist = 0;
     let histTerm = 0;
     let scoreCost = 0;
-    let nMoves = 1;
     let step256 = PLY;
     if (played != 0 && BUDGET_SELECTIVE != 0) {
       hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
       histTerm = budgetHistTerm(noisy, hist);
       scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
-      nMoves = nodeBranchEst(p, played);
       step256 = budgetStep256(
-        played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], histTerm, scoreCost, picked == STAGE_KILLER,
+        played, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], histTerm, scoreCost, picked == STAGE_KILLER,
       );
     }
     const childBudget = budget - step256;
@@ -1772,7 +1762,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
             if (tNoisy) flags |= L_TT_NOISY;
             if (inCheck()) flags |= L_GIVES_CHECK;
             if (p == 0) flags |= L_ROOT;
-            statWord(at, 1, min(d, 255) | (min(played, 255) << 8) | (picked << 16) | (min(nMoves, 63) << 24));
+            statWord(at, 1, min(d, 255) | (min(played, 255) << 8) | (picked << 16));
             statWord(at, 2, ext);
             statWord(at, 3, flags);
             statWord(at, 4, raises | (ssFailHigh[p + 1] << 16));
@@ -2304,9 +2294,8 @@ function searchRoot(alpha: i32, beta: i32, budget: i32): i32 {
     let step256 = PLY;
     if (played != 0 && BUDGET_SELECTIVE != 0) {
       const hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
-      const nMoves = nodeBranchEst(0, played);
       step256 = budgetStep256(
-        played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[1], budgetHistTerm(noisy, hist), 0, picked == STAGE_KILLER,
+        played, noisy, tNoisy, nodeTerm, ssFailHigh[1], budgetHistTerm(noisy, hist), 0, picked == STAGE_KILLER,
       );
     }
     ssMove[SS] = m;

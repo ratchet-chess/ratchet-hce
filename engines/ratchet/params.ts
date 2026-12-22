@@ -700,17 +700,17 @@ export const TT_DEPTH_SHIFT = 8;
  * and Clockwork 641d9f5 Worker::search). Setting BUDGET_SELECTIVE to 0 forces every move to cost exactly 1.00 ply
  * with no move-loop budget pruning or reductions, giving exact fixed-depth alpha-beta for the window gate.
  *
- * Quiet moves spend BUDGET_BASE + BUDGET_RANK_SCALE * (log2(H_{N-1}) + log2(played)) / 256 plus node-type offsets,
- * minus EMA-normalized history, plus continuous score deficit `(alpha - eval - BUDGET_SCORE_BASE) / BUDGET_SCORE_DIV`
- * (capped at BUDGET_SCORE_MAX), floored at 1.00 ply (256) so every child strictly consumes budget. Noisy moves spend
- * BUDGET_NOISY_BASE + BUDGET_NOISY_SCALE * log2(played) / 256 (Weiss 95b0951 InitReductions separate capture curve).
- * Child budgets >= 128 enter reduced main search; budgets in (-pruneFloor, 128) probe qsearch directly; budgets
- * <= -pruneFloor are pruned, with BUDGET_TIP_PROTECT widening pruneFloor near the root (p <= 2) and on extended tips
- * (p >= rootDepth).
+ * Quiet moves spend BUDGET_BASE + BUDGET_RANK_SCALE * log2(played) / 256 plus node-type offsets, minus
+ * BUDGET_KILLER for killers and EMA-normalized history, plus continuous score deficit
+ * `(alpha - eval - effBase) / BUDGET_SCORE_DIV` (capped at BUDGET_SCORE_MAX), floored at 1.00 ply (256) so every
+ * child strictly consumes budget. Noisy moves spend BUDGET_NOISY_BASE + BUDGET_NOISY_SCALE * log2(played) / 256
+ * (Weiss 95b0951 InitReductions separate capture curve). Child budgets >= 128 enter reduced main search; budgets in
+ * (-pruneFloor, 128) probe qsearch directly; quiets and bad captures with budgets <= -pruneFloor are pruned, with
+ * BUDGET_TIP_PROTECT widening pruneFloor near the root (p <= 2) and on extended tips (p >= rootDepth).
  * Features: Depth#Fractional_Plies, Late_Move_Reductions, Futility_Pruning, Improving.
  */
 export const BUDGET_SELECTIVE = 1;
-export const BUDGET_BASE = 0;
+export const BUDGET_BASE = 192;
 export const BUDGET_RANK_SCALE = 208;
 export const BUDGET_KILLER = 256;
 export const BUDGET_NOISY_BASE = -384;
