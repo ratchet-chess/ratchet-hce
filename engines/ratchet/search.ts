@@ -1711,7 +1711,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       v = -search(-beta, -alpha, fullBudget, pvNode ? false : !cutNode);
     } else {
       const reducedRaw = childBudget + (ext << 8);
-      const reduced = reducedRaw >= PLY ? reducedRaw : 0;
+      const reduced = fullBudget >= PLY ? max(PLY, reducedRaw) : 0;
       const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
       let full = true;
       let reSearch = false;
@@ -1722,7 +1722,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
         statSet(X_LMR_RES + p, 0);
         statSet(X_LMR_SCORE + p, 0);
       }
-      // fractional budget reduction (Region 1 reduced search, Region 2 direct qsearch).
+      // fractional budget reduction, floored at PLY when fullBudget >= PLY so d >= 2 never drops to 0-ply qsearch.
       // Features: Depth#Fractional_Plies, Late_Move_Reductions.
       if (BUDGET_SELECTIVE != 0 && fullBudget >= PLY) {
         const rLog = doReduced ? max(1, (fullBudget - reduced + HALF_PLY) >> 8) : 0;
@@ -2310,7 +2310,7 @@ function searchRoot(alpha: i32, beta: i32, budget: i32): i32 {
       v = -search(-beta, -alpha, fullBudget, false);
     } else {
       const reducedRaw = budget - step256;
-      const reduced = reducedRaw >= PLY ? reducedRaw : 0;
+      const reduced = fullBudget >= PLY ? max(PLY, reducedRaw) : 0;
       const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
       let full = true;
       let reSearch = false;
