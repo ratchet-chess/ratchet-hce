@@ -89,7 +89,7 @@
   {
    "name": "FUT_PER_DEPTH",
    "min": 20,
-   "max": 150,
+   "max": 220,
    "sources": [
     {
      "file": "params.ts",

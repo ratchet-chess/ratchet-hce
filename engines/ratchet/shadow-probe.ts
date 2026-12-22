@@ -42,9 +42,7 @@ import {
   LMR_SHALLOWER,
   PROMO_NOISY,
   SEE_DEPTH,
-  SEE_HISTORY,
   SEE_NOISY,
-  SEE_QUIET,
 } from "./params";
 import {
   INF,
@@ -60,6 +58,7 @@ import {
   quietsTried,
   reduction256,
   search,
+  seeQuietBar,
   setKnownCheck,
   setRootDepth,
   ssCont,
@@ -411,11 +410,7 @@ function evalShadowChild(
   if (!shouldShadow(site)) return;
   let absorbed = false;
   if (site == SH_FUTILITY) {
-    if (
-      depth <= SEE_DEPTH &&
-      picked > STAGE_GOOD_NOISY &&
-      !seeGe(m, -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 8))
-    ) {
+    if (depth <= SEE_DEPTH && picked > STAGE_GOOD_NOISY && !seeGe(m, seeQuietBar(depth, hist))) {
       absorbed = true;
     }
   } else if (site == SH_SEE_NOISY) {
@@ -628,11 +623,7 @@ function evalShadowChild(
       continue;
     }
     // Downstream SEE_QUIET skips bad quiet moves
-    if (
-      depth <= SEE_DEPTH &&
-      candPicked > STAGE_GOOD_NOISY &&
-      !seeGe(cand, -SEE_QUIET * depth - ((candHist * SEE_HISTORY) >> 8))
-    ) {
+    if (depth <= SEE_DEPTH && candPicked > STAGE_GOOD_NOISY && !seeGe(cand, seeQuietBar(depth, candHist))) {
       continue;
     }
     const v = evalShadowChild(

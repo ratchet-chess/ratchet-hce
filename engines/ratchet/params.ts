@@ -600,13 +600,13 @@ export const RAZOR_MARGIN = 204;
 /**
  * Null move, Ethereal 12.75 search's base and eval term with a granular depth slope `(depth * NMP_DEPTH_MUL) >> 8`
  * (Clockwork 641d9f5 Worker::search), seeded at depth / 4 (Weiss 95b0951 AlphaBeta; Stockfish 15 search's depth / 3
- * not taken). NMP_EVAL_DIV = 150 cp anchors `(pruneEval - beta) / NMP_EVAL_DIV` in the active interior (1..2 plies)
- * on the 1 cp scale. Feature: Depth_Reduction_R.
+ * not taken). NMP_EVAL_DIV = 240 cp matches Ethereal 12.75's non-verified NMP scale (200 at pawn 82) on the 1 cp
+ * scale, keeping the eval term active without over-reducing deep unverified null moves. Feature: Depth_Reduction_R.
  */
 export const NMP_DEPTH = 2;
 export const NMP_BASE = 4;
 export const NMP_DEPTH_MUL = 89;
-export const NMP_EVAL_DIV = 150;
+export const NMP_EVAL_DIV = 240;
 export const NMP_EVAL_MAX = 3;
 /**
  * 1: the null move is tried at an expected cut node only (Stash f91e750 search); 0 tries it at every non-PV node, as
@@ -693,28 +693,29 @@ export const LMP_BASE = 896;
 export const LMP_PER_DEPTH_SQ = 216;
 
 /**
- * Futility on the fractional shared reduced depth `eff256 = ((depth - 1) << 8) - r256` (Ethereal 0e47e9b search)
+ * Futility on LMR-bounded fractional reduced depth `eff256 = ((depth - 1) << 8) - rEff` (Ethereal 0e47e9b search)
  * with continuous margin `max(0, FUT_BASE + ((FUT_PER_DEPTH * eff256) >> 8) + ((hNorm * FUT_HIST) >> 8))`
- * (Ratchet's own form; integer-truncated `effDepth`, Ethereal 12.75's hard FutilityPruningHistoryLimit cliff, and
+ * (Ratchet's own form; unclamped negative `eff256`, Ethereal 12.75's hard FutilityPruningHistoryLimit cliff, and
  * standalone History_Leaf_Pruning are not taken). Feature: Futility_Pruning.
  */
 export const FUT_DEPTH = 8;
 export const FUT_BASE = 250;
-export const FUT_PER_DEPTH = 80;
-export const FUT_HIST = 48;
+export const FUT_PER_DEPTH = 135;
+export const FUT_HIST = 24;
 
 /**
- * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below -SEE_QUIET * depth - ((hNorm * SEE_HISTORY) >> 8),
- * noisy below -SEE_NOISY * depth * depth in SEE_VALUE's 100-cp unit.
- * Feature: Static_Exchange_Evaluation#Pruning.
+ * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below
+ * `min(0, -SEE_QUIET * depth - ((hNorm * SEE_HISTORY) >> 8))`, noisy below -SEE_NOISY * depth * depth
+ * in SEE_VALUE's 100-cp unit. Feature: Static_Exchange_Evaluation#Pruning.
  */
 export const SEE_DEPTH = 9;
 export const SEE_QUIET = 41;
 export const SEE_NOISY = 21;
 /**
- * Quiet SEE margin shift in SEE_VALUE cp per 1x running mean |hist| (Clockwork f236181 Worker::search's history-shifted
- * quiet SEE bar over Ratchet's EMA-normalized history; raw unnormalized sums and Stockfish 17's capture-history SEE
- * shift are not taken). Feature: Static_Exchange_Evaluation#Pruning.
+ * Quiet SEE margin shift in SEE_VALUE cp per 1x running mean |hist|, clamped so the threshold never exceeds 0
+ * (Clockwork f236181 Worker::search's history-shifted quiet SEE bar over Ratchet's EMA-normalized history; raw
+ * unnormalized sums and Stockfish 17's capture-history SEE shift are not taken).
+ * Feature: Static_Exchange_Evaluation#Pruning.
  */
 export const SEE_HISTORY = 32;
 
@@ -737,7 +738,7 @@ export const BAD_NOISY_FUT_MARGIN = 43;
  * Features: Late_Move_Reductions, Improving.
  */
 export const LMR_MIN_DEPTH = 3;
-export const LMR_BASE = -19;
+export const LMR_BASE = -120;
 export const LMR_DIV = 552;
 export const LMR_NON_PV = 337;
 /**

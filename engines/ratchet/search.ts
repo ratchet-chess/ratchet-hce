@@ -517,13 +517,19 @@ function isRootSkipped(m: i32): bool {
   );
 }
 
-/** fractional 1/256-ply futility test from shared `r256` and EMA-normalized `hNorm` */
+/** fractional 1/256-ply futility test on LMR-bounded reduced child depth `eff256` and EMA-normalized `hNorm` */
 @inline export function futilityPrunes(depth: i32, r256: i32, hNorm: i32, pruneEval: i32, alpha: i32): bool {
   if (FUT_DEPTH < 0) return false;
-  const eff256 = ((depth - 1) << 8) - r256;
+  const rEff = depth >= LMR_MIN_DEPTH ? min((depth - 2) << 8, max(0, r256)) : 0;
+  const eff256 = ((depth - 1) << 8) - rEff;
   if (eff256 > (FUT_DEPTH << 8)) return false;
   const margin = max(0, FUT_BASE + ((FUT_PER_DEPTH * eff256) >> 8) + ((hNorm * FUT_HIST) >> 8));
   return pruneEval + margin <= alpha;
+}
+
+/** quiet SEE pruning bar in SEE_VALUE cp, shifted by `hNorm` and clamped `<= 0` so safe quiets are never pruned */
+@inline export function seeQuietBar(depth: i32, hNorm: i32): i32 {
+  return min(0, -SEE_QUIET * depth - ((hNorm * SEE_HISTORY) >> 8));
 }
 
 export function initSearch(): void {
@@ -1303,8 +1309,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
 
   // ProbCut, Stash f91e750 search: a capture that passes SEE by the margin, and whose qsearch and
   // reduced search both clear beta + PROBCUT_MARGIN, cuts the node; PV nodes too, as in Stash.
-  // Eval piece values (~1.8-2.0x SEE_VALUE's 100-cp scale) are converted by >> 1 into SEE_VALUE's scale.
-  // Feature: ProbCut.
+  // Kept in raw eval centipawns (halving by >> 1 into SEE_VALUE is rejected because middlegame MAT_MG is
+  // near SEE_VALUE and halving over-fires deep ProbCut). Feature: ProbCut.
   if (isDefined(STATS)) statReach(statBin(S_PROBCUT, depth));
   if (
     (isDefined(SHADOW) ? p != 0 && !check && !shadowSkipProbcut(p) : p != 0 && !check) &&
@@ -1313,7 +1319,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
   ) {
     const probcutBeta = beta + PROBCUT_MARGIN;
     if (!(tt != 0 && ttEntryDepth(tt) >= depth - PROBCUT_REDUCTION && tScore < probcutBeta)) {
-      const bar = (probcutBeta - staticEval + 1) >> 1;
+      const bar = probcutBeta - staticEval;
       const base = p * MAX_MOVES;
       const e = generateCaptures(MOVES, base);
       if (e - base > 1) {
@@ -1455,7 +1461,8 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           if (canPrune || depth >= LMR_MIN_DEPTH) {
             histTerm = lmrHistTerm(false, hist);
             r256 = reduction256(depth, played + 1, false, tNoisy, lmrNodeTerm, ssFailHigh[p + 1], histTerm);
-            effBin = max(0, (((depth - 1) << 8) - r256) >> 8);
+            const rEff = depth >= LMR_MIN_DEPTH ? min((depth - 2) << 8, max(0, r256)) : 0;
+            effBin = (((depth - 1) << 8) - rEff) >> 8;
           }
         }
         if (canPrune) {
@@ -1471,11 +1478,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
               if (givesCheck(m)) me |= ME_GIVES_CHECK;
               if (lmpFires) me |= ME_LMP;
               if (futFires) me |= ME_FUT;
-              if (
-                depth <= SEE_DEPTH &&
-                picked > STAGE_GOOD_NOISY &&
-                !seeGe(m, -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 8))
-              ) me |= ME_SEE;
+              if (depth <= SEE_DEPTH && picked > STAGE_GOOD_NOISY && !seeGe(m, seeQuietBar(depth, hist))) me |= ME_SEE;
               statWord(at, 1, statGet(X_NODE + p + (excl != 0 ? 128 : 0)));
               statWord(at, 2, mpWord2 | (MP_SEARCHED << 24));
               statWord(at, 3, me);
@@ -1551,7 +1554,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
           // SEE pruning of quiets with EMA-normalized history shift, Clockwork f236181 Worker::search.
           // Feature: Static_Exchange_Evaluation#Pruning.
           statReach(statBin(S_SEE_QUIET, depth));
-          if (depth <= SEE_DEPTH && !seeGe(m, -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 8))) {
+          if (depth <= SEE_DEPTH && !seeGe(m, seeQuietBar(depth, hist))) {
             statFire(statBin(S_SEE_QUIET, depth));
             const at = statGet(X_MOVE_PRUNE + p);
             if (at >= 0) {
@@ -1665,7 +1668,7 @@ export function search(alpha: i32, beta: i32, depth: i32, cutNode: bool): i32 {
               if (picked == STAGE_QUIET) skipQuiets = true;
               continue;
             }
-            if (depth <= SEE_DEPTH && !seeGe(m, -SEE_QUIET * depth - ((hist * SEE_HISTORY) >> 8))) continue;
+            if (depth <= SEE_DEPTH && !seeGe(m, seeQuietBar(depth, hist))) continue;
           }
         }
       } else {
