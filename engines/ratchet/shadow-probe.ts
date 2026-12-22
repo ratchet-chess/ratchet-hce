@@ -27,6 +27,7 @@ import {
   quietEnd,
   quietScore,
   quietStageActive,
+  quietTier1Score,
 } from "./movepick";
 import {
   BUDGET_SELECTIVE,
@@ -600,7 +601,7 @@ function evalShadowChild(
       selectShadowBest(idx, tailN);
       cand = shadowMoves[idx];
       candPicked = STAGE_QUIET;
-      candHist = normQuietHist(shadowScores[idx]);
+      candHist = normQuietHist(quietTier1Score(cand, cm, fm, threats));
     }
     // Downstream SEE_QUIET skips bad quiet moves
     if (SEE_DEPTH > 0 && budget <= (SEE_DEPTH << 8) && !seeGe(cand, seeQuietBar(budget, candHist))) {

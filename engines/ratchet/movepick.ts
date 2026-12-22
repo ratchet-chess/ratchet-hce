@@ -63,8 +63,8 @@ const f6Of = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
 /** the stage that gave the last move picked, by any ply: a caller reads it before it searches the move */
 export let pickedStage = 0;
 /**
- * Unified ordering history of the last move picked (6-table quiet score for quiets, captureHist for plain captures, 0
- * for TT moves and promotions): lets search.ts read move history without redundant table reloads.
+ * Capture history of the last move picked (captureHist for plain captures, 0 for TT moves, promotions and quiets):
+ * lets search.ts read capture history without redundant table reloads.
  * Feature: Move_Ordering.
  */
 export let pickedHist = 0;
@@ -154,6 +154,15 @@ export let pickedHist = 0;
     if (movePromo(m) == QUEEN) s += MVV[QUEEN];
     else s -= PROMO_SCORE;
   }
+  return s;
+}
+
+/** Tier-1 quiet history (butterfly, 1- and 2-ply continuation) for search readers, decoupled from Tier-2 ordering. */
+@inline export function quietTier1Score(m: i32, cm: i32, fm: i32, threats: u64): i32 {
+  const pt = pieceTo(m);
+  let s = <i32>butterfly[butterflyIndex(m, threats)];
+  if (cm >= 0) s += <i32>contHist[cm + pt];
+  if (fm >= 0) s += <i32>contHist[fm + pt];
   return s;
 }
 
@@ -335,7 +344,7 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
       if (k && !skipQuiets && !isNoisy(k) && isLegal(k)) {
         stage[ply] = STAGE_GEN_QUIET;
         pickedStage = STAGE_KILLER;
-        pickedHist = quietScore(k, cmOf[ply], fmOf[ply], f4Of[ply], f6Of[ply], threatsAt(ply));
+        pickedHist = 0;
         return k;
       }
       // falls through to STAGE_GEN_QUIET
@@ -421,7 +430,7 @@ export function nextMove(ply: i32, skipQuiets: bool): i32 {
             cur[ply] = c;
             stage[ply] = STAGE_QUIET;
             pickedStage = STAGE_QUIET;
-            pickedHist = (m & (7 << 12)) == 0 ? s : 0;
+            pickedHist = 0;
             return m;
           } while (c < e);
         }

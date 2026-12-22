@@ -54,6 +54,7 @@ import {
   pieceTo,
   quietRemaining,
   quietScore,
+  quietTier1Score,
   resumeAfterTT,
   victimOf,
 } from "./movepick";
@@ -1460,7 +1461,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
     let scoreCost = 0;
     let step256 = PLY;
     if (played != 0 && BUDGET_SELECTIVE != 0) {
-      hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
+      hist = noisy ? observeCapHist(rawHist) : observeQuietHist(quietTier1Score(m, cm, fm, threatsAt(p)));
       histTerm = budgetHistTerm(noisy, hist);
       scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
       step256 = budgetStep256(
@@ -2293,7 +2294,7 @@ function searchRoot(alpha: i32, beta: i32, budget: i32): i32 {
     const pt = pieceTo(m);
     let step256 = PLY;
     if (played != 0 && BUDGET_SELECTIVE != 0) {
-      const hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
+      const hist = noisy ? observeCapHist(rawHist) : observeQuietHist(quietTier1Score(m, -1, -1, threatsAt(0)));
       step256 = budgetStep256(
         played, noisy, tNoisy, nodeTerm, ssFailHigh[1], budgetHistTerm(noisy, hist), 0, picked == STAGE_KILLER,
       );
