@@ -786,7 +786,7 @@ Used in: `movepick.ts` header, pickedHist, nextMove; `params.ts` PROMO_NOISY.
 
 ## Null_Move_Pruning
 <!-- used-in -->
-Used in: `params.ts` NMP_CUT_NODE, NMP_STATIC; `search.ts` search.
+Used in: `params.ts` NMP_CUT_NODE, NMP_EVAL_MARGIN, NMP_STATIC; `search.ts` search.
 <!-- /used-in -->
 - 1989, Beal, *Experiments with the null move*, Advances in Computer Chess, vol. 5: a null move in the quiescence
   search, with R = 1; the book is closed.

@@ -600,19 +600,24 @@ export const RAZOR_MARGIN = 204;
 /**
  * Null move, Ethereal 12.75 search's base and eval term with a granular depth slope `(depth * NMP_DEPTH_MUL) >> 8`
  * (Clockwork 641d9f5 Worker::search), seeded at depth / 4 (Weiss 95b0951 AlphaBeta; Stockfish 15 search's depth / 3
- * not taken). NMP_EVAL_DIV = 240 cp matches Ethereal 12.75's non-verified NMP scale (200 at pawn 82) on the 1 cp
- * scale, keeping the eval term active without over-reducing deep unverified null moves. Feature: Depth_Reduction_R.
+ * not taken). Unverified NMP keeps a conservative eval divisor and entry margin (NMP_EVAL_MARGIN, Stash 8546bfe
+ * search) so tactical sacrifices and counterattacks are not pruned away. Feature: Depth_Reduction_R.
  */
 export const NMP_DEPTH = 2;
 export const NMP_BASE = 4;
 export const NMP_DEPTH_MUL = 89;
-export const NMP_EVAL_DIV = 240;
+export const NMP_EVAL_DIV = 331;
 export const NMP_EVAL_MAX = 3;
 /**
  * 1: the null move is tried at an expected cut node only (Stash f91e750 search); 0 tries it at every non-PV node, as
  * Ethereal 12.75 search does. Feature: Null_Move_Pruning.
  */
 export const NMP_CUT_NODE = 1;
+/**
+ * The null move needs the eval at or above beta by this much: Stash 8546bfe search's 30 at its PAWN_MG_SCORE 103. 0
+ * gives the plain test, eval >= beta. Feature: Null_Move_Pruning.
+ */
+export const NMP_EVAL_MARGIN = 37;
 /**
  * 1: the null move also needs the static eval at or above beta + NMP_STATIC_BASE - NMP_STATIC_PER * depth,
  * Weiss c735b8f AlphaBeta: 138 and 13 at its P_MG 104, a gate that eases with depth. 0 turns it off. Stockfish 11
@@ -707,8 +712,8 @@ export const TT_DEPTH_SHIFT = 8;
 export const BUDGET_SELECTIVE = 1;
 export const BUDGET_BASE = -112;
 export const BUDGET_RANK_SCALE = 192;
-export const BUDGET_NOISY_BASE = -128;
-export const BUDGET_NOISY_SCALE = 128;
+export const BUDGET_NOISY_BASE = -384;
+export const BUDGET_NOISY_SCALE = 96;
 export const BUDGET_NON_PV = 256;
 /**
  * 1: the non-PV term skips a node whose TT entry has the PV bit, a node that is or was on a PV (Berserk f05f9dc
@@ -726,13 +731,15 @@ export const BUDGET_HIST_STEP = 192;
 export const BUDGET_NOISY_HIST_STEP = 128;
 export const BUDGET_HIST_MAX = 2;
 /**
- * All-depth continuous score-distance budget cost (Nalwald dbb8db6 search.nim futilityReduction, Nalwald 6d2023a
- * search.nim; rejected: depth-capped futility of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search
- * bad-noisy loop break). Feature: Futility_Pruning.
+ * Continuous score-distance budget cost (Nalwald dbb8db6 search.nim futilityReduction, Nalwald 6d2023a search.nim;
+ * rejected: depth-capped futility walls of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search bad-noisy
+ * loop break). The baseline widens linearly with remaining budget (`BUDGET_SCORE_PER` cp per ply past 1 ply) so deep
+ * sacrifices and counterattacks stay protected without a hard depth cliff. Feature: Futility_Pruning.
  */
 export const BUDGET_SCORE_BASE = 140;
+export const BUDGET_SCORE_PER = 100;
 export const BUDGET_SCORE_DIV = 120;
-export const BUDGET_SCORE_MAX = 1536;
+export const BUDGET_SCORE_MAX = 1024;
 export const BUDGET_PRUNE_FLOOR = 704;
 export const BUDGET_TIP_PROTECT = 384;
 

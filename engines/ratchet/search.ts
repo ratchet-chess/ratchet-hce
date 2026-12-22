@@ -201,6 +201,7 @@ import {
   BUDGET_SCORE_BASE,
   BUDGET_SCORE_DIV,
   BUDGET_SCORE_MAX,
+  BUDGET_SCORE_PER,
   BUDGET_SELECTIVE,
   BUDGET_TIP_PROTECT,
   BUDGET_TT_NOISY,
@@ -223,6 +224,7 @@ import {
   NMP_DEPTH,
   NMP_DEPTH_MUL,
   NMP_EVAL_DIV,
+  NMP_EVAL_MARGIN,
   NMP_EVAL_MAX,
   NMP_STATIC,
   NMP_STATIC_BASE,
@@ -481,11 +483,12 @@ function isRootSkipped(m: i32): bool {
 }
 
 /**
- * Continuous all-depth score-deficit budget cost in 1/256 ply (Nalwald dbb8db6 search.nim futilityReduction,
+ * Continuous budget-widened score-deficit cost in 1/256 ply (Nalwald dbb8db6 search.nim futilityReduction,
  * Nalwald 6d2023a search.nim; rejected: depth-capped futility walls of Ethereal 0e47e9b search and Clockwork 662c568
  * Worker::search). Feature: Futility_Pruning.
  */
 @inline export function budgetScoreCost(
+  budget: i32,
   check: bool,
   noisy: bool,
   picked: i32,
@@ -495,7 +498,8 @@ function isRootSkipped(m: i32): bool {
 ): i32 {
   if (check || (noisy && picked != STAGE_BAD_NOISY)) return 0;
   const ref = noisy ? staticEval : pruneEval;
-  const deficit = alpha - ref - BUDGET_SCORE_BASE;
+  const effBase = BUDGET_SCORE_BASE + ((BUDGET_SCORE_PER * max(0, budget - PLY)) >> 8);
+  const deficit = alpha - ref - effBase;
   return deficit > 0 ? min(BUDGET_SCORE_MAX, (deficit << 8) / BUDGET_SCORE_DIV) : 0;
 }
 
@@ -1260,7 +1264,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       excl == 0 &&
       (NMP_CUT_NODE == 0 || cutNode) &&
       budget >= (NMP_DEPTH << 8) &&
-      pruneEval >= beta &&
+      pruneEval >= beta + NMP_EVAL_MARGIN &&
       pruneEval >= staticEval &&
       (NMP_STATIC == 0 || staticEval >= beta + NMP_STATIC_BASE - ((NMP_STATIC_PER * budget) >> 8)) &&
       ssMove[p + SS - 1] != NULL_MOVE &&
@@ -1464,7 +1468,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
     if (played != 0 && BUDGET_SELECTIVE != 0) {
       hist = noisy ? observeCapHist(rawHist) : observeQuietHist(rawHist);
       histTerm = budgetHistTerm(noisy, hist);
-      scoreCost = p != 0 ? budgetScoreCost(check, noisy, picked, staticEval, pruneEval, alpha) : 0;
+      scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
       nMoves = nodeBranchEst(p, played);
       step256 = budgetStep256(
         played, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], histTerm, scoreCost,

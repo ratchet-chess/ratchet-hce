@@ -90,6 +90,7 @@ export interface SearchParams {
   NMP_BASE: number;
   NMP_DEPTH_MUL: number;
   NMP_EVAL_DIV: number;
+  NMP_EVAL_MARGIN: number;
   NMP_EVAL_MAX: number;
   NMP_CUT_NODE: number;
   NMP_STATIC: number;
@@ -123,6 +124,7 @@ export interface SearchParams {
   BUDGET_NOISY_HIST_STEP: number;
   BUDGET_HIST_MAX: number;
   BUDGET_SCORE_BASE: number;
+  BUDGET_SCORE_PER: number;
   BUDGET_SCORE_DIV: number;
   BUDGET_SCORE_MAX: number;
   LMR_DEEPER: number;
@@ -141,6 +143,7 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "NMP_BASE",
   "NMP_DEPTH_MUL",
   "NMP_EVAL_DIV",
+  "NMP_EVAL_MARGIN",
   "NMP_EVAL_MAX",
   "NMP_CUT_NODE",
   "NMP_STATIC",
@@ -174,6 +177,7 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "BUDGET_NOISY_HIST_STEP",
   "BUDGET_HIST_MAX",
   "BUDGET_SCORE_BASE",
+  "BUDGET_SCORE_PER",
   "BUDGET_SCORE_DIV",
   "BUDGET_SCORE_MAX",
   "LMR_DEEPER",
@@ -1049,7 +1053,7 @@ export class LedgerAccumulator {
       ) {
         pre.nmpElig++;
         this.game.nmpElig++;
-        const gPruneMargin = pruneEval >= beta;
+        const gPruneMargin = pruneEval >= beta + p.NMP_EVAL_MARGIN;
         const gStaticEq = pruneEval >= staticEval;
         const gStaticGate =
           p.NMP_STATIC === 0 || staticEval >= beta + p.NMP_STATIC_BASE - p.NMP_STATIC_PER * depthAfterRazor;

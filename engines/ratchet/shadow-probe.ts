@@ -336,7 +336,7 @@ function evalShadowChild(
 ): i32 {
   const sDouble = ssDouble[p + SS];
   const nodeTerm = budgetNodeBase(pvNode, tPv, improving, cutNode);
-  const scoreCost = p != 0 ? budgetScoreCost(check, noisy, picked, staticEval, pruneEval, alpha) : 0;
+  const scoreCost = p != 0 ? budgetScoreCost(budget, check, noisy, picked, staticEval, pruneEval, alpha) : 0;
   const step256 = budgetStep256(
     simPlayed, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], budgetHistTerm(noisy, hist), scoreCost,
   );
