@@ -17,8 +17,16 @@ out=$1
 map=${2:-}
 PATH="${WORKTREE:-$here}/node_modules/.bin:$PATH"
 export PATH
-bun run build:wasm
-[ -z "$map" ] || bun tools/tuning-build.ts "$map"
+if [ -n "$map" ]; then
+  sh tools/build.sh tree & p_tree=$!
+  bun tools/tuning-build.ts "$map" & p_tune=$!
+  rc=0
+  wait "$p_tree" || rc=$?
+  wait "$p_tune" || rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
+else
+  sh tools/build.sh tree
+fi
 version=$(sed -nE 's/^const VERSION = \(([0-9]+) << 16\) \| \(([0-9]+) << 8\) \| ([0-9]+);.*/\1.\2.\3/p' engines/ratchet/index.ts)
 [ -n "$version" ] || { echo "no VERSION in engines/ratchet/index.ts" >&2; exit 2; }
 mkdir -p "$out"

@@ -4,6 +4,7 @@
 # (core/uci.ts). WASI=1 switches core/host.ts to the module's own answers, and abortWasi replaces env.abort.
 #
 #   sh tools/build.sh          every build above (bun run build:wasm)
+#   sh tools/build.sh tree     core, engine and WASI builds for a tree (skips ratchet.names.wasm)
 #   sh tools/build.sh stats    only build/ratchet-stats.wasm, the Ratchet engine's stats build (engines/ratchet/stats.ts)
 #   sh tools/build.sh shadow   only build/ratchet-shadow.wasm, the shadow-probe build (engines/ratchet/shadow.ts)
 #   sh tools/build.sh psqt-kernel   only build/psqt-kernel.wasm, the step of the tables' fit (tools/psqt/kernel.ts)
@@ -36,14 +37,26 @@ if [ "${1:-}" = terms-kernel ]; then
 fi
 wasi="--use WASI=1 --use abort=core/wasi/abortWasi --exportStart _start"
 bun tools/bench-fens.ts
-bunx --bun asc core/index.ts -o build/core.wasm $flags
 mkdir -p build/wasi
+pids=""
+spawn() {
+  "$@" &
+  pids="$pids $!"
+}
+spawn bunx --bun asc core/index.ts -o build/core.wasm $flags
 for dir in engines/*/; do
   name=$(basename "$dir")
-  bunx --bun asc "${dir}index.ts" -o "build/$name.wasm" $flags
+  spawn bunx --bun asc "${dir}index.ts" -o "build/$name.wasm" $flags
   if [ -f "${dir}wasi.ts" ]; then
-    bunx --bun asc "${dir}wasi.ts" -o "build/wasi/$name.wasm" $flags $wasi
+    spawn bunx --bun asc "${dir}wasi.ts" -o "build/wasi/$name.wasm" $flags $wasi
   fi
 done
-# a copy of the Ratchet engine that keeps the wasm name section, for tools/profile.ts
-bunx --bun asc engines/ratchet/index.ts -o build/ratchet.names.wasm $flags --debug
+# a copy of the Ratchet engine that keeps the wasm name section, for tools/profile.ts; trees skip it
+if [ "${1:-}" != tree ]; then
+  spawn bunx --bun asc engines/ratchet/index.ts -o build/ratchet.names.wasm $flags --debug
+fi
+rc=0
+for pid in $pids; do
+  wait "$pid" || rc=$?
+done
+[ "$rc" -eq 0 ] || exit "$rc"
