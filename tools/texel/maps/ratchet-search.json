@@ -76,24 +76,24 @@
    ]
   },
   {
-   "name": "FUT_BASE",
+   "name": "BUDGET_SCORE_BASE",
    "min": 30,
    "max": 400,
    "sources": [
     {
      "file": "params.ts",
-     "symbol": "FUT_BASE"
+     "symbol": "BUDGET_SCORE_BASE"
     }
    ]
   },
   {
-   "name": "FUT_PER_DEPTH",
-   "min": 20,
-   "max": 220,
+   "name": "BUDGET_SCORE_DIV",
+   "min": 40,
+   "max": 400,
    "sources": [
     {
      "file": "params.ts",
-     "symbol": "FUT_PER_DEPTH"
+     "symbol": "BUDGET_SCORE_DIV"
     }
    ]
   },

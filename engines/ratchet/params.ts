@@ -679,34 +679,67 @@ export const SE_NEG_ALPHA = 1;
  */
 export const CHECK_EXT = 1;
 
-// ------------------------ search: pruning in the move loop
+// ------------------------ search: fractional compute budget and move-loop pruning
 
 /**
- * Late move pruning's move count at depth d when not in check: max(2, (LMP_BASE + LMP_PER_DEPTH_SQ * d * d) >>
- * (improving ? 8 : 9)), Stockfish 7cdd5e89 search's 2-knob `(3 + d^2) / (2 - improving)` form in 1/256 radix with a
- * floor of 2. Ethereal 1eff740's 6-knob split quadratic per improving row is the form not taken. search.ts counts
- * moves played against it, where Ethereal counts quiets seen.
- * Features: Futility_Pruning#Move_Count_Based_Pruning, Improving.
+ * Right shift converting 1/256-ply remaining budget into the 8-bit TT depth field: 8 stores whole plies
+ * (0..255 plies, Cinder/Icarus style; Phalanx XII's raw fractional TT storage is not taken by default).
+ * Feature: Depth#Fractional_Plies.
  */
-export const LMP_DEPTH = 8;
-export const LMP_BASE = 896;
-export const LMP_PER_DEPTH_SQ = 216;
+export const TT_DEPTH_SHIFT = 8;
 
 /**
- * Futility on LMR-bounded fractional reduced depth `eff256 = ((depth - 1) << 8) - rEff` (Ethereal 0e47e9b search)
- * with continuous margin `max(0, FUT_BASE + ((FUT_PER_DEPTH * eff256) >> 8) + ((hNorm * FUT_HIST) >> 8))`
- * (Ratchet's own form; unclamped negative `eff256`, Ethereal 12.75's hard FutilityPruningHistoryLimit cliff, and
- * standalone History_Leaf_Pruning are not taken). Feature: Futility_Pruning.
+ * Probability-normalized fractional compute-budget step in 1/256 ply (Phalanx XII genmoves.c m->dch per-move
+ * fractional depth decrement and Nalwald 6d2023a search.nim continuous all-depth score-distance reduction;
+ * rejected: stacked integer-ply LMP/futility/LMR depth walls of Ethereal 12.75 search, Stockfish 7cdd5e89 search,
+ * and Clockwork 641d9f5 Worker::search). Setting BUDGET_SELECTIVE to 0 forces every move to cost exactly 1.00 ply
+ * with no move-loop budget pruning or reductions, giving exact fixed-depth alpha-beta for the window gate.
+ *
+ * Quiet moves spend BUDGET_BASE + BUDGET_RANK_SCALE * (log2(H_{N-1}) + log2(played)) / 256 plus node-type offsets,
+ * minus EMA-normalized history, plus continuous score deficit `(alpha - eval - BUDGET_SCORE_BASE) / BUDGET_SCORE_DIV`
+ * (capped at BUDGET_SCORE_MAX), floored at 1.00 ply (256) so every child strictly consumes budget. Noisy moves spend
+ * BUDGET_NOISY_BASE + BUDGET_NOISY_SCALE * log2(played) / 256 (Weiss 95b0951 InitReductions separate capture curve).
+ * Child budgets >= 128 enter reduced main search; budgets in (-pruneFloor, 128) probe qsearch directly; budgets
+ * <= -pruneFloor are pruned, with BUDGET_TIP_PROTECT widening pruneFloor near the root (p <= 2) and on extended tips
+ * (p >= rootDepth).
+ * Features: Depth#Fractional_Plies, Late_Move_Reductions, Futility_Pruning, Improving.
  */
-export const FUT_DEPTH = 8;
-export const FUT_BASE = 250;
-export const FUT_PER_DEPTH = 135;
-export const FUT_HIST = 24;
+export const BUDGET_SELECTIVE = 1;
+export const BUDGET_BASE = -112;
+export const BUDGET_RANK_SCALE = 192;
+export const BUDGET_NOISY_BASE = -128;
+export const BUDGET_NOISY_SCALE = 128;
+export const BUDGET_NON_PV = 256;
+/**
+ * 1: the non-PV term skips a node whose TT entry has the PV bit, a node that is or was on a PV (Berserk f05f9dc
+ * Negamax); qsearch then keeps the bit when it stores. 0 turns it off. Clockwork 04f2f0e Worker::search takes a ply
+ * off at every such node and adds one when the TT score is at or below alpha, the form not taken.
+ * Feature: Late_Move_Reductions.
+ */
+export const LMR_TT_PV = 1;
+export const BUDGET_NOT_IMP = 192;
+export const BUDGET_CUT = 224;
+export const BUDGET_TT_NOISY = 160;
+export const BUDGET_FAIL_HIGH = 192;
+export const BUDGET_FH_COUNT = 3;
+export const BUDGET_HIST_STEP = 192;
+export const BUDGET_NOISY_HIST_STEP = 128;
+export const BUDGET_HIST_MAX = 2;
+/**
+ * All-depth continuous score-distance budget cost (Nalwald dbb8db6 search.nim futilityReduction, Nalwald 6d2023a
+ * search.nim; rejected: depth-capped futility of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search
+ * bad-noisy loop break). Feature: Futility_Pruning.
+ */
+export const BUDGET_SCORE_BASE = 140;
+export const BUDGET_SCORE_DIV = 120;
+export const BUDGET_SCORE_MAX = 1536;
+export const BUDGET_PRUNE_FLOOR = 704;
+export const BUDGET_TIP_PROTECT = 384;
 
 /**
- * SEE pruning, Ethereal 12.75 search: depth <= 9, quiets below
- * `min(0, -SEE_QUIET * depth - ((hNorm * SEE_HISTORY) >> 8))`, noisy below -SEE_NOISY * depth * depth
- * in SEE_VALUE's 100-cp unit. Feature: Static_Exchange_Evaluation#Pruning.
+ * SEE pruning, Ethereal 12.75 search: budget <= SEE_DEPTH plies, quiets below
+ * `min(0, -((SEE_QUIET * budget) >> 8) - ((hNorm * SEE_HISTORY) >> 8))`, bad captures below
+ * `-((SEE_NOISY * b16 * b16) >> 8)` in SEE_VALUE's 100-cp unit. Feature: Static_Exchange_Evaluation#Pruning.
  */
 export const SEE_DEPTH = 9;
 export const SEE_QUIET = 41;
@@ -720,61 +753,9 @@ export const SEE_NOISY = 21;
 export const SEE_HISTORY = 32;
 
 /**
- * Futility for the bad captures, Clockwork 662c568 Worker::search: at depth <= 8, not in check, once the picker
- * reaches them, static eval + 75 per ply <= alpha ends the move loop, and the score rises to that estimate; converted
- * by Clockwork 641d9f5's PAWN_MAT middlegame pawn 112. A depth of 0 turns it off. Stockfish 15 search's test per
- * capture, with the victim and capture history, is the form not taken. Feature: Futility_Pruning.
- */
-export const BAD_NOISY_FUT_DEPTH = 8;
-export const BAD_NOISY_FUT_MARGIN = 43;
-
-// ------------------------ search: reductions
-
-/**
- * Shared 1/256-ply reduction core (`r256`) used by both move-loop futility (`effDepth`) and late move reductions
- * (Clockwork 641d9f5 Worker::search's fractional ply sum; Ethereal 12.75's whole-ply LMR and separate PRUNE_RED table
- * are not taken). Base + ln(depth) ln(moves) / div counts plies past the move's own. Normalized history (`hNorm`,
- * 256 = 1x running mean |hist|) moves `r256` by `(LMR_HISTORY_STEP * hNorm) >> 8`, clamped to ±LMR_HISTORY_MAX plies.
- * Features: Late_Move_Reductions, Improving.
- */
-export const LMR_MIN_DEPTH = 3;
-export const LMR_BASE = -120;
-export const LMR_DIV = 552;
-export const LMR_NON_PV = 337;
-/**
- * 1: the non-PV term skips a node whose TT entry has the PV bit, a node that is or was on a PV (Berserk f05f9dc
- * Negamax); qsearch then keeps the bit when it stores. 0 turns it off. Clockwork 04f2f0e Worker::search takes a ply
- * off at every such node and adds one when the TT score is at or below alpha, the form not taken.
- * Feature: Late_Move_Reductions.
- */
-export const LMR_TT_PV = 1;
-export const LMR_NOT_IMPROVING = 252;
-export const LMR_HISTORY_STEP = 160;
-export const LMR_HISTORY_MAX = 2;
-/**
- * Terms that reduce more, in 1/256 ply, at Clockwork 641d9f5 Worker::search's form: a cut node (Weiss 95b0951
- * AlphaBeta adds two plies), a quiet when the TT move is noisy, and a node whose children have failed high more than
- * LMR_FAIL_HIGH_COUNT times (early-stage and alpha-raise terms had <1% flips and are not taken). 0 turns a term off.
- * Feature: Late_Move_Reductions.
- */
-export const LMR_CUT_NODE = 316;
-export const LMR_TT_NOISY = 246;
-export const LMR_FAIL_HIGH = 243;
-export const LMR_FAIL_HIGH_COUNT = 3;
-/**
- * Late move reductions on noisy moves: their own base and divisor (Weiss 95b0951 InitReductions) plus node terms and
- * smooth fractional EMA-normalized capture history `(LMR_NOISY_HISTORY_STEP * hNorm) >> 8` (Ethereal 12.75 search's
- * Step 15B capture-history-only form and coarse whole-step truncation are not taken). A depth of 200 turns them off.
- * Feature: Late_Move_Reductions.
- */
-export const LMR_NOISY_MIN_DEPTH = 3;
-export const LMR_NOISY_BASE = -400;
-export const LMR_NOISY_DIV = 1001;
-export const LMR_NOISY_HISTORY_STEP = 128;
-/**
  * The re-search after a reduced search beats alpha: a ply deeper if it beat the best by more than LMR_DEEPER,
  * Clockwork 641d9f5 Worker::search's 94 by its PAWN_MAT middlegame pawn 112; else a ply shallower if it beat the best
- * by less than LMR_SHALLOWER per ply of depth. 100000000 and 0 turn them off.
+ * by less than LMR_SHALLOWER per ply of budget. 100000000 and 0 turn them off.
  * Feature: Late_Move_Reductions#Re-searches.
  */
 export const LMR_DEEPER = 42;

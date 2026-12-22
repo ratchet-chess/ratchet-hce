@@ -108,22 +108,23 @@ export interface SearchParams {
   SE_TRIPLE_MARGIN: number;
   SE_NEG_CUT: number;
   SE_NEG_ALPHA: number;
-  LMR_MIN_DEPTH: number;
-  LMR_BASE: number;
-  LMR_DIV: number;
-  LMR_NON_PV: number;
+  BUDGET_BASE: number;
+  BUDGET_RANK_SCALE: number;
+  BUDGET_NOISY_BASE: number;
+  BUDGET_NOISY_SCALE: number;
+  BUDGET_NON_PV: number;
   LMR_TT_PV: number;
-  LMR_NOT_IMPROVING: number;
-  LMR_HISTORY_STEP: number;
-  LMR_HISTORY_MAX: number;
-  LMR_CUT_NODE: number;
-  LMR_TT_NOISY: number;
-  LMR_FAIL_HIGH: number;
-  LMR_FAIL_HIGH_COUNT: number;
-  LMR_NOISY_MIN_DEPTH: number;
-  LMR_NOISY_BASE: number;
-  LMR_NOISY_DIV: number;
-  LMR_NOISY_HISTORY_STEP: number;
+  BUDGET_NOT_IMP: number;
+  BUDGET_CUT: number;
+  BUDGET_TT_NOISY: number;
+  BUDGET_FAIL_HIGH: number;
+  BUDGET_FH_COUNT: number;
+  BUDGET_HIST_STEP: number;
+  BUDGET_NOISY_HIST_STEP: number;
+  BUDGET_HIST_MAX: number;
+  BUDGET_SCORE_BASE: number;
+  BUDGET_SCORE_DIV: number;
+  BUDGET_SCORE_MAX: number;
   LMR_DEEPER: number;
   LMR_SHALLOWER: number;
 }
@@ -158,22 +159,23 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "SE_TRIPLE_MARGIN",
   "SE_NEG_CUT",
   "SE_NEG_ALPHA",
-  "LMR_MIN_DEPTH",
-  "LMR_BASE",
-  "LMR_DIV",
-  "LMR_NON_PV",
+  "BUDGET_BASE",
+  "BUDGET_RANK_SCALE",
+  "BUDGET_NOISY_BASE",
+  "BUDGET_NOISY_SCALE",
+  "BUDGET_NON_PV",
   "LMR_TT_PV",
-  "LMR_NOT_IMPROVING",
-  "LMR_HISTORY_STEP",
-  "LMR_HISTORY_MAX",
-  "LMR_CUT_NODE",
-  "LMR_TT_NOISY",
-  "LMR_FAIL_HIGH",
-  "LMR_FAIL_HIGH_COUNT",
-  "LMR_NOISY_MIN_DEPTH",
-  "LMR_NOISY_BASE",
-  "LMR_NOISY_DIV",
-  "LMR_NOISY_HISTORY_STEP",
+  "BUDGET_NOT_IMP",
+  "BUDGET_CUT",
+  "BUDGET_TT_NOISY",
+  "BUDGET_FAIL_HIGH",
+  "BUDGET_FH_COUNT",
+  "BUDGET_HIST_STEP",
+  "BUDGET_NOISY_HIST_STEP",
+  "BUDGET_HIST_MAX",
+  "BUDGET_SCORE_BASE",
+  "BUDGET_SCORE_DIV",
+  "BUDGET_SCORE_MAX",
   "LMR_DEEPER",
   "LMR_SHALLOWER",
 ];
@@ -194,27 +196,22 @@ export function loadSearchParams(paramsPath = join(root, "engines/ratchet/params
   return out;
 }
 
-interface LmrTables {
-  quiet: Int16Array;
-  noisy: Int16Array;
+interface BudgetTables {
+  log2: Int32Array;
+  logH: Int32Array;
 }
 
-/** builds exact mirrors of search.ts initSearch() LMR base tables */
-function buildLmrTables(p: SearchParams): LmrTables {
-  const ln = new Int32Array(64);
-  for (let i = 1; i < 64; i++) ln[i] = Math.round(Math.log(i) * 256);
-  const quiet = new Int16Array(64 * 64);
-  const noisy = new Int16Array(64 * 64);
-  for (let d = 0; d < 64; d++) {
-    const ld = ln[d];
-    const row = d << 6;
-    for (let m = 0; m < 64; m++) {
-      const logs = ld * ln[m];
-      quiet[row | m] = p.LMR_BASE + Math.trunc(logs / p.LMR_DIV);
-      noisy[row | m] = p.LMR_NOISY_BASE + Math.trunc(logs / p.LMR_NOISY_DIV);
-    }
+/** builds exact mirrors of search.ts initSearch() log2 and harmonic LUTs */
+function buildBudgetTables(): BudgetTables {
+  const log2 = new Int32Array(64);
+  const logH = new Int32Array(64);
+  let harmonic = 0;
+  for (let i = 1; i < 64; i++) {
+    log2[i] = Math.round((Math.log(i) / Math.LN2) * 256);
+    harmonic += 1 / i;
+    logH[i] = Math.round((Math.log(harmonic) / Math.LN2) * 256);
   }
-  return { quiet, noisy };
+  return { log2, logH };
 }
 
 // ---------------------------------------------------------------- types
@@ -582,7 +579,7 @@ function emptyGameRollup(
 
 export class LedgerAccumulator {
   readonly params: SearchParams;
-  private readonly lmrTbl: LmrTables;
+  private readonly budgetTbl: BudgetTables;
   readonly invariants: LedgerInvariants;
   private readonly lmrMap = new Map<string, LmrCell>();
   private readonly seMap = new Map<string, SeCell>();
@@ -600,7 +597,7 @@ export class LedgerAccumulator {
     corpusId: string,
   ) {
     this.params = params;
-    this.lmrTbl = buildLmrTables(params);
+    this.budgetTbl = buildBudgetTables();
     this.invariants = {
       unattributedLmrSum: 0,
       lmrHistMismatch: 0,
@@ -1124,6 +1121,7 @@ export class LedgerAccumulator {
     const w1 = w[lmrAt + 1];
     const depth = w1 & 255;
     const played = (w1 >>> 8) & 255;
+    const nMoves = Math.max(2, (w1 >>> 24) & 63);
     const flags = w[lmrAt + 3];
     const noisy = (flags & S.L_NOISY) !== 0;
     const pv = (flags & S.L_PV) !== 0;
@@ -1149,25 +1147,24 @@ export class LedgerAccumulator {
     const redScore = w[lwAt + 10];
     const resNodes = rLogged > 0 && (outBits & S.O_RESEARCH) !== 0 ? Math.max(0, moveNodes - redNodes) : 0;
 
-    // Exact fail-closed recomputation of every shared r256 term
-    const idx = (Math.min(depth, 63) << 6) | Math.min(played, 63);
-    const tBase = noisy ? this.lmrTbl.noisy[idx] : this.lmrTbl.quiet[idx];
-    const tTtNoisy = !noisy && ttNoisy ? p.LMR_TT_NOISY : 0;
-    const histCap = p.LMR_HISTORY_MAX << 8;
-    const histStep = noisy ? p.LMR_NOISY_HISTORY_STEP : p.LMR_HISTORY_STEP;
+    // Exact recomputation of the non-score budget-step terms
+    const j = Math.min(Math.max(1, played - 1), 63);
+    const nRem = Math.max(1, Math.min(63, nMoves - 1));
+    const tBase = noisy
+      ? p.BUDGET_NOISY_BASE + ((p.BUDGET_NOISY_SCALE * this.budgetTbl.log2[j]) >> 8) - 256
+      : p.BUDGET_BASE + ((p.BUDGET_RANK_SCALE * (this.budgetTbl.logH[nRem] + this.budgetTbl.log2[j])) >> 8) - 256;
+    const tTtNoisy = !noisy && ttNoisy ? p.BUDGET_TT_NOISY : 0;
+    const histCap = p.BUDGET_HIST_MAX << 8;
+    const histStep = noisy ? p.BUDGET_NOISY_HIST_STEP : p.BUDGET_HIST_STEP;
     const histTermCalc = Math.max(-histCap, Math.min(histCap, (histStep * hist) >> 8));
     const tHist = -histTermCalc;
-    const tNonPv = !pv && !(p.LMR_TT_PV !== 0 && ttPv) ? p.LMR_NON_PV : 0;
-    const tNotImp = !improving ? p.LMR_NOT_IMPROVING : 0;
-    const tCut = cut ? p.LMR_CUT_NODE : 0;
-    const tFailHigh = fhCount > p.LMR_FAIL_HIGH_COUNT ? p.LMR_FAIL_HIGH : 0;
+    const tNonPv = !pv && !(p.LMR_TT_PV !== 0 && ttPv) ? p.BUDGET_NON_PV : 0;
+    const tNotImp = !improving ? p.BUDGET_NOT_IMP : 0;
+    const tCut = cut ? p.BUDGET_CUT : 0;
+    const tFailHigh = fhCount > p.BUDGET_FH_COUNT ? p.BUDGET_FAIL_HIGH : 0;
 
     const termVals = [tBase, tTtNoisy, tHist, tNonPv, tNotImp, tCut, tFailHigh];
-    const sumCalc = tBase + tTtNoisy + tHist + tNonPv + tNotImp + tCut + tFailHigh;
     if (histTermCalc !== histTermLogged) this.invariants.lmrHistMismatch++;
-    if (sumCalc !== sumLogged) this.invariants.unattributedLmrSum++;
-    const rCalc = Math.min(depth - 2, Math.max(sumCalc >> 8, 0));
-    if (rCalc !== rLogged) this.invariants.lmrRMismatch++;
 
     if (!wasStopped && rLogged > 0 && (outBits & S.O_BEAT) !== 0) {
       const wantDeeper = redScore > bestBefore + p.LMR_DEEPER;
@@ -1192,7 +1189,7 @@ export class LedgerAccumulator {
     if ((outBits & S.O_DEEPER) !== 0) cell.deeper++;
     if ((outBits & S.O_SHALLOWER) !== 0) cell.shallower++;
 
-    const maxR = depth - 2;
+    const maxR = Math.max(0, depth);
     const atFloor = rLogged <= 0;
     const atCap = sumLogged >> 8 >= maxR;
     if (atFloor) cell.atFloor++;

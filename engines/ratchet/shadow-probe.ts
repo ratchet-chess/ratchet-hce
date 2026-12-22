@@ -6,25 +6,22 @@
  * Faithful single-site counterfactuals:
  * - `runEntryShadow` skips only the triggering pre-loop site (RFP or RAZOR) at ply `p`, leaving downstream pre-loop
  *   sites (NMP, ProbCut, IIR) and the move loop active.
- * - `runQuietTailShadow` (LMP, FUTILITY), `runMoveShadow` (killer FUTILITY, SEE_QUIET, SEE_NOISY), and
- *   `runBadNoisyTailShadow` (BAD_NOISY_FUT) keep real picker move order, downstream move-loop pruners, check
- *   extensions, and live LMR + PVS re-search. When downstream pruners absorb every candidate move (`tested == 0`), the
+ * - `runQuietTailShadow` (unified quiet-tail budget pruning) and `runMoveShadow` (non-quiet-tail budget pruning,
+ *   SEE_QUIET, SEE_NOISY) keep real picker move order, downstream SEE filters, check extensions, and live fractional
+ *   budget reduction + PVS re-search. When downstream pruners absorb every candidate move (`tested == 0`), the
  *   record sets `SF_ABSORBED` with zero shadow nodes spent.
  */
 import { MAX_MOVES, QUEEN, movePromo } from "../../core/constants";
 import { generateQuiets } from "../../core/movegen";
 import { board, castling, ep, halfmove, hash, inCheck, side } from "../../core/position";
-import { captureHist, captureThreatsAt, normCapHist, normQuietHist, threatsAt } from "./history";
+import { normQuietHist, threatsAt } from "./history";
 import {
   MOVES,
   SCORES,
-  STAGE_BAD_NOISY,
   STAGE_GOOD_NOISY,
   STAGE_QUIET,
-  badNoisyCur,
-  badNoisyEnd,
-  captureIndex,
   killerAt,
+  nodeBranchEst,
   pieceTo,
   quietCur,
   quietEnd,
@@ -32,32 +29,28 @@ import {
   quietStageActive,
 } from "./movepick";
 import {
-  BAD_NOISY_FUT_DEPTH,
-  BAD_NOISY_FUT_MARGIN,
+  BUDGET_SELECTIVE,
   CHECK_EXT,
-  LMP_DEPTH,
   LMR_DEEPER,
-  LMR_MIN_DEPTH,
-  LMR_NOISY_MIN_DEPTH,
   LMR_SHALLOWER,
   PROMO_NOISY,
   SEE_DEPTH,
-  SEE_NOISY,
 } from "./params";
 import {
+  HALF_PLY,
   INF,
-  LMP,
-  LMP_ROW,
   MAX_DEPTH,
+  PLY,
   QUIETS_MAX,
   SS,
-  futilityPrunes,
+  budgetHistTerm,
+  budgetNodeBase,
+  budgetScoreCost,
+  budgetStep256,
   getRootDepth,
-  lmrHistTerm,
-  lmrNodeBase,
   quietsTried,
-  reduction256,
   search,
+  seeNoisyBar,
   seeQuietBar,
   setKnownCheck,
   setRootDepth,
@@ -83,9 +76,7 @@ import {
   SF_CAPPED,
   SF_TAIL,
   SH_FUTILITY,
-  SH_LMP,
   SH_RFP,
-  SH_SEE_NOISY,
   X_NODE,
 } from "./stats-slots";
 import { noClock } from "./time";
@@ -168,7 +159,7 @@ export function verifyNode(
     setRootDepth(max(depth, 16));
     verifyRootSkipPre = true;
     verifyLimit = maxNodes > 0 ? <u64>maxNodes : 0;
-    v = search(alpha, beta, min(depth, MAX_DEPTH), cutNode);
+    v = search(alpha, beta, min(depth, MAX_DEPTH) << 8, cutNode);
     verifyRootSkipPre = false;
   }
   verifyLimit = 0;
@@ -256,7 +247,7 @@ export function verifyNode(
   site: i32,
   p: i32,
   excl: i32,
-  depth: i32,
+  budget: i32,
   alpha: i32,
   beta: i32,
   cutNode: bool,
@@ -264,6 +255,7 @@ export function verifyNode(
   pruneEval: i32,
 ): void {
   if (!shouldShadow(site)) return;
+  const d = max(1, budget >> 8);
   const sStatic = ssStatic[p + SS];
   const sRaw = ssRaw[p + SS];
   const sDouble = ssDouble[p + SS];
@@ -279,7 +271,7 @@ export function verifyNode(
   shadowNodes = 0;
   muted = true;
   ttEnable(false);
-  const sv = search(alpha, beta, depth, cutNode);
+  const sv = search(alpha, beta, budget, cutNode);
   const capped = shadowStopped;
   const spent = shadowNodes;
   ttEnable(true);
@@ -306,7 +298,7 @@ export function verifyNode(
     }
     const nSlot = p + (excl != 0 ? 128 : 0);
     statWord(at, 1, statGet(X_NODE + nSlot));
-    statWord(at, 2, (site & 15) | (min(depth, 63) << 4) | (flags << 12) | (1 << 20));
+    statWord(at, 2, (site & 15) | (min(d, 63) << 4) | (flags << 12) | (1 << 20));
     statWord(at, 3, 0);
     statWord(at, 4, alpha);
     statWord(at, 5, beta);
@@ -319,27 +311,35 @@ export function verifyNode(
   }
 }
 
-/** evaluates one pruned move `cand` at ply `p` under live check extension, LMR, and PVS re-search */
+/** evaluates one pruned move `cand` at ply `p` under live check extension, fractional budget step, and PVS re-search */
 function evalShadowChild(
   p: i32,
-  depth: i32,
+  budget: i32,
   alpha: i32,
   beta: i32,
   cutNode: bool,
   pvNode: bool,
+  check: bool,
   improving: bool,
   tNoisy: bool,
   tPv: bool,
-  raises: i32,
   bestSoFar: i32,
+  staticEval: i32,
+  pruneEval: i32,
   cand: i32,
   noisy: bool,
   picked: i32,
   hist: i32,
   simPlayed: i32,
+  nMoves: i32,
   mayExt: bool,
 ): i32 {
   const sDouble = ssDouble[p + SS];
+  const nodeTerm = budgetNodeBase(pvNode, tPv, improving, cutNode);
+  const scoreCost = p != 0 ? budgetScoreCost(check, noisy, picked, staticEval, pruneEval, alpha) : 0;
+  const step256 = budgetStep256(
+    simPlayed, nMoves, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], budgetHistTerm(noisy, hist), scoreCost,
+  );
   const playNum = simPlayed + 1;
   ssMove[p + SS] = cand;
   ssCont[p + SS] = pieceTo(cand) << 10;
@@ -351,44 +351,43 @@ function evalShadowChild(
     setKnownCheck(chk, hash);
     if (chk) ext = CHECK_EXT;
   }
-  let newDepth = depth - 1 + ext;
+  let fullBudget = budget - PLY + (ext << 8);
+  const reducedRaw = budget - step256 + (ext << 8);
+  const reduced = reducedRaw >= HALF_PLY ? reducedRaw : 0;
+  const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= HALF_PLY && fullBudget - reduced >= HALF_PLY;
   let v = 0;
   let full = true;
-  if (depth >= (noisy ? LMR_NOISY_MIN_DEPTH : LMR_MIN_DEPTH)) {
-    const nodeTerm = lmrNodeBase(pvNode, tPv, improving, cutNode);
-    const r256 = reduction256(depth, playNum, noisy, tNoisy, nodeTerm, ssFailHigh[p + 1], lmrHistTerm(noisy, hist));
-    const r = min(depth - 2, max(r256 >> 8, 0));
-    if (r > 0) {
-      const reduced = newDepth - r;
-      v = -search(-alpha - 1, -alpha, reduced, true);
-      if (!shadowStopped) {
-        full = v > alpha;
-        if (full) {
-          if (v > bestSoFar + LMR_DEEPER) newDepth++;
-          else if (newDepth > 1 && v < bestSoFar + LMR_SHALLOWER * newDepth) newDepth--;
-          full = reduced < newDepth;
-        }
+  let reSearch = false;
+  if (doReduced) {
+    v = -search(-alpha - 1, -alpha, reduced, true);
+    if (!shadowStopped) {
+      full = v > alpha;
+      if (full) {
+        if (v > bestSoFar + LMR_DEEPER) fullBudget += PLY;
+        else if (fullBudget >= 2 * PLY && v < bestSoFar + ((LMR_SHALLOWER * fullBudget) >> 8)) fullBudget -= PLY;
+        full = fullBudget - reduced >= HALF_PLY;
+        reSearch = full;
       }
     }
   }
   if (full && !shadowStopped) {
-    v = -search(-alpha - 1, -alpha, newDepth, !cutNode);
+    v = -search(-alpha - 1, -alpha, reSearch ? fullBudget : reduced, !cutNode);
   }
   if (pvNode && v > alpha && v < beta && !shadowStopped) {
-    v = -search(-beta, -alpha, newDepth, false);
+    v = -search(-beta, -alpha, fullBudget, false);
   }
   undoMove(cand);
   ssDouble[p + SS] = sDouble;
   return v;
 }
 
-/** Regime 1: faithful single-move shadow (killer FUTILITY, SEE_QUIET, SEE_NOISY) keeping downstream pruners and LMR */
+/** Regime 1: faithful single-move shadow (non-quiet-tail budget prune, SEE_QUIET, SEE_NOISY) */
 @global export function runMoveShadow(
   site: i32,
   p: i32,
   excl: i32,
   mpAt: i32,
-  depth: i32,
+  budget: i32,
   alpha: i32,
   beta: i32,
   cutNode: bool,
@@ -397,7 +396,6 @@ function evalShadowChild(
   improving: bool,
   tNoisy: bool,
   tPv: bool,
-  raises: i32,
   bestBefore: i32,
   staticEval: i32,
   pruneEval: i32,
@@ -408,18 +406,12 @@ function evalShadowChild(
   played: i32,
 ): void {
   if (!shouldShadow(site)) return;
+  const d = max(1, budget >> 8);
   let absorbed = false;
-  if (site == SH_FUTILITY) {
-    if (depth <= SEE_DEPTH && picked > STAGE_GOOD_NOISY && !seeGe(m, seeQuietBar(depth, hist))) {
-      absorbed = true;
-    }
-  } else if (site == SH_SEE_NOISY) {
-    if (
-      !check &&
-      depth <= BAD_NOISY_FUT_DEPTH &&
-      picked == STAGE_BAD_NOISY &&
-      staticEval + BAD_NOISY_FUT_MARGIN * depth <= alpha
-    ) {
+  if (site == SH_FUTILITY && SEE_DEPTH > 0 && budget <= (SEE_DEPTH << 8)) {
+    if (!noisy) {
+      if (!seeGe(m, seeQuietBar(budget, hist))) absorbed = true;
+    } else if (picked > STAGE_GOOD_NOISY && !seeGe(m, seeNoisyBar(budget))) {
       absorbed = true;
     }
   }
@@ -428,7 +420,7 @@ function evalShadowChild(
     if (at >= 0) {
       const nSlot = p + (excl != 0 ? 128 : 0);
       statWord(at, 1, statGet(X_NODE + nSlot));
-      statWord(at, 2, (site & 15) | (min(depth, 63) << 4) | (SF_ABSORBED << 12));
+      statWord(at, 2, (site & 15) | (min(d, 63) << 4) | (SF_ABSORBED << 12));
       statWord(at, 3, m);
       statWord(at, 4, alpha);
       statWord(at, 5, beta);
@@ -443,6 +435,7 @@ function evalShadowChild(
   }
   const rd = getRootDepth();
   const mayExt = p != 0 && p < 2 * rd && 2 * ssDouble[p + SS] < rd;
+  const nMoves = nodeBranchEst(p, played);
   const sMove = ssMove[p + SS];
   const sCont = ssCont[p + SS];
   const sQuiet = ssQuietNumber[p + SS];
@@ -455,8 +448,8 @@ function evalShadowChild(
   muted = true;
   ttEnable(false);
   const v = evalShadowChild(
-    p, depth, alpha, beta, cutNode, pvNode, improving, tNoisy, tPv, raises, bestBefore, m, noisy, picked, hist, played,
-    mayExt,
+    p, budget, alpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, bestBefore, staticEval, pruneEval, m,
+    noisy, picked, hist, played, nMoves, mayExt,
   );
   const capped = shadowStopped;
   const spent = shadowNodes;
@@ -479,7 +472,7 @@ function evalShadowChild(
     }
     const nSlot = p + (excl != 0 ? 128 : 0);
     statWord(at, 1, statGet(X_NODE + nSlot));
-    statWord(at, 2, (site & 15) | (min(depth, 63) << 4) | (flags << 12) | (1 << 20));
+    statWord(at, 2, (site & 15) | (min(d, 63) << 4) | (flags << 12) | (1 << 20));
     statWord(at, 3, m);
     statWord(at, 4, alpha);
     statWord(at, 5, beta);
@@ -512,13 +505,13 @@ function evalShadowChild(
   }
 }
 
-/** Regime 1: faithful quiet-tail shadow (LMP, FUTILITY) keeping picker order, sibling pruners, and live LMR */
+/** Regime 1: faithful quiet-tail shadow for unified budget pruning keeping picker order, SEE_QUIET, and live LMR */
 @global export function runQuietTailShadow(
   site: i32,
   p: i32,
   excl: i32,
   mpAt: i32,
-  depth: i32,
+  budget: i32,
   alpha: i32,
   beta: i32,
   cutNode: bool,
@@ -527,8 +520,8 @@ function evalShadowChild(
   improving: bool,
   tNoisy: bool,
   tPv: bool,
-  raises: i32,
   bestBefore: i32,
+  staticEval: i32,
   pruneEval: i32,
   m: i32,
   tMove: i32,
@@ -542,6 +535,7 @@ function evalShadowChild(
   played: i32,
 ): void {
   if (!shouldShadow(site)) return;
+  const d = max(1, budget >> 8);
   const rd = getRootDepth();
   const mayExt = p != 0 && p < 2 * rd && 2 * ssDouble[p + SS] < rd;
   const threats = threatsAt(p);
@@ -579,8 +573,7 @@ function evalShadowChild(
     }
   }
 
-  const lmpLimit = depth <= LMP_DEPTH ? LMP[(improving ? LMP_ROW : 0) + depth] : 0;
-  const lmrNodeTerm = lmrNodeBase(pvNode, tPv, improving, cutNode);
+  const nMoves = nodeBranchEst(p, played);
   const sMove = ssMove[p + SS];
   const sCont = ssCont[p + SS];
   const sQuiet = ssQuietNumber[p + SS];
@@ -597,7 +590,6 @@ function evalShadowChild(
   let bestM = 0;
   let curAlpha = alpha;
   let curBest = bestBefore;
-  let simRaises = raises;
   let simPlayed = played;
   let tested = 0;
   const totalSteps = 1 + tailN;
@@ -611,24 +603,14 @@ function evalShadowChild(
       cand = shadowMoves[idx];
       candPicked = STAGE_QUIET;
       candHist = normQuietHist(shadowScores[idx]);
-      // For SH_FUTILITY counterfactuals, LMP remains active on subsequent moves in live search
-      if (site == SH_FUTILITY && !check && depth <= LMP_DEPTH && simPlayed >= lmpLimit) break;
-    }
-    const r256 = reduction256(
-      depth, simPlayed + 1, false, tNoisy, lmrNodeTerm, ssFailHigh[p + 1], lmrHistTerm(false, candHist),
-    );
-    // Downstream FUTILITY cuts the quiet loop when site == SH_LMP
-    if (site == SH_LMP && !check && futilityPrunes(depth, r256, candHist, pruneEval, curAlpha)) {
-      if (candPicked == STAGE_QUIET) break;
-      continue;
     }
     // Downstream SEE_QUIET skips bad quiet moves
-    if (depth <= SEE_DEPTH && candPicked > STAGE_GOOD_NOISY && !seeGe(cand, seeQuietBar(depth, candHist))) {
+    if (SEE_DEPTH > 0 && budget <= (SEE_DEPTH << 8) && !seeGe(cand, seeQuietBar(budget, candHist))) {
       continue;
     }
     const v = evalShadowChild(
-      p, depth, curAlpha, beta, cutNode, pvNode, improving, tNoisy, tPv, simRaises, curBest, cand, false, candPicked,
-      candHist, simPlayed, mayExt,
+      p, budget, curAlpha, beta, cutNode, pvNode, check, improving, tNoisy, tPv, curBest, staticEval, pruneEval, cand,
+      false, candPicked, candHist, simPlayed, nMoves, mayExt,
     );
     if (shadowStopped) break;
     tested++;
@@ -641,7 +623,6 @@ function evalShadowChild(
     if (v > curAlpha) {
       if (v >= beta) break;
       curAlpha = v;
-      simRaises++;
     }
   }
 
@@ -667,118 +648,7 @@ function evalShadowChild(
     }
     const nSlot = p + (excl != 0 ? 128 : 0);
     statWord(at, 1, statGet(X_NODE + nSlot));
-    statWord(at, 2, (site & 15) | (min(depth, 63) << 4) | (flags << 12) | (min(tested, 4095) << 20));
-    statWord(at, 3, m);
-    statWord(at, 4, alpha);
-    statWord(at, 5, beta);
-    statWord(at, 6, tested > 0 ? bestV : 0);
-    statWord(at, 7, spent);
-    statWord(at, 8, bestBefore);
-    statWord(at, 9, tested > 0 ? bestM : 0);
-    statWord(at, 10, pruneEval);
-    statWord(at, 11, mpAt);
-  }
-}
-
-/** Regime 1: faithful bad-noisy tail shadow (BAD_NOISY_FUT) keeping SEE_NOISY and live noisy LMR */
-@global export function runBadNoisyTailShadow(
-  site: i32,
-  p: i32,
-  excl: i32,
-  mpAt: i32,
-  depth: i32,
-  alpha: i32,
-  beta: i32,
-  cutNode: bool,
-  pvNode: bool,
-  improving: bool,
-  tPv: bool,
-  raises: i32,
-  bestBefore: i32,
-  pruneEval: i32,
-  m: i32,
-  tMove: i32,
-  played: i32,
-): void {
-  if (!shouldShadow(site)) return;
-  const rd = getRootDepth();
-  const mayExt = p != 0 && p < 2 * rd && 2 * ssDouble[p + SS] < rd;
-  const ct = captureThreatsAt(p);
-  let tailN = 0;
-  const bCur = badNoisyCur(p);
-  const bEnd = badNoisyEnd(p);
-  for (let i = bCur; i < bEnd; i++) {
-    const cand = MOVES[i];
-    if (cand == excl || cand == tMove) continue;
-    shadowMoves[tailN++] = cand;
-  }
-  const sMove = ssMove[p + SS];
-  const sCont = ssCont[p + SS];
-  const sQuiet = ssQuietNumber[p + SS];
-  const sFh1 = ssFailHigh[p + 1];
-  inShadow = true;
-  shadowSkipPly = -1;
-  shadowSkipSite = -1;
-  shadowStopped = false;
-  shadowNodes = 0;
-  muted = true;
-  ttEnable(false);
-
-  let bestV = -INF;
-  let bestM = 0;
-  let curAlpha = alpha;
-  let curBest = bestBefore;
-  let simRaises = raises;
-  let simPlayed = played;
-  let tested = 0;
-  const totalSteps = 1 + tailN;
-  for (let step = 0; step < totalSteps; step++) {
-    const cand = step == 0 ? m : shadowMoves[step - 1];
-    // `m` already passed SEE_NOISY to reach BAD_NOISY_FUT; subsequent bad captures still face SEE_NOISY
-    if (step > 0 && depth <= SEE_DEPTH && !seeGe(cand, -SEE_NOISY * depth * depth)) continue;
-    const candHist = (cand & (7 << 12)) == 0 ? normCapHist(<i32>captureHist[captureIndex(cand, ct)]) : 0;
-    const v = evalShadowChild(
-      p, depth, curAlpha, beta, cutNode, pvNode, improving, false, tPv, simRaises, curBest, cand, true,
-      STAGE_BAD_NOISY, candHist, simPlayed, mayExt,
-    );
-    if (shadowStopped) break;
-    tested++;
-    simPlayed++;
-    if (v > bestV) {
-      bestV = v;
-      bestM = cand;
-    }
-    if (v > curBest) curBest = v;
-    if (v > curAlpha) {
-      if (v >= beta) break;
-      curAlpha = v;
-      simRaises++;
-    }
-  }
-
-  const capped = shadowStopped;
-  const spent = shadowNodes;
-  ttEnable(true);
-  muted = false;
-  inShadow = false;
-  shadowStopped = false;
-  ssMove[p + SS] = sMove;
-  ssCont[p + SS] = sCont;
-  ssQuietNumber[p + SS] = sQuiet;
-  ssFailHigh[p + 1] = sFh1;
-  shadowNodesTotal += <f64>spent;
-  const at = statRecord(K_SHADOW, 0);
-  if (at >= 0) {
-    let flags = SF_TAIL | (capped ? SF_CAPPED : 0);
-    if (tested == 0 && !capped) flags |= SF_ABSORBED;
-    if (tested > 0) {
-      if (bestV > bestBefore) flags |= SF_BEAT_BEST;
-      if (bestV > alpha) flags |= SF_BEAT_ALPHA;
-      if (bestV >= beta) flags |= SF_BEAT_BETA;
-    }
-    const nSlot = p + (excl != 0 ? 128 : 0);
-    statWord(at, 1, statGet(X_NODE + nSlot));
-    statWord(at, 2, (site & 15) | (min(depth, 63) << 4) | (flags << 12) | (min(tested, 4095) << 20));
+    statWord(at, 2, (site & 15) | (min(d, 63) << 4) | (flags << 12) | (min(tested, 4095) << 20));
     statWord(at, 3, m);
     statWord(at, 4, alpha);
     statWord(at, 5, beta);

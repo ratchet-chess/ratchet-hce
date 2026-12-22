@@ -185,6 +185,19 @@ Used in: `params.ts` QS_DELTA; `search.ts` qsearch.
 - 2026-10-26, Stash f91e750 qsearch: a capture that gives no check is skipped when stand pat, its victim's value and a
   margin cannot reach α, and the skip raises the node's score to that estimate.
 
+## Depth#Fractional_Plies
+<!-- used-in -->
+Used in: `params.ts` TT_DEPTH_SHIFT, BUDGET_SELECTIVE; `search.ts` budgetStep256, search.
+<!-- /used-in -->
+- 1977-05-14, Tech II 614 chess2.614 WPUSH: depth counts half plies; an ordinary move costs two, a promotion one, and a
+  move out of check nothing.
+- 1989, Levy, Broughton & Taylor, *The SEX Algorithm in Computer Chess*, ICCA Journal 12(1): every move decrements a
+  shared fractional depth budget by an amount for its class, unifying extensions and reductions; the paper is closed.
+- 1998-03-01, Phalanx XII genmoves.c m->dch, search.c Depth: a ply holds 100 parts, each move stores its own decrement,
+  and the transposition table stores fractional depth.
+- 2002, Tsuruoka, Yokoyama & Chikayama, *Game-Tree Search Algorithm based on Realization Probability*, ICCA Journal
+  25(3): each move spends a negative log-probability step against a remaining realization budget; the paper is closed.
+
 ## Depth_Reduction_R
 <!-- used-in -->
 Used in: `params.ts` NMP_DEPTH; `search.ts` search.
@@ -325,7 +338,7 @@ Used in: `eval.ts` kqkrpFortress, krpkbScale, kbppkbDraw.
 
 ## Futility_Pruning
 <!-- used-in -->
-Used in: `params.ts` FUT_DEPTH, BAD_NOISY_FUT_DEPTH; `search.ts` search.
+Used in: `params.ts` BUDGET_SELECTIVE, BUDGET_SCORE_BASE; `search.ts` budgetScoreCost, search.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVPARS; EVFULL FUL31, FUL40: at the last full-width ply, a move after the first that is not a
   capture, promotion, castle or check is skipped when material plus the side's best positional bound cannot raise its
@@ -337,24 +350,13 @@ Used in: `params.ts` FUT_DEPTH, BAD_NOISY_FUT_DEPTH; `search.ts` search.
   late-move reduction, plus the largest gain that move has shown.
 - 2020-10-09, Ethereal 12.75 search: up to depth 8, when eval + 65 per ply is at or below alpha and the move's history
   is under 12000, or 6000 when improving, the remaining quiets are skipped.
+- 2021-07-03, Nalwald dbb8db6 search.nim futilityReduction: futility becomes a depth reduction at every depth, skipping
+  moves whose remaining depth reaches zero.
+- 2023-05-22, Nalwald 6d2023a search.nim: one ply of reduction per pawn the static score stands below the window.
 - 2024-06-11, Ethereal 0e47e9b search: the test on the reduced depth, with a margin of 77 + 52 per ply of it and
   history limits of 14296 and 6004.
 - 2026-09-11, Clockwork 662c568 Worker::search: at depth 8 or less, not in check, once the picker reaches the bad
   captures, static eval + 75 per ply at or below alpha ends the move loop, and the best score rises to that estimate.
-
-## Futility_Pruning#Move_Count_Based_Pruning
-<!-- used-in -->
-Used in: `params.ts` LMP_DEPTH; `search.ts` search.
-<!-- /used-in -->
-- 2007-08-04, Glaurung g070804 search.cpp search: at a null-window node, a quiet move that gives no check is skipped
-  once the move count reaches 2 + depth, in half plies, if its history allows the prune.
-- 2013-07-29, Stockfish 5ee16a18 search: a second row of move counts, three quarters of the first from 5 half plies,
-  applies when the static eval is below that of two plies back; the commit names the test improving.
-- 2020-10-09, Ethereal 12.75 LateMovePruningCounts: up to depth 8, once the quiets seen reach the count of one of two
-  rows, chosen by improving, the remaining quiets are skipped.
-- 2021-01-27, Ethereal 1eff740 initSearch: the two rows computed from a quadratic in depth each.
-- 2021-08-04, Weiss 2.0 AlphaBeta: the count is of moves played before the move, so the quiet that brings it past
-  (1 + depth²) / (2 − improving) is still played, and every later quiet is dropped.
 
 ## Hanging_Piece
 <!-- used-in -->
@@ -466,7 +468,7 @@ Used in: `search.ts` updateHistories.
 
 ## Improving
 <!-- used-in -->
-Used in: `params.ts` RFP_DEPTH, LMP_DEPTH, LMR_MIN_DEPTH; `search.ts` search.
+Used in: `params.ts` RFP_DEPTH, BUDGET_SELECTIVE; `search.ts` search.
 <!-- /used-in -->
 - 2013-07-29, Stockfish 5ee16a18 search: improving holds when the static eval is at or above that of two plies back;
   it picks the row of move-count pruning margins.
@@ -642,7 +644,7 @@ Used in: `params.ts` SAFETY_FLANK_ATTACK_MG, FLANK_ATTACK_MG; `pieces.ts` KING_F
 
 ## Late_Move_Reductions
 <!-- used-in -->
-Used in: `params.ts` LMR_MIN_DEPTH, LMR_TT_PV, LMR_CUT_NODE, LMR_NOISY_MIN_DEPTH; `search.ts` ssFailHigh, search.
+Used in: `params.ts` BUDGET_SELECTIVE, LMR_TT_PV; `search.ts` ssFailHigh, budgetStep256, search.
 <!-- /used-in -->
 - 2004-12-24, Fruit 2.0 search_full.cpp full_search: history pruning, on by default: at a non-PV node from depth 3,
   not in check, after 3 moves, an unextended quiet move whose history score is under the 60% threshold is searched a
