@@ -687,11 +687,12 @@ export const CHECK_EXT = 1;
 // ------------------------ search: fractional compute budget and move-loop pruning
 
 /**
- * Right shift converting 1/256-ply remaining budget into the 8-bit TT depth field: 8 stores whole plies
- * (0..255 plies, Cinder/Icarus style; Phalanx XII's raw fractional TT storage is not taken by default).
+ * Right shift converting 1/256-ply remaining budget into the 8-bit TT depth field: 7 stores half-plies
+ * (0..127.5 plies, Phalanx XII fractional TT resolution bounded to 0.5-ply grain; Cinder/Icarus whole-ply
+ * truncation at shift 8 drops up to one full ply on exact-bin TT cutoffs).
  * Feature: Depth#Fractional_Plies.
  */
-export const TT_DEPTH_SHIFT = 8;
+export const TT_DEPTH_SHIFT = 7;
 
 /**
  * Probability-normalized fractional compute-budget step in 1/256 ply (Phalanx XII genmoves.c m->dch per-move

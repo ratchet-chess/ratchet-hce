@@ -14,7 +14,7 @@
 import { FLAG_CASTLE, FLAG_DOUBLE, FLAG_EP, KING, PAWN, moveFrom, moveTo } from "../../core/constants";
 import { board, ep } from "../../core/position";
 import { isLegal } from "../../core/movegen";
-import { TT_AGE_STORE } from "./params";
+import { TT_AGE_STORE, TT_DEPTH_SHIFT } from "./params";
 
 export const BOUND_UPPER = 1;
 export const BOUND_LOWER = 2;
@@ -167,7 +167,7 @@ export function ttStore(key: u64, move: i32, score: i32, rawEval: i32, depth: i3
     const existing = load<u64>(slot);
     if (
       bound != BOUND_EXACT &&
-      depth < ttEntryDepth(existing) - 2 &&
+      depth < ttEntryDepth(existing) - (2 << (8 - TT_DEPTH_SHIFT)) &&
       (TT_AGE_STORE == 0 || <i32>(existing >> 59) == generation)
     ) {
       return;
@@ -180,13 +180,14 @@ export function ttStore(key: u64, move: i32, score: i32, rawEval: i32, depth: i3
       idx = matchSlot(empty);
     } else {
       // unroll the 3 slots: depth is at +6 and flags (gen << 3 in bits 3..7) at +7 of each 8-byte entry;
-      // 8 * ((32 + generation - (flags >> 3)) & 31) == (gen8 - (flags & 0xf8)) & 0xf8
+      // 8 * ((32 + generation - (flags >> 3)) & 31) == (gen8 - (flags & 0xf8)) & 0xf8, scaled to TT_DEPTH_SHIFT
+      const ageShift = 8 - TT_DEPTH_SHIFT;
       const w0 = <i32>load<u16>(b, 14);
       const w1 = <i32>load<u16>(b, 22);
       const w2 = <i32>load<u16>(b, 30);
-      const v0 = (w0 & 0xff) - ((gen8 - ((w0 >> 8) & 0xf8)) & 0xf8);
-      const v1 = (w1 & 0xff) - ((gen8 - ((w1 >> 8) & 0xf8)) & 0xf8);
-      const v2 = (w2 & 0xff) - ((gen8 - ((w2 >> 8) & 0xf8)) & 0xf8);
+      const v0 = (w0 & 0xff) - (((gen8 - ((w0 >> 8) & 0xf8)) & 0xf8) << ageShift);
+      const v1 = (w1 & 0xff) - (((gen8 - ((w1 >> 8) & 0xf8)) & 0xf8) << ageShift);
+      const v2 = (w2 & 0xff) - (((gen8 - ((w2 >> 8) & 0xf8)) & 0xf8) << ageShift);
       idx = v1 < v0 ? (v2 < v1 ? 2 : 1) : v2 < v0 ? 2 : 0;
     }
     const shift = <u64>(idx * FRAG_WIDTH);
