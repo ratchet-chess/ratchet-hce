@@ -288,9 +288,9 @@ export const INF = 32001;
 const EVAL_NONE = -32767;
 /** the deepest iteration; the core's ply stack holds MAX_PLY */
 export const MAX_DEPTH = 100;
-/** one whole ply in fixed-point budget units (1/256 ply) */
+/** one whole ply in fixed-point budget units (1/256 ply); budgets below PLY enter quiescence search */
 export const PLY = 256;
-/** horizon exit threshold: budgets below HALF_PLY enter quiescence search */
+/** half a ply in fixed-point budget units, the minimum reduction gap that triggers a reduced ZWS and re-search */
 export const HALF_PLY = 128;
 /** the search stops descending this many plies short of the core's stack */
 const PLY_GUARD = MAX_PLY - 8;
@@ -950,7 +950,7 @@ function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
 
 export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
   const p = ply;
-  if (budget < HALF_PLY) {
+  if (budget < PLY) {
     // UPCOMING_REP 2: the horizon node takes the raise too, before its quiescence search (Stockfish e4f8a4fa search).
     // Feature: Upcoming_Repetition_Detection.
     if (UPCOMING_REP == 2 && p != 0 && halfmove >= 3) {
@@ -1711,8 +1711,8 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       v = -search(-beta, -alpha, fullBudget, pvNode ? false : !cutNode);
     } else {
       const reducedRaw = childBudget + (ext << 8);
-      const reduced = reducedRaw >= HALF_PLY ? reducedRaw : 0;
-      const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= HALF_PLY && fullBudget - reduced >= HALF_PLY;
+      const reduced = reducedRaw >= PLY ? reducedRaw : 0;
+      const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
       let full = true;
       let reSearch = false;
       if (isDefined(STATS)) {
@@ -1724,7 +1724,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       }
       // fractional budget reduction (Region 1 reduced search, Region 2 direct qsearch).
       // Features: Depth#Fractional_Plies, Late_Move_Reductions.
-      if (BUDGET_SELECTIVE != 0 && fullBudget >= HALF_PLY) {
+      if (BUDGET_SELECTIVE != 0 && fullBudget >= PLY) {
         const rLog = doReduced ? max(1, (fullBudget - reduced + HALF_PLY) >> 8) : 0;
         if (isDefined(STATS)) {
           if (!noisy) {
@@ -2310,8 +2310,8 @@ function searchRoot(alpha: i32, beta: i32, budget: i32): i32 {
       v = -search(-beta, -alpha, fullBudget, false);
     } else {
       const reducedRaw = budget - step256;
-      const reduced = reducedRaw >= HALF_PLY ? reducedRaw : 0;
-      const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= HALF_PLY && fullBudget - reduced >= HALF_PLY;
+      const reduced = reducedRaw >= PLY ? reducedRaw : 0;
+      const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
       let full = true;
       let reSearch = false;
       if (doReduced) {

@@ -704,9 +704,9 @@ export const TT_DEPTH_SHIFT = 8;
  * BUDGET_KILLER for killers and EMA-normalized history, plus continuous score deficit
  * `(alpha - eval - effBase) / BUDGET_SCORE_DIV` (capped at BUDGET_SCORE_MAX), floored at 1.00 ply (256) so every
  * child strictly consumes budget. Noisy moves spend BUDGET_NOISY_BASE + BUDGET_NOISY_SCALE * log2(played) / 256
- * (Weiss 95b0951 InitReductions separate capture curve). Child budgets >= 128 enter reduced main search; budgets in
- * (-pruneFloor, 128) probe qsearch directly; quiets and bad captures with budgets <= -pruneFloor are pruned, with
- * BUDGET_TIP_PROTECT widening pruneFloor near the root (p <= 2) and on extended tips (p >= rootDepth).
+ * (Weiss 95b0951 InitReductions separate capture curve). Child budgets >= 256 (1.00 ply) enter reduced main search;
+ * budgets in (-pruneFloor, 256) probe qsearch directly; quiets and bad captures with budgets <= -pruneFloor are pruned,
+ * with BUDGET_TIP_PROTECT widening pruneFloor near the root (p <= 2) and on extended tips (p >= rootDepth).
  * Features: Depth#Fractional_Plies, Late_Move_Reductions, Futility_Pruning, Improving.
  */
 export const BUDGET_SELECTIVE = 1;

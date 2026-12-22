@@ -353,8 +353,8 @@ function evalShadowChild(
   }
   let fullBudget = budget - PLY + (ext << 8);
   const reducedRaw = budget - step256 + (ext << 8);
-  const reduced = reducedRaw >= HALF_PLY ? reducedRaw : 0;
-  const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= HALF_PLY && fullBudget - reduced >= HALF_PLY;
+  const reduced = reducedRaw >= PLY ? reducedRaw : 0;
+  const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
   let v = 0;
   let full = true;
   let reSearch = false;
