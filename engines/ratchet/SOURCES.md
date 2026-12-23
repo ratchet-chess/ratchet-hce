@@ -77,6 +77,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Nalwald | 6d2023a | https://github.com/tsoj/Nalwald | 6d2023af77a01012b0c4c7375c3858b67d8b31e0 | - |
 | Nalwald | dbb8db6 | https://github.com/tsoj/Nalwald | dbb8db603b6ac6882dfb54b3230ec699b710ff8d | - |
 | Phalanx | XII | phalanx_12.orig.tar.gz, Debian snapshot: https://snapshot.debian.org/file/476fdfcdb5a1b45c3f1ba1509541c23088cccfa2 | sha256:16c1727e00265fccdf219afabd34be47425836333d1179e5a478ec686a56ff37 | - |
+| PlentyChess | 7cb061e0 | https://github.com/Yoshie2000/PlentyChess | 7cb061e0683f76d512b5effc24fc547d5b7f38fb | - |
 | Sargon | 1978 | retro-sargon, Bill Forster's transcription of the 1978 listing: https://github.com/billforsternz/retro-sargon | a0be0d2936a7459970215bc43fbdc59f9682bd66 | - |
 | Starzix | 92f84f0 | https://github.com/zzzzz151/Starzix | 92f84f082f3258d72482ceac828a76bf1e2b82b7 | - |
 | Stash | 007850d | https://github.com/mhouppin/stash-bot | 007850df35d51bdad46a011fcd08f0d1c8687f6f | - |
@@ -151,6 +152,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | c228f319 | https://github.com/official-stockfish/Stockfish | c228f3196ae9965250f317c8784012c2485228c4 | - |
 | Stockfish | c7194bd9 | https://github.com/official-stockfish/Stockfish | c7194bd924a606ab75d582d30cb41749312ea94e | - |
 | Stockfish | c99d963f | https://github.com/official-stockfish/Stockfish | c99d963fa54ad1af375c796632ada34bd0cf2a29 | - |
+| Stockfish | c9af7674 | https://github.com/official-stockfish/Stockfish | c9af7674bc120b4f75153e00c40315ff0f54b86c | - |
 | Stockfish | cc54a91c | https://github.com/official-stockfish/Stockfish | cc54a91ca508e68bf84715a50f84c79f66b8f109 | - |
 | Stockfish | ccd823a4 | https://github.com/official-stockfish/Stockfish | ccd823a4ffd2ed3e60cb03ab49a841742bae1994 | - |
 | Stockfish | d0804341 | https://github.com/official-stockfish/Stockfish | d0804341c5ec422c19e34db20756d123d03464e0 | - |

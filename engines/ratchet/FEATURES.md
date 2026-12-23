@@ -1288,6 +1288,10 @@ Used in: `tt.ts` ttStore.
   age is least.
 - 2024-06-11, Ethereal 0e47e9b tt_store: on a key match, a result that is not exact and more than 2 plies shallower is
   dropped.
+- 2025-06-02, Stockfish c9af7674 TTEntry::save: when a shallower result for the same key is rejected, the stored
+  entry's depth decreases by one.
+- 2025-06-03, PlentyChess 7cb061e0 TT::store: when a shallower result for the same key is rejected, the stored entry's
+  depth decreases by one.
 
 ## Transposition_Table#Transposition_Table_Cutoffs
 <!-- used-in -->

@@ -170,6 +170,11 @@ export function ttStore(key: u64, move: i32, score: i32, rawEval: i32, depth: i3
       depth < ttEntryDepth(existing) - (2 << (8 - TT_DEPTH_SHIFT)) &&
       (TT_AGE_STORE == 0 || <i32>(existing >> 59) == generation)
     ) {
+      // Stockfish c9af7674 TTEntry::save and PlentyChess 7cb061e0 TT::store: decay a deeper entry's stored depth by
+      // one step when a shallower store for the same key is rejected (rejected: wrong-bound probe decay).
+      // Feature: Transposition_Table#Depth-Preferred.
+      const ed = ttEntryDepth(existing);
+      if (ed > 2) store<u8>(slot, <u8>(ed - 1), 6);
       return;
     }
     if (!stored) stored = ttEntryMove(existing);
