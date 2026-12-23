@@ -1,0 +1,167 @@
+{
+  "subject": "ratchet-budget",
+  "engine": "ratchet",
+  "eval": {
+    "form": "static"
+  },
+  "defaults": {
+    "type": "i32",
+    "step": 1
+  },
+  "blocks": [
+    {
+      "name": "BUDGET_BASE",
+      "min": 0,
+      "max": 512,
+      "c": 39,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_BASE" }]
+    },
+    {
+      "name": "BUDGET_RANK_SCALE",
+      "min": 64,
+      "max": 448,
+      "c": 30,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_RANK_SCALE" }]
+    },
+    {
+      "name": "BUDGET_KILLER",
+      "min": 0,
+      "max": 512,
+      "c": 39,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_KILLER" }]
+    },
+    {
+      "name": "BUDGET_NOISY_BASE",
+      "min": -768,
+      "max": 128,
+      "c": 69,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_NOISY_BASE" }]
+    },
+    {
+      "name": "BUDGET_NOISY_SCALE",
+      "min": 0,
+      "max": 256,
+      "c": 20,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_NOISY_SCALE" }]
+    },
+    {
+      "name": "BUDGET_NON_PV",
+      "min": 0,
+      "max": 512,
+      "c": 39,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_NON_PV" }]
+    },
+    {
+      "name": "BUDGET_NOT_IMP",
+      "min": 0,
+      "max": 448,
+      "c": 34,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_NOT_IMP" }]
+    },
+    {
+      "name": "BUDGET_CUT",
+      "min": 0,
+      "max": 448,
+      "c": 34,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_CUT" }]
+    },
+    {
+      "name": "BUDGET_TT_NOISY",
+      "min": 0,
+      "max": 384,
+      "c": 30,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_TT_NOISY" }]
+    },
+    {
+      "name": "BUDGET_FAIL_HIGH",
+      "min": 0,
+      "max": 448,
+      "c": 34,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_FAIL_HIGH" }]
+    },
+    {
+      "name": "BUDGET_HIST_STEP",
+      "min": 48,
+      "max": 384,
+      "c": 26,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_HIST_STEP" }]
+    },
+    {
+      "name": "BUDGET_NOISY_HIST_STEP",
+      "min": 0,
+      "max": 320,
+      "c": 25,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_NOISY_HIST_STEP" }]
+    },
+    {
+      "name": "BUDGET_SCORE_BASE",
+      "min": 20,
+      "max": 320,
+      "c": 23,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_SCORE_BASE" }]
+    },
+    {
+      "name": "BUDGET_SCORE_PER",
+      "min": 20,
+      "max": 240,
+      "c": 17,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_SCORE_PER" }]
+    },
+    {
+      "name": "BUDGET_SCORE_DIV",
+      "min": 40,
+      "max": 280,
+      "c": 18,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_SCORE_DIV" }]
+    },
+    {
+      "name": "BUDGET_SCORE_MAX",
+      "min": 256,
+      "max": 2048,
+      "c": 138,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_SCORE_MAX" }]
+    },
+    {
+      "name": "BUDGET_PRUNE_FLOOR",
+      "min": 256,
+      "max": 1152,
+      "c": 69,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_PRUNE_FLOOR" }]
+    },
+    {
+      "name": "BUDGET_TIP_PROTECT",
+      "min": 0,
+      "max": 768,
+      "c": 59,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_TIP_PROTECT" }]
+    },
+    {
+      "name": "SEE_QUIET",
+      "min": 10,
+      "max": 90,
+      "c": 6,
+      "sources": [{ "file": "params.ts", "symbol": "SEE_QUIET" }]
+    },
+    {
+      "name": "SEE_NOISY",
+      "min": 6,
+      "max": 46,
+      "c": 3,
+      "sources": [{ "file": "params.ts", "symbol": "SEE_NOISY" }]
+    },
+    {
+      "name": "SEE_HISTORY",
+      "min": 0,
+      "max": 96,
+      "c": 7,
+      "sources": [{ "file": "params.ts", "symbol": "SEE_HISTORY" }]
+    },
+    {
+      "name": "LMR_DEEPER",
+      "min": 10,
+      "max": 120,
+      "c": 8,
+      "sources": [{ "file": "params.ts", "symbol": "LMR_DEEPER" }]
+    }
+  ]
+}
