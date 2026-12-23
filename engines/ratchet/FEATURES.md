@@ -941,7 +941,7 @@ Used in: `params.ts` PROBCUT_DEPTH; `search.ts` search.
 
 ## Quiescence_Search
 <!-- used-in -->
-Used in: `explain.ts` header, explainQsearch; `params.ts` QS_DELTA; `search.ts` qsearch.
+Used in: `explain.ts` header, explainQsearch; `params.ts` QS_DELTA, QS_MOVE_LIMIT; `search.ts` qsearch.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: the evaluation is applied at quiescent positions.
 - 1967, Greenblatt, Eastlake & Crocker, *The Greenblatt Chess Program*, AFIPS FJCC 31: past a fixed number of plies,
@@ -950,8 +950,11 @@ Used in: `explain.ts` header, explainQsearch; `params.ts` QS_DELTA; `search.ts` 
   decreasing estimated gain, then quiet queen promotions.
 - 2020-09-27, Weiss 2568fb7 Quiescence: the move loop stops at the captures the picker's SEE test rates as bad.
 - 2021-11-01, Stockfish 45e5e65a qsearch: its table entries are stored as bounds, never as exact scores.
+- 2021-12-27, Stockfish 93b14a17 qsearch: after two moves with a non-mate score, later non-checking captures are
+  skipped unless they recapture on the previous move's destination square.
 - 2025-03-30, Weiss 95b0951 Quiescence: in check, once one evasion has a score that is not a loss, only the captures
   that pass SEE are searched.
+- 2025-04-11, Reckless d14dc298 qsearch: stops after two captures once a non-mate score exists, exempting recaptures.
 
 ## Razoring
 <!-- used-in -->

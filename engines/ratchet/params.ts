@@ -872,6 +872,13 @@ export const HIST_ALPHA_BONUS = 67;
 export const QS_DELTA = 138;
 export const QS_SEE = 1;
 export const QS_EVASIONS = 1;
+/**
+ * Out of check in qsearch, once this many captures have been seen and best is above a mate score, skip later
+ * non-checking captures that do not recapture on the previous move's square (Stockfish 93b14a17 qsearch,
+ * Reckless d14dc298 qsearch; rejected: Halogen 46826d5f without exemptions and Stormphrax 50b7f891 limit of 3).
+ * 0 turns it off for the window gate. Feature: Quiescence_Search.
+ */
+export const QS_MOVE_LIMIT = 2;
 
 // ------------------------ search: correction history
 

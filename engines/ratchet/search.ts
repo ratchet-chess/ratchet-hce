@@ -9,7 +9,7 @@
  * where it is applied. The window gate (test/window.ts) reads the search's exact
  * layer through searchWindow.
  */
-import { BISHOP, KING, KNIGHT, MAX_MOVES, MAX_PLY, PAWN, QUEEN, ROOK, movePromo } from "../../core/constants";
+import { BISHOP, KING, KNIGHT, MAX_MOVES, MAX_PLY, PAWN, QUEEN, ROOK, movePromo, moveTo } from "../../core/constants";
 import { generateCaptures, generateMoves } from "../../core/movegen";
 import { bb, halfmove, hash, inCheck, isRepetition, make, ply, side, unmake } from "../../core/position";
 import { contSlot, correction, fillCorrRecord, updateCorrection } from "./correction";
@@ -236,6 +236,7 @@ import {
   PROBCUT_REDUCTION,
   QS_DELTA,
   QS_EVASIONS,
+  QS_MOVE_LIMIT,
   QS_SEE,
   RAZOR_DEPTH,
   RAZOR_MARGIN,
@@ -2135,11 +2136,24 @@ function qsearch(alpha: i32, beta: i32): i32 {
       }
     }
   }
+  const prevM = ssMove[p + SS - 1];
+  const prevTo = prevM != 0 && prevM != NULL_MOVE ? moveTo(prevM) : -1;
   let bestMove = 0;
   for (let i = base; i < end; i++) {
     const m = pickBest(i, end);
     if (!check) {
       if (!seeGe(m, 0)) continue;
+      // Stockfish 93b14a17 qsearch and Reckless d14dc298 qsearch: after QS_MOVE_LIMIT seen captures with a non-mate
+      // score, skip later non-checking captures that do not recapture on prevTo; placed after SEE >= 0 to avoid
+      // givesCheck on losing captures (rejected: Halogen 46826d5f without exemptions and Stormphrax 50b7f891 limit
+      // of 3). Feature: Quiescence_Search.
+      if (
+        QS_MOVE_LIMIT > 0 &&
+        i - base >= QS_MOVE_LIMIT &&
+        best > -MATE_IN_MAX &&
+        moveTo(m) != prevTo &&
+        !givesCheck(m)
+      ) continue;
       if ((m & (7 << 12)) == 0 && deltaBase > -MATE_IN_MAX) {
         // Stash 007850d qsearch's second test: when stand pat is that far below alpha without a victim, only a
         // capture that wins material is searched. Feature: Delta_Pruning.
@@ -2158,6 +2172,7 @@ function qsearch(alpha: i32, beta: i32): i32 {
     }
     // the main search's rows end at the horizon; the sixth correction table reads on through qsearch
     if (CORR_CONT != 0) ssCont[p + SS] = pieceTo(m) << 10;
+    ssMove[p + SS] = m;
     doMove(m);
     const v = -qsearch(-beta, -alpha);
     undoMove(m);
