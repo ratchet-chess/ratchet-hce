@@ -13,7 +13,7 @@
     "build:wasm": "sh tools/build.sh",
     "build:stats": "sh tools/build.sh stats",
     "build:shadow": "sh tools/build.sh shadow",
-    "test": "bun test/perft.ts && bun test/state.ts && bun test/eval-mirror.ts && bun test/eval-explain.ts && bun test/window.ts && bun test/wasi-signature.ts && bun test/stats-signature.ts && bun test/uci-analysis.ts",
+    "test": "bun test/run.ts",
     "bench": "bun bench/perft.ts",
     "bench:node": "node bench/perft.ts",
     "bench:deno": "deno run --allow-read bench/perft.ts",

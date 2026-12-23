@@ -360,6 +360,7 @@ export function loadMap(path: string): LoadedMap {
       .sort()
       .map((f) => join(REPO, "core", f)),
     ...["map.ts", "source.ts", "write.ts"].map((f) => join(REPO, "tools", "texel", f)),
+    join(REPO, "tools", "build.sh"),
   ];
   for (const f of files) hash.update(f.slice(REPO.length)).update(readFileSync(f));
   return { path, map, engineDir, elements, declarations, hash: hash.digest("hex").slice(0, 12) };

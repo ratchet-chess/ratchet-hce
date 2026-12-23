@@ -266,6 +266,15 @@ export class Engine {
 
   /** instantiates a WASM build from its bytes; `name` labels its aborts */
   static async fromBytes(bytes: BufferSource, name: string): Promise<Engine> {
+    return Engine.instantiate(bytes, name);
+  }
+
+  /** instantiates a precompiled WASM module; `name` labels its aborts */
+  static async fromModule(module: WebAssembly.Module, name: string): Promise<Engine> {
+    return Engine.instantiate(module, name);
+  }
+
+  private static async instantiate(source: BufferSource | WebAssembly.Module, name: string): Promise<Engine> {
     const state: { engine?: Engine; memory?: WebAssembly.Memory } = {};
     // an AssemblyScript string: UTF-16 at `ptr`, its byte length in the word before it
     const text = (ptr: number) => {
@@ -273,7 +282,7 @@ export class Engine {
       const byteLen = new DataView(state.memory.buffer).getUint32(ptr - 4, true);
       return String.fromCharCode(...new Uint16Array(state.memory.buffer, ptr, byteLen >>> 1));
     };
-    const { instance } = await WebAssembly.instantiate(bytes, {
+    const imports: WebAssembly.Imports = {
       env: {
         abort(msg: number, _file: number, line: number, col: number) {
           const why = text(msg);
@@ -283,7 +292,11 @@ export class Engine {
         onIteration: (depth: number, score: number, nodes: number) => state.engine!.onIteration(depth, score, nodes),
         clock: (nodes: number) => state.engine!.clock(nodes),
       },
-    });
+    };
+    const instance =
+      source instanceof WebAssembly.Module
+        ? await WebAssembly.instantiate(source, imports)
+        : (await WebAssembly.instantiate(source, imports)).instance;
     state.memory = instance.exports.memory as WebAssembly.Memory | undefined;
     state.engine = new Engine(
       instance.exports as unknown as Exports & Partial<Search> & Partial<Clocked>,

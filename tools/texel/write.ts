@@ -162,22 +162,11 @@ export function buildTuning(m: LoadedMap): string {
       `export function tuneSet(id: i32, value: f64): void {\n${calls.join("\n")}\n${refresh}}\n`,
   );
   emit(m, files, src);
-  const flags = [
-    "-O3",
-    "--converge",
-    "--noAssert",
-    "--uncheckedBehavior",
-    "always",
-    "--runtime",
-    "stub",
-    "--enable",
-    "simd",
-  ];
-  const r = spawnSync("bunx", ["--bun", "asc", join(src, "index.ts"), "-o", wasm, ...flags], {
+  const r = spawnSync("sh", [join(REPO, "tools/build.sh"), "compile", join(src, "index.ts"), wasm], {
     cwd: REPO,
     encoding: "utf8",
   });
-  if (r.status !== 0) throw new Error(`asc failed for ${dirname(wasm)}:\n${r.stdout}${r.stderr}`);
+  if (r.status !== 0) throw new Error(`build failed for ${dirname(wasm)}:\n${r.stdout}${r.stderr}`);
   writeTunables();
   return wasm;
 }

@@ -7,26 +7,26 @@
  *
  *   bun test/stats-signature.ts
  */
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { execAsync, searchSignature } from "./wasi-signature.ts";
 
-const root = join(import.meta.dirname, "..");
-const run = (cmd: string, args: string[]): string => {
-  const r = spawnSync(cmd, args, { cwd: root, input: "", encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed:\n${r.stdout}${r.stderr}`);
-  return r.stdout;
-};
-const signature = (args: string[]): [string, number] => {
-  const found = /d(\d+)\s+signature (\d+)/.exec(
-    run("bun", ["bench/search.ts", "--engine", "ratchet", "--repeat", "1", "--warmup", "1", ...args]),
+/** builds ratchet-stats.wasm and checks its node signature, reusing `sharedNormal` when given */
+export async function checkStatsSignature(
+  sharedNormal?: Promise<{ depth: string; nodes: number }>,
+): Promise<{ ok: boolean; line: string }> {
+  const normalP = sharedNormal ?? searchSignature("ratchet");
+  const statsP = execAsync("sh", ["tools/build.sh", "stats"]).then(() =>
+    searchSignature("ratchet", ["--wasm", "build/ratchet-stats.wasm"]),
   );
-  if (!found) throw new Error(`no signature from bench/search.ts ${args.join(" ")}`);
-  return [found[1], Number(found[2])];
-};
+  const [normal, stats] = await Promise.all([normalP, statsP]);
+  const equal = normal.nodes === stats.nodes;
+  const line =
+    `${equal ? "ok  " : "FAIL"} ratchet: stats build ${stats.nodes} nodes at depth ${normal.depth}, ` +
+    `normal build ${normal.nodes}`;
+  return { ok: equal, line };
+}
 
-run("sh", ["tools/build.sh", "stats"]);
-const [depth, normal] = signature([]);
-const [, stats] = signature(["--wasm", "build/ratchet-stats.wasm"]);
-const equal = normal === stats;
-console.log(`${equal ? "ok  " : "FAIL"} ratchet: stats build ${stats} nodes at depth ${depth}, normal build ${normal}`);
-process.exit(equal ? 0 : 1);
+if (import.meta.main) {
+  const { ok, line } = await checkStatsSignature();
+  console.log(line);
+  process.exit(ok ? 0 : 1);
+}
