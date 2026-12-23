@@ -10,7 +10,7 @@
  */
 export { initCore, clear, put, setState, playMove, legalMoves, rootMove, perft, checkedWalk } from "../../core/index";
 export { explain, explainPtr } from "./explain";
-export { addSearchMove, beginSearchMoves, clearSearchMoves, nodesSearched, setMultiPv } from "./search";
+export { addSearchMove, beginSearchMoves, clearSearchMoves, nodesSearched, searchTrace, setMultiPv } from "./search";
 export { setNodeLimit, timeTrace } from "./time";
 import { KING, MAX_MOVES, PAWN } from "../../core/constants";
 import { initCore, legalMoves } from "../../core/index";

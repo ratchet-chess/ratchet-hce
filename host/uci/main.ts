@@ -20,6 +20,10 @@
  * the raw best-move node share, and the startClock cap hit (engines/ratchet/time.ts timeTrace). fastchess's `-pgnout
  * match_line=` copies the line into the move's comment.
  *
+ * SearchRecord is offered only by a host build that exports searchTrace. When it is on, each search prints one
+ * `info string pgncomment sr ...` line with host-side iteration metrics (ebf, cut, hf, bmc, bmd, sj, sd, pvl) and
+ * zero-hot-path end-of-search engine scalars (se, co, qm, qs, cm, cs, alo, ahi, top2).
+ *
  * --nodestime N times the engine in nodes, N per millisecond of its own clock
  * (worker.ts). It is for test matches, so it is a launcher argument, not a UCI
  * option.
@@ -43,6 +47,8 @@ let markReady: () => void;
 let idName = "RatchetHCE";
 /** whether the worker's build keeps a record of its time use, which it says before it is ready */
 let timeRecord = false;
+/** whether the worker's build exports end-of-search telemetry, which it says before it is ready */
+let searchRecord = false;
 const ready = new Promise<void>((r) => (markReady = r));
 /** the table's MB until a setoption sets it, as the WASI build's (engines/ratchet/wasi.ts hashMb) */
 const HASH_MB = 128;
@@ -51,6 +57,7 @@ worker.on("message", (line: string) => {
   if (line === "ready") markReady();
   else if (line.startsWith("name ")) idName = line.slice(5);
   else if (line === "timerecord") timeRecord = true;
+  else if (line === "searchrecord") searchRecord = true;
   else process.stdout.write(line + "\n");
 });
 worker.on("error", (e: Error) => {
@@ -148,6 +155,7 @@ for await (const raw of rl) {
       out("option name Threads type spin default 1 min 1 max 1");
       out("option name MultiPV type spin default 1 min 1 max 256");
       if (timeRecord) out("option name TimeRecord type check default false");
+      if (searchRecord) out("option name SearchRecord type check default false");
       for (const t of tunables) out(`option name ${t.name} type spin default ${t.value} min ${t.min} max ${t.max}`);
       out("uciok");
       break;
@@ -172,6 +180,7 @@ for await (const raw of rl) {
       if (name === "hash" && !Number.isNaN(num)) send({ cmd: "hash", mb: num });
       if (name === "multipv" && !Number.isNaN(num)) send({ cmd: "multipv", n: num });
       if (name === "timerecord" && timeRecord) send({ cmd: "timerecord", on: value === "true" });
+      if (name === "searchrecord" && searchRecord) send({ cmd: "searchrecord", on: value === "true" });
       const t = tunables.find((x) => x.name.toLowerCase() === name);
       if (t && !Number.isNaN(num)) send({ cmd: "tune", id: t.id, value: num });
       break;

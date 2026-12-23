@@ -207,6 +207,26 @@ function makeThreats(p: i32): u64 {
   return max(-HIST_NORM_MAX, min(HIST_NORM_MAX, ((h - mu) << 8) / scale));
 }
 
+/** current online quiet-history EMA mean, for end-of-search telemetry */
+export function quietHistMeanNow(): i32 {
+  return quietHistMean >> QUIET_EMA_SHIFT;
+}
+
+/** current online quiet-history EMA MAD scale, for end-of-search telemetry */
+export function quietHistScaleNow(): i32 {
+  return max(HIST_EMA_FLOOR, quietHistEma >> QUIET_EMA_SHIFT);
+}
+
+/** current online capture-history EMA mean, for end-of-search telemetry */
+export function capHistMeanNow(): i32 {
+  return capHistMean >> CAP_EMA_SHIFT;
+}
+
+/** current online capture-history EMA MAD scale, for end-of-search telemetry */
+export function capHistScaleNow(): i32 {
+  return max(HIST_EMA_FLOOR, capHistEma >> CAP_EMA_SHIFT);
+}
+
 /** observes one capture history score in the online mean/MAD EMA and returns its z-score in [-1024, +1024] */
 @inline export function observeCapHist(h: i32): i32 {
   const mu = capHistMean >> CAP_EMA_SHIFT;

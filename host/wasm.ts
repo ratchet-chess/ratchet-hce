@@ -67,6 +67,8 @@ interface Search {
   unitsPerCp?(): number;
   /** one field of the Ratchet engine's record of its last timed search */
   timeTrace?(field: number): number;
+  /** one field of the Ratchet engine's end-of-search root/EMA telemetry record */
+  searchTrace?(field: number): number;
   /** the Ratchet engine's table fill by this search, in permille */
   hashfull?(): number;
   /** the Ratchet engine's incremental-eval mismatches, walking the tree to a depth */
@@ -163,6 +165,19 @@ export interface TimeTrace {
   veto: number;
   bestShare: number | null;
   cap: "none" | "one" | "share" | "hard";
+}
+
+/** End-of-search zero-hot-path telemetry read from engines/ratchet/search.ts searchTrace. */
+export interface SearchTrace {
+  staticEval: number | null;
+  corr: number | null;
+  quietMean: number;
+  quietScale: number;
+  capMean: number;
+  capScale: number;
+  aspLo: number;
+  aspHi: number;
+  top2Share: number;
 }
 
 /** Called after each iteration whose line is kept, finished or cut, with its score and nodes so far; a report only. */
@@ -462,6 +477,29 @@ export class Engine {
       veto: t(6),
       bestShare: bs < 0 ? null : bs,
       cap,
+    };
+  }
+
+  /**
+   * End-of-search root/EMA telemetry from engines/ratchet/search.ts searchTrace, or undefined for a build
+   * without it. Never alters search behavior and is read only when UCI SearchRecord is enabled.
+   */
+  searchTrace(): SearchTrace | undefined {
+    const s = this.search;
+    if (!s.searchTrace) return undefined;
+    const t = (f: number) => s.searchTrace!(f);
+    const se = t(0);
+    const co = t(1);
+    return {
+      staticEval: se <= -32767 ? null : se,
+      corr: co <= -32767 ? null : co,
+      quietMean: t(2),
+      quietScale: t(3),
+      capMean: t(4),
+      capScale: t(5),
+      aspLo: t(6),
+      aspHi: t(7),
+      top2Share: t(8),
     };
   }
 

@@ -16,7 +16,8 @@ export type WorkerCommand =
   | { cmd: "multipv"; n: number }
   | { cmd: "tune"; id: number; value: number }
   | { cmd: "eval"; detail?: boolean; json?: boolean; quiet?: boolean }
-  | { cmd: "timerecord"; on: boolean };
+  | { cmd: "timerecord"; on: boolean }
+  | { cmd: "searchrecord"; on: boolean };
 
 interface WorkerInit {
   stop: Int32Array;
@@ -37,6 +38,11 @@ let sideToMove = 0;
  * -pgnout match_line, as OpenBench's client always asks (Incipit e1fe754 TmLog's form).
  */
 let timeRecord = false;
+/**
+ * The SearchRecord option: each search prints one `info string pgncomment sr ...` line with host-side
+ * onIteration telemetry (Tier B) and zero-hot-path end-of-search root/EMA reads (Tier C).
+ */
+let searchRecord = false;
 
 /**
  * Nodes per millisecond of the engine's own clock when the launcher is given
@@ -86,6 +92,9 @@ function go(limits: GoLimits): void {
   let lastDepth = 0;
   let lastScore = 0;
   let lastNodes = 0;
+  let lastPvLen = 0;
+  let lastHashfull: number | undefined;
+  const iters: { depth: number; score: number; nodes: number; bestMove: number }[] = [];
   const emitInfo = (depth: number, score: number, nodes: number): void => {
     const line = engine.pvLine();
     if (line === 1) {
@@ -95,9 +104,17 @@ function go(limits: GoLimits): void {
     lastNodes = nodes;
     const ms = performance.now() - t0;
     const nps = Math.round((nodes * 1000) / Math.max(ms, 1));
-    const pv = engine.pv().map(moveToUci).join(" ");
+    const pvArr = engine.pv();
+    const pv = pvArr.map(moveToUci).join(" ");
     const full = engine.hashfull();
     const hashfull = full === undefined ? "" : ` hashfull ${full}`;
+    if (searchRecord && line === 1) {
+      lastPvLen = pvArr.length;
+      lastHashfull = full;
+      if (depth === engine.depth() && (iters.length === 0 || iters[iters.length - 1].depth < depth)) {
+        iters.push({ depth, score, nodes, bestMove: pvArr[0] ?? 0 });
+      }
+    }
     port.postMessage(
       `info depth ${depth} multipv ${line} score ${scoreText(score)} nodes ${nodes} nps ${nps}${hashfull}` +
         ` time ${Math.round(ms)} pv ${pv}`,
@@ -127,14 +144,73 @@ function go(limits: GoLimits): void {
     ownMs = Math.max(1, ownMs - totalNodes / nodesTime + inc);
   }
   const t = timeRecord ? engine.timeTrace() : undefined;
+  const fmt = (x: number, places: number) => (x > 1e15 ? "none" : String(Math.round(x * 10 ** places) / 10 ** places));
+  const pgnParts: string[] = [];
   if (t) {
-    const f = (x: number, places: number) => (x > 1e15 ? "none" : String(Math.round(x * 10 ** places) / 10 ** places));
-    const bs = t.bestShare === null ? "none" : f(t.bestShare, 3);
-    port.postMessage(
-      `info string pgncomment tm rule=${t.rule} el=${f(t.elapsed, 1)} soft=${f(t.soft, 1)}` +
-        ` hard=${f(t.hard, 1)} score=${f(t.score, 3)} node=${f(t.node, 3)} veto=${t.veto} bs=${bs} cap=${t.cap}`,
+    const bs = t.bestShare === null ? "none" : fmt(t.bestShare, 3);
+    pgnParts.push(
+      `tm rule=${t.rule} el=${fmt(t.elapsed, 1)} soft=${fmt(t.soft, 1)}` +
+        ` hard=${fmt(t.hard, 1)} score=${fmt(t.score, 3)} node=${fmt(t.node, 3)} veto=${t.veto} bs=${bs} cap=${t.cap}`,
     );
   }
+  if (searchRecord) {
+    const sr = engine.searchTrace();
+    const mateCut = MATE - 256;
+    const lastIt = iters.length > 0 ? iters[iters.length - 1] : undefined;
+    const cut = totalNodes > 0 && lastIt ? Math.max(0, totalNodes - lastIt.nodes) / totalNodes : 0;
+    let ebfStr = "none";
+    if (lastIt && lastIt.nodes > 0 && iters.length >= 3) {
+      let ref = iters[0];
+      for (let i = iters.length - 2; i >= 0; i--) {
+        if (lastIt.depth - iters[i].depth >= 3) {
+          ref = iters[i];
+          break;
+        }
+        if (lastIt.depth - iters[i].depth >= 2) ref = iters[i];
+      }
+      const span = lastIt.depth - ref.depth;
+      if (span >= 2 && ref.nodes > 0) ebfStr = fmt((lastIt.nodes / ref.nodes) ** (1 / span), 3);
+    }
+    let bmc = 0;
+    let bmd = 0;
+    let prevBm = 0;
+    let sj = 0;
+    for (let i = 0; i < iters.length; i++) {
+      const it = iters[i];
+      if (prevBm !== 0 && it.bestMove !== 0 && it.bestMove !== prevBm) {
+        bmd = it.depth;
+        if (it.depth >= 6) bmc++;
+      }
+      if (it.bestMove !== 0) prevBm = it.bestMove;
+      if (
+        i > 0 &&
+        it.depth >= 8 &&
+        it.depth === iters[i - 1].depth + 1 &&
+        Math.abs(it.score) < mateCut &&
+        Math.abs(iters[i - 1].score) < mateCut
+      ) {
+        sj = Math.max(sj, Math.abs(it.score - iters[i - 1].score));
+      }
+    }
+    let sdStr = "none";
+    if (lastIt && Math.abs(lastIt.score) < mateCut) {
+      const ref6 = iters.find((x) => x.depth === 6) ?? iters.find((x) => x.depth >= 4 && x.depth < lastIt.depth);
+      if (ref6 && ref6.depth < lastIt.depth && Math.abs(ref6.score) < mateCut) {
+        sdStr = String(lastIt.score - ref6.score);
+      }
+    }
+    const hfStr = lastHashfull === undefined ? "none" : String(lastHashfull);
+    const tail = sr
+      ? ` se=${sr.staticEval === null ? "none" : sr.staticEval} co=${sr.corr === null ? "none" : sr.corr}` +
+        ` qm=${sr.quietMean} qs=${sr.quietScale} cm=${sr.capMean} cs=${sr.capScale}` +
+        ` alo=${sr.aspLo} ahi=${sr.aspHi} top2=${fmt(sr.top2Share, 3)}`
+      : "";
+    pgnParts.push(
+      `sr ebf=${ebfStr} cut=${fmt(cut, 3)} hf=${hfStr}` +
+        ` bmc=${bmc} bmd=${bmd} sj=${sj} sd=${sdStr} pvl=${lastPvLen}${tail}`,
+    );
+  }
+  if (pgnParts.length > 0) port.postMessage(`info string pgncomment ${pgnParts.join(" ")}`);
   port.postMessage(`bestmove ${best ? moveToUci(best) : "0000"}`);
 }
 
@@ -167,10 +243,14 @@ port.on("message", (c: WorkerCommand) => {
     case "timerecord":
       timeRecord = c.on;
       break;
+    case "searchrecord":
+      searchRecord = c.on;
+      break;
   }
 });
 
 engine.setPosition(START_FEN, []);
 port.postMessage(`name RatchetHCE${engine.version ? ` ${engine.version}` : ""}`);
 if (engine.timeTrace() !== undefined) port.postMessage("timerecord");
+if (engine.searchTrace() !== undefined) port.postMessage("searchrecord");
 port.postMessage("ready");

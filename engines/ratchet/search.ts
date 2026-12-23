@@ -14,11 +14,13 @@ import { generateCaptures, generateMoves } from "../../core/movegen";
 import { bb, halfmove, hash, inCheck, isRepetition, make, ply, side, unmake } from "../../core/position";
 import { contSlot, correction, fillCorrRecord, updateCorrection } from "./correction";
 import { upcomingRepetition } from "./cycle";
-import { UNITS_PER_CP, evalCached } from "./eval";
+import { UNITS_PER_CP, evalCached, evaluateScratch } from "./eval";
 import {
   bonusAt,
   butterfly,
   butterflyIndex,
+  capHistMeanNow,
+  capHistScaleNow,
   captureHist,
   captureThreatsAt,
   clampHist,
@@ -32,6 +34,8 @@ import {
   observeQuietHist,
   pawnHist,
   pawnHistIndex,
+  quietHistMeanNow,
+  quietHistScaleNow,
   threatsAt,
 } from "./history";
 import {
@@ -375,6 +379,9 @@ let rootRaise = 0;
 let rootBefore: u64 = 0;
 /** the line of a root move that failed high in the iteration in progress, for think */
 const highPv = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * MAX_PLY));
+/** root aspiration fail-low and fail-high counts in this search, for SearchRecord (zero interior-node cost) */
+let aspFailLow = 0;
+let aspFailHigh = 0;
 
 // ---------------------------------------------------------------- MultiPV and searchmoves
 
@@ -2244,6 +2251,10 @@ export function startSearch(): void {
   completed = 0;
   rootPvLen = 0;
   bestScore = 0;
+  if (!isDefined(WASI)) {
+    aspFailLow = 0;
+    aspFailHigh = 0;
+  }
   ttNewSearch();
   for (let i = 0; i < MAX_PLY + SS + 1; i++) {
     ssMove[i] = 0;
@@ -2463,11 +2474,13 @@ function thinkMultiPv(maxDepth: i32, kCount: i32): i32 {
         v = filtered ? searchRoot(alpha, beta, d << 8) : search(alpha, beta, d << 8, false);
         if (stopped) break;
         if (v <= alpha) {
+          if (!isDefined(WASI)) aspFailLow++;
           beta = (alpha + beta) / 2;
           alpha = max(v - delta, -INF);
           d = depth;
           highLen = 0;
         } else if (v >= beta) {
+          if (!isDefined(WASI)) aspFailHigh++;
           beta = min(v + delta, INF);
           if (abs(v) < MATE_IN_MAX) d = max(1, d - 1);
           highLen = pvLen[0];
@@ -2586,11 +2599,13 @@ export function think(maxDepth: i32): i32 {
       v = filtered ? searchRoot(alpha, beta, d << 8) : search(alpha, beta, d << 8, false);
       if (stopped) break;
       if (v <= alpha) {
+        if (!isDefined(WASI)) aspFailLow++;
         beta = (alpha + beta) / 2;
         alpha = max(v - delta, -INF);
         d = depth;
         highLen = 0;
       } else if (v >= beta) {
+        if (!isDefined(WASI)) aspFailHigh++;
         beta = min(v + delta, INF);
         if (abs(v) < MATE_IN_MAX) d = max(1, d - 1);
         highLen = pvLen[0];
@@ -2631,5 +2646,53 @@ export function think(maxDepth: i32): i32 {
     if (!mayContinue(<f64>nodeCount, share, uncertain, v)) break;
   }
   return rootPvLen ? rootPv[0] : searchMovesActive ? searchMoves[0] : rootMoves[0];
+}
+
+/** 2nd-largest root move node share from rootNodes[0..rootCount-1], read once at end of search */
+function top2RootShare(): f64 {
+  if (rootCount < 2 || nodeCount == 0) return 0;
+  let top1: f64 = 0;
+  let top2: f64 = 0;
+  for (let i = 0; i < rootCount; i++) {
+    const n = rootNodes[i];
+    if (n >= top1) {
+      top2 = top1;
+      top1 = n;
+    } else if (n > top2) {
+      top2 = n;
+    }
+  }
+  return top2 / <f64>nodeCount;
+}
+
+/**
+ * Zero-hot-path end-of-search telemetry record, by field: 0 root raw static eval (EVAL_NONE in check), 1 root
+ * static correction (EVAL_NONE in check), 2 quiet history EMA mean, 3 quiet history EMA scale, 4 capture history
+ * EMA mean, 5 capture history EMA scale, 6 root aspiration fail-lows, 7 root aspiration fail-highs, 8 2nd-best
+ * root move node share. Read only when host/uci SearchRecord is on; never imported by wasi.ts.
+ */
+export function searchTrace(field: i32): f64 {
+  switch (field) {
+    case 0:
+      return inCheck() ? <f64>EVAL_NONE : <f64>hostScore(evaluateScratch());
+    case 1:
+      return inCheck() ? <f64>EVAL_NONE : <f64>hostScore(correction(side, -1));
+    case 2:
+      return <f64>quietHistMeanNow();
+    case 3:
+      return <f64>quietHistScaleNow();
+    case 4:
+      return <f64>capHistMeanNow();
+    case 5:
+      return <f64>capHistScaleNow();
+    case 6:
+      return <f64>aspFailLow;
+    case 7:
+      return <f64>aspFailHigh;
+    case 8:
+      return top2RootShare();
+    default:
+      return -1;
+  }
 }
 
