@@ -1157,7 +1157,9 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
   if (isDefined(SHADOW) ? !pvNode && !check && !shadowSkipPre(p) : !pvNode && !check) {
     // reverse futility, Stash f91e750 search, skipped inside a singular search as Weiss c735b8f AlphaBeta skips its
     // pruning there; Stash f91e750 runs it there too. The margin per ply grows with depth, Lynx f87f5d5f NegaMax; not
-    // taken: Stockfish 7da31a1f search, whose margin per ply stops growing at a cap. Feature: Reverse_Futility_Pruning.
+    // taken: Stockfish 7da31a1f search, whose margin per ply stops growing at a cap. Returns the fail-soft midpoint
+    // (pruneEval + beta) >> 1 (Stockfish 08cdbca5 search, Berserk cd20de83 Negamax, Stormphrax 54f892e3 search;
+    // rejected: Stockfish d0b9411b search's 1/3 blend). Feature: Reverse_Futility_Pruning.
     if (isDefined(STATS)) statReach(statBin(S_RFP, d));
     const rfpMargin =
       (((RFP_MARGIN + ((RFP_QUAD * budget) >> 8)) * budget) >> 8) - (improving ? RFP_IMPROVING : 0);
@@ -1168,26 +1170,27 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       pruneEval < MATE_IN_MAX &&
       pruneEval - rfpMargin >= beta
     ) {
+      const rfpRet = pruneEval > beta && abs(beta) < MATE_IN_MAX ? (pruneEval + beta) >> 1 : pruneEval;
       if (isDefined(STATS)) {
         statFire(statBin(S_RFP, d));
         const at = statGet(X_NODE + p);
-        if (at >= 0) statWord(at, 11, C_RFP | preFlags | (pruneEval << 16));
+        if (at >= 0) statWord(at, 11, C_RFP | preFlags | (rfpRet << 16));
         logNodeExit(
-          p, 0, pruneEval, 0, false, false, false, d, 0, C_RFP, 0, staticEval, alpha, beta, nodeStart, 0, 0,
+          p, 0, rfpRet, 0, false, false, false, d, 0, C_RFP, 0, staticEval, alpha, beta, nodeStart, 0, 0,
         );
       }
       if (isDefined(SHADOW)) {
         if (!stopped) {
-          if (budget <= (4 << 8)) runEntryShadow(SH_RFP, p, 0, budget, alpha, beta, cutNode, pruneEval, pruneEval);
+          if (budget <= (4 << 8)) runEntryShadow(SH_RFP, p, 0, budget, alpha, beta, cutNode, rfpRet, pruneEval);
           else {
             logShadowDeep(
-              SH_RFP, p, 0, d, cutNode, pvNode, improving, alpha, beta, pruneEval, staticEval, pruneEval, 0,
+              SH_RFP, p, 0, d, cutNode, pvNode, improving, alpha, beta, rfpRet, staticEval, pruneEval, 0,
               tt != 0, tMove, tScore, ttEntryBound(tt), ttEntryDepth(tt), 0,
             );
           }
         }
       }
-      return pruneEval;
+      return rfpRet;
     }
 
     // razoring, Stash f91e750 search: to qsearch at depth 2 or less, a null-window qsearch below alpha at depth 3.

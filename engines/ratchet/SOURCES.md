@@ -15,6 +15,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Awit | 1986 | awit.pdf, Marsland's Algol W listing: the 1986 original, adapted in 2008 for the AW2C converter, linked from the Chess Programming Wiki's Awit page: https://www.chessprogramming.org/Awit | sha256:8179c89064c4c7c4e6b1d7efd46b134f932d972945008a44c0ccbefb4129333f | - |
 | Berserk | 03cebd6 | https://github.com/jhonnold/berserk | 03cebd65a72100d45073cfe626796676256c14d3 | - |
 | Berserk | 787b2e1b | https://github.com/jhonnold/berserk | 787b2e1bfa5a363860f1a4ed52c67910188ec681 | - |
+| Berserk | cd20de83 | https://github.com/jhonnold/berserk | cd20de83f95bff9384f946aeeee76dfb826f54d6 | - |
 | Berserk | d7e1f05 | https://github.com/jhonnold/berserk | d7e1f0504589e3b89b43a424fb69d55e63eefda8 | - |
 | Berserk | f05f9dc | https://github.com/jhonnold/berserk | f05f9dc5261eb4ac0e667795507096c62617589e | - |
 | Berserk | fe1363a | https://github.com/jhonnold/berserk | fe1363af6b5b3c2e27b6eb3916a409db49eaccb5 | - |
@@ -98,6 +99,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stash | f91e750 | https://github.com/mhouppin/stash-bot | f91e7502d9343b613402e2e2aa0193b61cdb5683 | - |
 | Stockfish | 05a8c318 | https://github.com/official-stockfish/Stockfish | 05a8c318b8cfc284906f6077fd934d35d891028c | - |
 | Stockfish | 074c7a3c | https://github.com/official-stockfish/Stockfish | 074c7a3c30dce46b65bc7deb15619a6a33ecf4a8 | - |
+| Stockfish | 08cdbca5 | https://github.com/official-stockfish/Stockfish | 08cdbca56fac98513481683a92eb1ecdc00d3f6e | - |
 | Stockfish | 10 | https://github.com/official-stockfish/Stockfish | b4c239b625285307c5871f1104dc3fb80aa6d5d2 | sf_10 |
 | Stockfish | 11 | https://github.com/official-stockfish/Stockfish | c3483fa9a7d7c0ffa9fcc32b467ca844cfb63790 | sf_11 |
 | Stockfish | 13c11f40 | https://github.com/official-stockfish/Stockfish | 13c11f40480ec97316bd4da3a53787cc871037ea | - |
@@ -159,6 +161,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | cc54a91c | https://github.com/official-stockfish/Stockfish | cc54a91ca508e68bf84715a50f84c79f66b8f109 | - |
 | Stockfish | ccd823a4 | https://github.com/official-stockfish/Stockfish | ccd823a4ffd2ed3e60cb03ab49a841742bae1994 | - |
 | Stockfish | d0804341 | https://github.com/official-stockfish/Stockfish | d0804341c5ec422c19e34db20756d123d03464e0 | - |
+| Stockfish | d0b9411b | https://github.com/official-stockfish/Stockfish | d0b9411b8275369074bb0de041257db2bccc6430 | - |
 | Stockfish | d1ec10cd | https://github.com/official-stockfish/Stockfish | d1ec10cd4fe1e67114178f444cfebd2ff1183408 | - |
 | Stockfish | d40d04c1 | https://github.com/official-stockfish/Stockfish | d40d04c17ceadff6f15d1cb1d4d469f823a35a02 | - |
 | Stockfish | db59696a | https://github.com/official-stockfish/Stockfish | db59696aaf91641ade911c4a6ca393a1691d78a8 | - |
@@ -167,6 +170,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | f2430bf0 | https://github.com/official-stockfish/Stockfish | f2430bf034cc31258c870797501bce0605bce3d0 | - |
 | Stockfish | fca0a2dd | https://github.com/official-stockfish/Stockfish | fca0a2dd881e6bde0a01d3342dd385600e01730b | - |
 | Stormphrax | 50b7f891 | https://github.com/Ciekce/Stormphrax | 50b7f89110f08390903eba41bfe3a9da2e2f9538 | - |
+| Stormphrax | 54f892e3 | https://github.com/Ciekce/Stormphrax | 54f892e32233540b0d9450f7fc4c2c6b3957cefe | - |
 | Tech II | 614 | chess2.614, the PDP-10/its repo at f2d00b83: https://raw.githubusercontent.com/PDP-10/its/f2d00b83d7405c647547eb82e284aa66f3e3da69/src/rg/chess2.614 | sha256:7950713c1c5516899aa509b99cd6923247c209d7a2bbeb09895b0820a3f17c89 | - |
 | Toga II | 1.2.1a | https://github.com/zwegner/toga-mp | 8d2be3a8319266cc88d6bd5b823317675afc92e6 | - |
 | Velvet | 478d191 | https://github.com/mhonert/velvet-chess | 478d1917de74cc8461cf4d57153f821e5a888fd9 | - |

@@ -983,6 +983,9 @@ Used in: `params.ts` RFP_DEPTH; `search.ts` search.
   grows with the log of depth, at or above beta, is returned; the message calls it post futility pruning.
 - 2010-02-02, Stockfish b5a4edd8 search: its stand-pat return is renamed static null move pruning, with a description
   its message credits to Tord Romstad.
+- 2023-12-02, Stockfish 08cdbca5 search: the cutoff returns the midpoint (eval + beta) / 2 instead of raw eval.
+- 2023-12-06, Berserk cd20de83 Negamax: the cutoff returns (eval + beta) / 2.
+- 2023-12-15, Stormphrax 54f892e3 search: the cutoff returns (eval + beta) / 2.
 - 2025-12-07, Lynx f87f5d5f NegaMax: the margin gets a term quadratic in depth, and its linear terms are lowered, so
   the margin is smaller at low depth and larger at high depth.
 - 2026-07-06, Stockfish 7da31a1f search: the margin per ply is 40 plus 4 per ply of depth, to a cap of 80.
