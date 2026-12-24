@@ -82,6 +82,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Phalanx | XII | phalanx_12.orig.tar.gz, Debian snapshot: https://snapshot.debian.org/file/476fdfcdb5a1b45c3f1ba1509541c23088cccfa2 | sha256:16c1727e00265fccdf219afabd34be47425836333d1179e5a478ec686a56ff37 | - |
 | PlentyChess | 7cb061e0 | https://github.com/Yoshie2000/PlentyChess | 7cb061e0683f76d512b5effc24fc547d5b7f38fb | - |
 | Reckless | 0d9ac304 | https://github.com/codedeliveryservice/Reckless | 0d9ac30431dd648aefdce4a0e58062e8a0e90d15 | - |
+| Reckless | 6ea5b016 | https://github.com/codedeliveryservice/Reckless | 6ea5b016bedc409658042ebfaf7a3b6460fae53b | - |
 | Reckless | d14dc298 | https://github.com/codedeliveryservice/Reckless | d14dc298278f9d81405b3199bc2707220f3756f7 | - |
 | Sargon | 1978 | retro-sargon, Bill Forster's transcription of the 1978 listing: https://github.com/billforsternz/retro-sargon | a0be0d2936a7459970215bc43fbdc59f9682bd66 | - |
 | Starzix | 92f84f0 | https://github.com/zzzzz151/Starzix | 92f84f082f3258d72482ceac828a76bf1e2b82b7 | - |
@@ -169,14 +170,17 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | db59696a | https://github.com/official-stockfish/Stockfish | db59696aaf91641ade911c4a6ca393a1691d78a8 | - |
 | Stockfish | e4f8a4fa | https://github.com/official-stockfish/Stockfish | e4f8a4fa7f5da8287579c0c74e292974c6acfd8d | - |
 | Stockfish | e64b9572 | https://github.com/official-stockfish/Stockfish | e64b957274b94e89ad1a6e3ec4571c9082246a0a | - |
+| Stockfish | ebcea3ef | https://github.com/official-stockfish/Stockfish | ebcea3efe9c1b8748e080111c727c33c544d7e06 | - |
 | Stockfish | f2430bf0 | https://github.com/official-stockfish/Stockfish | f2430bf034cc31258c870797501bce0605bce3d0 | - |
 | Stockfish | fca0a2dd | https://github.com/official-stockfish/Stockfish | fca0a2dd881e6bde0a01d3342dd385600e01730b | - |
+| Stormphrax | 27b35095 | https://github.com/Ciekce/Stormphrax | 27b350956e97c463a0b5e6170843025de40a5230 | - |
 | Stormphrax | 50b7f891 | https://github.com/Ciekce/Stormphrax | 50b7f89110f08390903eba41bfe3a9da2e2f9538 | - |
 | Stormphrax | 54f892e3 | https://github.com/Ciekce/Stormphrax | 54f892e32233540b0d9450f7fc4c2c6b3957cefe | - |
 | Stormphrax | 699662e3 | https://github.com/Ciekce/Stormphrax | 699662e355152a38fda590b2bcc9ebd5b22a7c31 | - |
 | Tech II | 614 | chess2.614, the PDP-10/its repo at f2d00b83: https://raw.githubusercontent.com/PDP-10/its/f2d00b83d7405c647547eb82e284aa66f3e3da69/src/rg/chess2.614 | sha256:7950713c1c5516899aa509b99cd6923247c209d7a2bbeb09895b0820a3f17c89 | - |
 | Toga II | 1.2.1a | https://github.com/zwegner/toga-mp | 8d2be3a8319266cc88d6bd5b823317675afc92e6 | - |
 | Velvet | 478d191 | https://github.com/mhonert/velvet-chess | 478d1917de74cc8461cf4d57153f821e5a888fd9 | - |
+| Viridithas | 72c28e05 | https://github.com/cosmobobak/viridithas | 72c28e05178ab60bd1751cef75da0756855b26b7 | - |
 | Weiss | 073eda5 | https://github.com/TerjeKir/weiss | 073eda51162ee2bdc9b930520d993c516873d02c | - |
 | Weiss | 0d00a00 | https://github.com/TerjeKir/weiss | 0d00a00609309e8348284cb615b4f9a1899a69f0 | - |
 | Weiss | 11a0f72 | https://github.com/TerjeKir/weiss | 11a0f72052eec6d8c02e5a11a99658e42c18bbe4 | - |

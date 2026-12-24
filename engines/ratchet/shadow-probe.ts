@@ -30,6 +30,7 @@ import {
   quietTier1Score,
 } from "./movepick";
 import {
+  BUDGET_ALPHA_RAISE,
   BUDGET_SELECTIVE,
   CHECK_EXT,
   LMR_DEEPER,
@@ -353,7 +354,9 @@ function evalShadowChild(
     if (chk) ext = CHECK_EXT;
   }
   let fullBudget = budget - PLY + (ext << 8);
-  const reducedRaw = budget - step256 + (ext << 8);
+  const alphaRaiseStep =
+    !noisy && p != 0 && pvNode && bestSoFar > alpha && BUDGET_SELECTIVE != 0 ? BUDGET_ALPHA_RAISE : 0;
+  const reducedRaw = budget - step256 - alphaRaiseStep + (ext << 8);
   const reduced = fullBudget >= PLY ? max(PLY, reducedRaw) : 0;
   const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
   let v = 0;

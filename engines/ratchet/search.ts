@@ -185,6 +185,7 @@ import {
 import {
   ASP_DELTA,
   ASP_DEPTH,
+  BUDGET_ALPHA_RAISE,
   BUDGET_BASE,
   BUDGET_CUT,
   BUDGET_FAIL_HIGH,
@@ -1718,7 +1719,9 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
     if (played == 1) {
       v = -search(-beta, -alpha, fullBudget, pvNode ? false : !cutNode);
     } else {
-      const reducedRaw = childBudget + (ext << 8);
+      const alphaRaiseStep =
+        !noisy && p != 0 && pvNode && raises > 0 && BUDGET_SELECTIVE != 0 ? BUDGET_ALPHA_RAISE : 0;
+      const reducedRaw = childBudget - alphaRaiseStep + (ext << 8);
       const reduced = fullBudget >= PLY ? max(PLY, reducedRaw) : 0;
       const doReduced = BUDGET_SELECTIVE != 0 && fullBudget >= PLY && fullBudget - reduced >= HALF_PLY;
       let full = true;
@@ -1774,7 +1777,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
             statWord(at, 2, ext);
             statWord(at, 3, flags);
             statWord(at, 4, raises | (ssFailHigh[p + 1] << 16));
-            statWord(at, 5, step256 - PLY);
+            statWord(at, 5, step256 + alphaRaiseStep - PLY);
             statWord(at, 6, histTerm);
             statWord(at, 7, hist);
             statWord(at, 8, rLog);

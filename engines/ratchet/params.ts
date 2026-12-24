@@ -729,6 +729,14 @@ export const BUDGET_CUT = 224;
 export const BUDGET_TT_NOISY = 160;
 export const BUDGET_FAIL_HIGH = 192;
 export const BUDGET_FH_COUNT = 3;
+/**
+ * Binary quiet LMR reduction step added at interior PV nodes once an earlier move has raised alpha
+ * (Reckless 6ea5b016 search; rejected: Viridithas 72c28e05 search and Stormphrax 27b35095 search linear
+ * raise counts, Stockfish ebcea3ef search node-depth decrement, and feeding the step into PV budgetPrunes
+ * or searchRoot). Applied only to LMR reducedRaw so PV quiet tails and root moves stay unpruned. 0 turns it off.
+ * Feature: Late_Move_Reductions.
+ */
+export const BUDGET_ALPHA_RAISE = 128;
 export const BUDGET_HIST_STEP = 192;
 export const BUDGET_NOISY_HIST_STEP = 128;
 export const BUDGET_HIST_MAX = 2;

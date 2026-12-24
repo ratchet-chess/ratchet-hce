@@ -644,7 +644,7 @@ Used in: `params.ts` SAFETY_FLANK_ATTACK_MG, FLANK_ATTACK_MG; `pieces.ts` KING_F
 
 ## Late_Move_Reductions
 <!-- used-in -->
-Used in: `params.ts` BUDGET_SELECTIVE, LMR_TT_PV; `search.ts` ssFailHigh, budgetStep256, search.
+Used in: `params.ts` BUDGET_SELECTIVE, LMR_TT_PV, BUDGET_ALPHA_RAISE; `search.ts` ssFailHigh, budgetStep256, search.
 <!-- /used-in -->
 - 2004-12-24, Fruit 2.0 search_full.cpp full_search: history pruning, on by default: at a non-PV node from depth 3,
   not in check, after 3 moves, an unextended quiet move whose history score is under the 60% threshold is searched a
@@ -662,6 +662,8 @@ Used in: `params.ts` BUDGET_SELECTIVE, LMR_TT_PV; `search.ts` ssFailHigh, budget
   a PV now or before.
 - 2025-03-30, Weiss 95b0951 InitReductions: captures and promotions have their own table,
   0.38 + ln(depth) × ln(moves) / 3.76, which capture history moves.
+- 2026-04-29, Reckless 6ea5b016 search: a single binary flag adds the same reduction after one or more alpha raises at
+  the node.
 - 2026-10-25, Clockwork 641d9f5 Worker::search: the terms are summed in 1024ths of a ply and cut to whole plies at the
   end; a cut node, a noisy TT move, children that have failed high more than three times, and each raise of alpha at
   the node add to the sum.
