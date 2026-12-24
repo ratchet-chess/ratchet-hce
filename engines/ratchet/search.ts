@@ -874,6 +874,7 @@ function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
 @inline function logSingular(
   p: i32,
   depth: i32,
+  budget: i32,
   tDepth: i32,
   check: bool,
   pvNode: bool,
@@ -909,7 +910,7 @@ function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
       statWord(at, 7, beta);
       statWord(at, 8, doubleBefore);
       statWord(at, 9, exclNodes);
-      statWord(at, 10, rootDepth);
+      statWord(at, 10, (rootDepth & 255) | (budget << 8));
       statWord(at, 11, p);
     }
   }
@@ -1127,7 +1128,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
         statWord(at, 2, w2);
         statWord(at, 3, (<i32>nonPawnKey[1] & 16383) | ((<i32>minorKey & 16383) << 14));
         statWord(at, 4, (<i32>majorKey & 16383) | (raw << 16));
-        statWord(at, 5, corrCont);
+        statWord(at, 5, (corrCont & 0xffff) | (budget << 16));
         statWord(at, 6, alpha);
         statWord(at, 7, beta);
         statWord(at, 8, (staticEval & 0xffff) | (pruneEval << 16));
@@ -1290,7 +1291,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
     // Features: Null_Move_Pruning, Depth_Reduction_R.
     if (isDefined(STATS)) statReach(statBin(S_NMP, d));
     if (
-      excl == 0 &&
+      (isDefined(SHADOW) ? excl == 0 && !shadowSkipSiteAt(p, SH_NMP) : excl == 0) &&
       (NMP_CUT_NODE == 0 || cutNode) &&
       budget >= (NMP_DEPTH << 8) &&
       pruneEval >= beta + NMP_EVAL_MARGIN &&
@@ -1331,6 +1332,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
             p, 0, ret, 0, false, false, false, d, 0, C_NMP, 0, staticEval, alpha, beta, nodeStart, pn, 0,
           );
           if (isDefined(SHADOW)) {
+            if (!stopped) runEntryShadow(SH_NMP, p, 0, budget, alpha, beta, cutNode, ret, pruneEval);
             logShadowDeep(
               SH_NMP, p, 0, d, cutNode, pvNode, improving, alpha, beta, ret, staticEval, pruneEval, 0, tt != 0,
               tMove, tScore, ttEntryBound(tt), ttEntryDepth(tt), pn,
@@ -1399,6 +1401,9 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
           statSet(X_NODE_PRE_NODES + nSlot, statGet(X_NODE_PRE_NODES + nSlot) + dt);
         }
         if (v >= probcutBeta) {
+          if (isDefined(SHADOW)) {
+            if (!stopped && excl == 0) runEntryShadow(SH_PROBCUT, p, 0, budget, alpha, beta, cutNode, v, pruneEval);
+          }
           ttStore(
             excl ? hash ^ (<u64>excl * EXCLUDED_MIX) : hash,
             m,
@@ -1695,7 +1700,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
         const mcRet = abs(beta) < MATE_IN_MAX ? (sv * d + beta) / (d + 1) : sv;
         if (isDefined(STATS)) {
           logSingular(
-            p, d, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, true, 0, tScore, sBeta, sv,
+            p, d, budget, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, true, 0, tScore, sBeta, sv,
             alpha, beta, ssDouble[p + SS], <i32>nodeCount - statGet(X_SE_START + p),
           );
           if (!check) {
@@ -1722,7 +1727,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
       }
       if (isDefined(STATS)) {
         logSingular(
-          p, d, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, false, ext, tScore, sBeta, sv,
+          p, d, budget, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, false, ext, tScore, sBeta, sv,
           alpha, beta, ext >= 2 ? ssDouble[p + SS] - 1 : ssDouble[p + SS], <i32>nodeCount - statGet(X_SE_START + p),
         );
       }

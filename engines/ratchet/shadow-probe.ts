@@ -78,6 +78,8 @@ import {
   SF_CAPPED,
   SF_TAIL,
   SH_FUTILITY,
+  SH_NMP,
+  SH_PROBCUT,
   SH_RFP,
   X_NODE,
 } from "./stats-slots";
@@ -103,13 +105,13 @@ let verifyWasCapped = false;
 
 const shadowMoves = new StaticArray<i32>(MAX_MOVES);
 const shadowScores = new StaticArray<i32>(MAX_MOVES);
-const shadowSiteCount = new StaticArray<i32>(16);
+const shadowSiteCount = new StaticArray<i32>(24);
 
 // ---------------------------------------------------------------- exports
 
 /** configures read-only shadow sampling for the shadow build */
 export function shadowConfig(rateMask: i32, maxNodes: i32, siteMask: i32, deepRateMask: i32): void {
-  for (let i = 0; i < 16; i++) shadowSiteCount[i] = 0;
+  for (let i = 0; i < 24; i++) shadowSiteCount[i] = 0;
   shadowRateMask = rateMask;
   shadowLimit = maxNodes > 0 ? maxNodes : 2048;
   shadowSiteMask = siteMask;
@@ -203,7 +205,10 @@ export function verifyNode(
 }
 
 @global @inline export function shadowSkipPre(p: i32): bool {
-  return verifyRootSkipPre && p == 0;
+  return (
+    (verifyRootSkipPre && p == 0) ||
+    (inShadow && shadowSkipPly == p && (shadowSkipSite == SH_NMP || shadowSkipSite == SH_PROBCUT))
+  );
 }
 
 @global @inline export function shadowSkipSiteAt(p: i32, site: i32): bool {
@@ -211,7 +216,7 @@ export function verifyNode(
 }
 
 @global @inline export function shadowSkipProbcut(p: i32): bool {
-  return verifyRootSkipPre && p == 0;
+  return (verifyRootSkipPre && p == 0) || (inShadow && shadowSkipPly == p && shadowSkipSite == SH_PROBCUT);
 }
 
 @global @inline export function shadowSkipIir(p: i32): bool {
@@ -238,13 +243,13 @@ export function verifyNode(
   if (inShadow || (shadowSiteMask & (1 << site)) == 0 || shadowDeepRateMask < 0 || !statLogs(K_SHADOW_DEEP)) {
     return false;
   }
-  const idx = site == SH_RFP ? 10 : site;
+  const idx = 12 + site;
   const c = shadowSiteCount[idx];
   shadowSiteCount[idx] = c + 1;
   return (c & shadowDeepRateMask) == 0;
 }
 
-/** Regime 1: read-only in-tree counterfactual at ply `p` skipping only the triggering pre-loop site (RFP or RAZOR) */
+/** Regime 1: read-only counterfactual at ply `p` skipping the triggering pre-loop site (RFP, RAZOR, NMP, PROBCUT) */
 @global export function runEntryShadow(
   site: i32,
   p: i32,

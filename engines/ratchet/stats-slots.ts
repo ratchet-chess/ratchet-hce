@@ -61,8 +61,9 @@ export const O_AT_BETA = 256;
  * at a non-check node entry after staticEval and improving: word 1 flags (side, pv, cut, hit, tBound << 4, excl,
  * improving, halfmove << 8, depth << 15, ply << 21, hasTMove << 27, root << 28, parentNull << 29, parentCheck << 30,
  * hasPieces << 31); 2 pawn | nonPawn0 << 14 | tPv << 28 | gpCheck << 29 | gpNull << 30; 3 nonPawn1 | minor << 14;
- * 4 major | raw << 16; 5 corrCont; 6 alpha; 7 beta; 8 staticEval | pruneEval << 16; 9 tScore | parentStatic << 16;
- * 10 phase | tDepth << 5 | stmPieces << 12 | corr << 16; 11 pre-loop outcome (C_ | PF_) | score << 16
+ * 4 major | raw << 16; 5 corrCont | budget << 16; 6 alpha; 7 beta; 8 staticEval | pruneEval << 16; 9 tScore |
+ * parentStatic << 16; 10 phase | tDepth << 5 | stmPieces << 12 | corr << 16; 11 pre-loop outcome (C_ | PF_) |
+ * score << 16
  */
 export const K_NODE_ENTRY = 10;
 /**
@@ -147,7 +148,7 @@ export const K_SHADOW_DEEP = 14;
 /**
  * at a singular extension test (after the excluded search): word 1 entryAt (-1 in check); 2 depth | tDepth << 7 |
  * phase << 14 | flags (SEF_) << 19 | (ext + 8) << 25; 3 tScore; 4 sBeta; 5 sv; 6 alpha; 7 beta; 8 ssDoubleBefore;
- * 9 exclNodes; 10 rootDepth; 11 ply
+ * 9 exclNodes; 10 (rootDepth & 255) | budget << 8; 11 ply
  */
 export const K_SINGULAR = 15;
 /**

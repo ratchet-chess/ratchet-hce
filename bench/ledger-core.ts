@@ -83,6 +83,10 @@ export interface SearchParams {
   RFP_MARGIN: number;
   RFP_QUAD: number;
   RFP_IMPROVING: number;
+  RFP_TREND_D2: number;
+  RFP_TREND_D1: number;
+  RFP_MARGIN_MIN: number;
+  TEMPO_MG: number;
   RAZOR_DEPTH: number;
   RAZOR_QS_DEPTH: number;
   RAZOR_MARGIN: number;
@@ -136,6 +140,10 @@ const REQUIRED_PARAMS: (keyof SearchParams)[] = [
   "RFP_MARGIN",
   "RFP_QUAD",
   "RFP_IMPROVING",
+  "RFP_TREND_D2",
+  "RFP_TREND_D1",
+  "RFP_MARGIN_MIN",
+  "TEMPO_MG",
   "RAZOR_DEPTH",
   "RAZOR_QS_DEPTH",
   "RAZOR_MARGIN",
@@ -367,6 +375,7 @@ export interface GameRollup {
   corpusId: string;
   searches: number;
   nodes: number;
+  depthSum: number;
   lmrN: number;
   lmrRedPly: number;
   lmrRedN: number;
@@ -438,6 +447,7 @@ export interface LedgerMeta {
   pgn: string;
   searches: number;
   nodes: number;
+  meanDepth?: number;
   shadowNodes: number;
   shadowRate: number;
   shadowSites: number;
@@ -533,6 +543,7 @@ function emptyGameRollup(
     corpusId,
     searches: 0,
     nodes: 0,
+    depthSum: 0,
     lmrN: 0,
     lmrRedPly: 0,
     lmrRedN: 0,
@@ -795,10 +806,11 @@ export class LedgerAccumulator {
   }
 
   /** consumes one search's full log buffer in RAM, updating all ledger accumulators */
-  ingestSearch(w: Int32Array, searchNodes: number): void {
+  ingestSearch(w: Int32Array, searchNodes: number, rootDepth = 0): void {
     const words = w.length;
     this.game.searches++;
     this.game.nodes += searchNodes;
+    this.game.depthSum += rootDepth;
     // Pass 1: index K_NODE_EXIT by entryAt so pre-loop invariants skip mid-search stopped nodes
     const exitByEntry = new Map<number, number>();
     for (let i = 0; i < words;) {
@@ -842,20 +854,23 @@ export class LedgerAccumulator {
     const hit = (f1 & 8) !== 0;
     const tBound = (f1 >>> 4) & 3;
     const excl = (f1 & 64) !== 0;
-    const improving = (f1 & 128) !== 0;
     const depth = (f1 >>> 15) & 63;
     const hasTMove = (f1 & (1 << 27)) !== 0;
     const root = (f1 & (1 << 28)) !== 0;
     const parentNull = (f1 & (1 << 29)) !== 0;
+    const parentCheck = (f1 & (1 << 30)) !== 0;
     const hasPieces = (f1 & (1 << 31)) !== 0;
     const gpNull = (f2 & (1 << 30)) !== 0;
 
     const raw = w[at + 4] >> 16;
+    const rawBudget = w[at + 5] >>> 16;
+    const budget = rawBudget > 0 ? rawBudget : depth << 8;
     const alpha = w[at + 6];
     const beta = w[at + 7];
     const staticEval = sign16(w[at + 8]);
     const pruneEval = w[at + 8] >> 16;
     const tScore = sign16(w[at + 9]);
+    const parentStatic = w[at + 9] >> 16;
     const w10 = w[at + 10];
     const phase = w10 & 31;
     const tDepth = (w10 >>> 5) & 127;
@@ -953,14 +968,19 @@ export class LedgerAccumulator {
       pre.preNodes += preNodes;
     }
 
-    // Pre-loop pruning checks (skip excluded searches for RFP/Razor/NMP; match search.ts lines 1040-1305)
+    // Pre-loop pruning checks (skip excluded searches for RFP/Razor/NMP; exact fractional-budget mirror)
     let rfpFired = false;
     let razorCut = false;
-    const depthAfterRazor = depth;
     if (!pv && !excl) {
-      // 1. RFP
-      if (depth <= p.RFP_DEPTH && pruneEval < MATE_IN_MAX) {
-        const margin = (p.RFP_MARGIN + p.RFP_QUAD * depth) * depth - (improving ? p.RFP_IMPROVING : 0);
+      // 1. RFP (fractional budget + continuous 2-ply and tempo-corrected 1-ply trend)
+      if (p.RFP_DEPTH > 0 && budget <= p.RFP_DEPTH << 8 && pruneEval < MATE_IN_MAX) {
+        const rfpBase = ((p.RFP_MARGIN + ((p.RFP_QUAD * budget) >> 8)) * budget) >> 8;
+        const d2 = hasCorrRec && diffSrc !== 0 ? evalDiff : 0;
+        const d1 = !parentCheck ? staticEval + parentStatic - (2 * p.TEMPO_MG + (24 - phase)) : 0;
+        const t2 = Math.max(-64, Math.min(64, d2));
+        const t1 = Math.max(-64, Math.min(64, d1));
+        const rfpTrendDed = p.RFP_IMPROVING + ((t2 * p.RFP_TREND_D2 + t1 * p.RFP_TREND_D1) >> 6);
+        const margin = Math.max(p.RFP_MARGIN_MIN, rfpBase - rfpTrendDed);
         const gap = pruneEval - beta - margin;
         rfpFired = gap >= 0;
         pre.rfpElig++;
@@ -975,9 +995,9 @@ export class LedgerAccumulator {
         }
 
         // Exact term flips on RFP
-        const mNoQuad = p.RFP_MARGIN * depth - (improving ? p.RFP_IMPROVING : 0);
+        const mNoQuad = Math.max(p.RFP_MARGIN_MIN, ((p.RFP_MARGIN * budget) >> 8) - rfpTrendDed);
         if (pruneEval - beta - mNoQuad >= 0 !== rfpFired) pre.rfpFlips[0]++;
-        const mNoImp = (p.RFP_MARGIN + p.RFP_QUAD * depth) * depth;
+        const mNoImp = Math.max(p.RFP_MARGIN_MIN, rfpBase);
         if (pruneEval - beta - mNoImp >= 0 !== rfpFired) pre.rfpFlips[1]++;
         if (staticEval - beta - margin >= 0 !== rfpFired) pre.rfpFlips[2]++;
         // Approximate removing correction history from staticEval (adjusting pruneEval when not TT-overridden)
@@ -985,7 +1005,6 @@ export class LedgerAccumulator {
         if (noCorrEval - beta - margin >= 0 !== rfpFired) pre.rfpFlips[3]++;
 
         // Zero-search prediction: continuous evalDiff ramp in place of binary improving bonus
-        // Replaces `-(improving ? RFP_IMPROVING : 0)` with `-clamp(slope * evalDiff, -CLAMP, +CLAMP)` when diffSrc != 0
         if (hasCorrRec) {
           for (let si = 0; si < EVAL_DIFF_SLOPES.length; si++) {
             const slope = EVAL_DIFF_SLOPES[si];
@@ -993,7 +1012,7 @@ export class LedgerAccumulator {
               diffSrc === 0
                 ? p.RFP_IMPROVING
                 : Math.max(-EVAL_DIFF_CLAMP, Math.min(EVAL_DIFF_CLAMP, Math.round(slope * evalDiff)));
-            const altMargin = (p.RFP_MARGIN + p.RFP_QUAD * depth) * depth - bonus;
+            const altMargin = Math.max(p.RFP_MARGIN_MIN, rfpBase - bonus);
             const altFire = pruneEval - beta - altMargin >= 0;
             if (altFire && !rfpFired) pre.rfpEvalDiffFlips[si][0]++;
             else if (!altFire && rfpFired) pre.rfpEvalDiffFlips[si][1]++;
@@ -1007,10 +1026,10 @@ export class LedgerAccumulator {
       }
 
       // 2. Razoring
-      if (!rfpFired && depth <= p.RAZOR_DEPTH) {
+      if (!rfpFired && p.RAZOR_DEPTH > 0 && budget <= p.RAZOR_DEPTH << 8) {
         pre.razorElig++;
         this.game.razorElig++;
-        const trig = staticEval + p.RAZOR_MARGIN * depth <= alpha;
+        const trig = staticEval + ((p.RAZOR_MARGIN * budget) >> 8) <= alpha;
         if (trig) {
           pre.razorTrig++;
           this.game.razorTrig++;
@@ -1046,7 +1065,7 @@ export class LedgerAccumulator {
         !rfpFired &&
         !razorCut &&
         (p.NMP_CUT_NODE === 0 || cut) &&
-        depthAfterRazor >= p.NMP_DEPTH &&
+        budget >= p.NMP_DEPTH << 8 &&
         !parentNull &&
         !gpNull &&
         hasPieces
@@ -1056,7 +1075,7 @@ export class LedgerAccumulator {
         const gPruneMargin = pruneEval >= beta + p.NMP_EVAL_MARGIN;
         const gStaticEq = pruneEval >= staticEval;
         const gStaticGate =
-          p.NMP_STATIC === 0 || staticEval >= beta + p.NMP_STATIC_BASE - p.NMP_STATIC_PER * depthAfterRazor;
+          p.NMP_STATIC === 0 || staticEval >= beta + p.NMP_STATIC_BASE - ((p.NMP_STATIC_PER * budget) >> 8);
         const fire = gPruneMargin && gStaticEq && gStaticGate;
         if (!fire) {
           if (!gPruneMargin && gStaticEq && gStaticGate) pre.nmpBlockPruneMargin++;
@@ -1087,11 +1106,12 @@ export class LedgerAccumulator {
       }
     }
 
-    // 4. ProbCut (non-root, depth >= PROBCUT_DEPTH, abs(beta) < MATE_IN_MAX, not cut by RFP/Razor/NMP)
+    // 4. ProbCut (non-root, budget >= PROBCUT_DEPTH << 8, abs(beta) < MATE_IN_MAX, not cut by RFP/Razor/NMP)
     const stoppedEarly = cutType === S.C_RFP || cutType === S.C_RAZOR || cutType === S.C_NMP;
-    if (!stoppedEarly && !root && depthAfterRazor >= p.PROBCUT_DEPTH && Math.abs(beta) < MATE_IN_MAX) {
+    if (!stoppedEarly && !root && budget >= p.PROBCUT_DEPTH << 8 && Math.abs(beta) < MATE_IN_MAX) {
       const probcutBeta = beta + p.PROBCUT_MARGIN;
-      if (!(hit && tDepth >= depthAfterRazor - p.PROBCUT_REDUCTION && tScore < probcutBeta)) {
+      const pcTtDepth = Math.max(1, (budget - (p.PROBCUT_REDUCTION << 8)) >> 7);
+      if (!(hit && tDepth >= pcTtDepth && tScore < probcutBeta)) {
         pre.probcutElig++;
         if ((preFlags & S.PF_PROBCUT_TRIED) !== 0) pre.probcutTried++;
         if (cutType === S.C_PROBCUT) {
@@ -1101,8 +1121,8 @@ export class LedgerAccumulator {
       }
     }
 
-    // 5. IIR (after ProbCut, !excl, pv || cut, depthAfterRazor >= IIR_DEPTH)
-    if (!stoppedEarly && cutType !== S.C_PROBCUT && !excl && (pv || cut) && depthAfterRazor >= p.IIR_DEPTH) {
+    // 5. IIR (after ProbCut, !excl, pv || cut, budget >= IIR_DEPTH << 8)
+    if (!stoppedEarly && cutType !== S.C_PROBCUT && !excl && (pv || cut) && budget >= p.IIR_DEPTH << 8) {
       pre.iirElig++;
       const fire = !hasTMove;
       if (fire) {
@@ -1259,8 +1279,10 @@ export class LedgerAccumulator {
     const beta = w[at + 7];
     const exclNodes = w[at + 9];
 
-    // Fail-closed recomputation
-    const sBetaCalc = tScore - Math.trunc((p.SE_MARGIN * depth) / p.SE_MARGIN_DIV);
+    // Fail-closed recomputation (fractional budget + fail-soft multicut)
+    const rawBudget = w[at + 10] >>> 8;
+    const budget = rawBudget > 0 ? rawBudget : depth << 8;
+    const sBetaCalc = tScore - Math.trunc(((p.SE_MARGIN * budget) >> 8) / p.SE_MARGIN_DIV);
     if (sBetaCalc !== sBetaLogged) this.invariants.seBetaMismatch++;
 
     let multicutCalc = false;
@@ -1274,7 +1296,7 @@ export class LedgerAccumulator {
         extCalc = 1;
         outIdx = 0;
       }
-    } else if (sBetaLogged >= beta) {
+    } else if (sv >= beta && Math.abs(sv) < MATE_IN_MAX) {
       multicutCalc = true;
       extCalc = 0;
       outIdx = 3;
@@ -1361,7 +1383,7 @@ export class LedgerAccumulator {
     let isSevere = false;
     let bp = 0;
     if (!capped && !absorbed) {
-      if (site === S.SH_RFP || site === S.SH_RAZOR) {
+      if (site === S.SH_RFP || site === S.SH_RAZOR || site === S.SH_NMP || site === S.SH_PROBCUT) {
         if (actualScore >= beta && shadowScore < beta) {
           isErr = true;
           if (shadowScore <= alpha) isSevere = true;

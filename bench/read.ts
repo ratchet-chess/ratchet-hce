@@ -117,6 +117,7 @@ interface UnitResult {
   from: number;
   searches: number;
   nodes: number;
+  depthSum: number;
   shadowNodes: number;
   logWords: number;
   elapsedSec: number;
@@ -172,8 +173,13 @@ function writeMarker(fd: number, kind: number, a = 0, b = 0, c = 0, d = 0): void
   writeSync(fd, m);
 }
 
-/** executes one search on `engine`, returning its node count and best move */
-function runSearch(engine: Engine, s: Search, depth: number, nodeLimit: number): { nodes: number; move: number } {
+/** executes one search on `engine`, returning its node count, best move, and completed root depth */
+function runSearch(
+  engine: Engine,
+  s: Search,
+  depth: number,
+  nodeLimit: number,
+): { nodes: number; move: number; depth: number } {
   if (s.cleared && !s.fresh) engine.newGame();
   engine.setPosition(s.fen, s.moves);
   let move: number;
@@ -182,7 +188,7 @@ function runSearch(engine: Engine, s: Search, depth: number, nodeLimit: number):
     engine.setNodeLimit(nodeLimit);
     move = engine.goClock({});
   } else move = engine.goClock({ depth });
-  return { nodes: engine.nodes(), move };
+  return { nodes: engine.nodes(), move, depth: engine.depth() };
 }
 
 /** runs one independent unit on both normal and stats builds, asserting exact per-search node parity */
@@ -207,6 +213,7 @@ function executeUnit(
     ? new LedgerAccumulator(cfg.searchParams!, unit.unitIndex, unit.pgnIndex, unit.source, unit.subset, unit.corpusId)
     : null;
   let nodes = 0;
+  let depthSum = 0;
   let logWords = 0;
   try {
     if (logFd >= 0 && cfg.perGame && unit.searches.length === 0) {
@@ -222,6 +229,7 @@ function executeUnit(
         );
       }
       nodes += got.nodes;
+      depthSum += got.depth;
       if (seen) {
         const counts: Record<string, [number, number]> = {};
         for (let i = 0; i < slotCount; i++) {
@@ -231,9 +239,15 @@ function executeUnit(
           seen[2 * i] = c;
           seen[2 * i + 1] = h;
         }
-        searchRows.push(
-          `${JSON.stringify({ run: s.index, index: s.ply, nodes: got.nodes, move: moveToUci(got.move), counts })}\n`,
-        );
+        const row = {
+          run: s.index,
+          index: s.ply,
+          nodes: got.nodes,
+          depth: got.depth,
+          move: moveToUci(got.move),
+          counts,
+        };
+        searchRows.push(`${JSON.stringify(row)}\n`);
       }
       if (!needLogBuf) continue;
       if (st.logDropped()) {
@@ -241,7 +255,7 @@ function executeUnit(
       }
       const log = st.log();
       logWords += log.length;
-      if (ledgerAcc) ledgerAcc.ingestSearch(log, got.nodes);
+      if (ledgerAcc) ledgerAcc.ingestSearch(log, got.nodes, got.depth);
       if (cfg.logging) {
         if (s.cleared) writeMarker(logFd, slots.K_CLEARED, unit.unitIndex, unit.pgnIndex);
         writeMarker(logFd, slots.K_SEARCH, s.index, s.ply, log.length, got.nodes & 0x7fffffff);
@@ -263,6 +277,7 @@ function executeUnit(
     from: unit.from,
     searches: unit.searches.length,
     nodes,
+    depthSum,
     shadowNodes: cfg.shadowActive ? statsEngine.shadow.shadowTotalNodes() - shBefore : 0,
     logWords,
     elapsedSec: (performance.now() - t0) / 1000,
@@ -690,6 +705,8 @@ if (!isMainThread) {
     }
     const searches = results.reduce((a, r) => a + r.searches, 0);
     const nodes = results.reduce((a, r) => a + r.nodes, 0);
+    const depthSum = results.reduce((a, r) => a + r.depthSum, 0);
+    const meanDepth = searches > 0 ? Number((depthSum / searches).toFixed(4)) : 0;
     const shadowNodes = results.reduce((a, r) => a + r.shadowNodes, 0);
     const words = results.reduce((a, r) => a + r.logWords, 0);
     if (ledger) {
@@ -704,6 +721,7 @@ if (!isMainThread) {
           pgn: pgn ?? "",
           searches,
           nodes,
+          meanDepth,
           shadowNodes,
           shadowRate,
           shadowSites,
@@ -718,6 +736,7 @@ if (!isMainThread) {
     record[mode] = {
       searches,
       nodes,
+      meanDepth,
       ...(shadowActive ? { shadowNodes } : {}),
       logWords: words,
       elapsedSec,
@@ -729,6 +748,7 @@ if (!isMainThread) {
               from: r.from,
               searches: r.searches,
               nodes: r.nodes,
+              meanDepth: r.searches > 0 ? Number((r.depthSum / r.searches).toFixed(4)) : 0,
               logWords: r.logWords,
               elapsedSec: Number(r.elapsedSec.toFixed(2)),
             })),
@@ -736,7 +756,8 @@ if (!isMainThread) {
         : {}),
     };
     const shMsg = shadowActive ? `, ${shadowNodes} shadow nodes` : "";
-    console.log(`${mode}: ${searches} searches, ${nodes} nodes in both builds${shMsg}, ${words} log words`);
+    const msg = `${mode}: ${searches} searches, ${nodes} nodes (avgD ${meanDepth.toFixed(2)}) in both builds${shMsg}`;
+    console.log(`${msg}, ${words} log words`);
   }
   writeFileSync(join(out, "read.json"), `${JSON.stringify(record, null, 1)}\n`);
 }
