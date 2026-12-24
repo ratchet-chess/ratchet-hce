@@ -15,6 +15,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Awit | 1986 | awit.pdf, Marsland's Algol W listing: the 1986 original, adapted in 2008 for the AW2C converter, linked from the Chess Programming Wiki's Awit page: https://www.chessprogramming.org/Awit | sha256:8179c89064c4c7c4e6b1d7efd46b134f932d972945008a44c0ccbefb4129333f | - |
 | Berserk | 03cebd6 | https://github.com/jhonnold/berserk | 03cebd65a72100d45073cfe626796676256c14d3 | - |
 | Berserk | 787b2e1b | https://github.com/jhonnold/berserk | 787b2e1bfa5a363860f1a4ed52c67910188ec681 | - |
+| Berserk | 899c0bee | https://github.com/jhonnold/berserk | 899c0bee294a1a07cda8379fd5b3fb7551470ce7 | - |
 | Berserk | cd20de83 | https://github.com/jhonnold/berserk | cd20de83f95bff9384f946aeeee76dfb826f54d6 | - |
 | Berserk | d7e1f05 | https://github.com/jhonnold/berserk | d7e1f0504589e3b89b43a424fb69d55e63eefda8 | - |
 | Berserk | f05f9dc | https://github.com/jhonnold/berserk | f05f9dc5261eb4ac0e667795507096c62617589e | - |
@@ -22,6 +23,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Blitz | 6.9 | Blitz69.zip, Hyatt's OCR of the printed listing, on the Chess Programming Wiki: https://www.chessprogramming.org/File:Blitz69.zip | sha256:98e7cdde7d3fcdd943c6d825235adbe21ac657c33853e289803088690a19b078 | - |
 | Caissa | 1.2 | https://github.com/Witek902/Caissa | 0af71b1dd76ce136c2c524ffd87f5fc2cb6d27e0 | 1.2 |
 | Caissa | 123e8de | https://github.com/Witek902/Caissa | 123e8de7f5f8cbad0d2978403f275aca64b6cb6c | - |
+| Caissa | 1df3a863 | https://github.com/Witek902/Caissa | 1df3a863d1c0f0e61a016c2f1b881146032b019e | - |
 | Chess | 0.5 | Chess05.pas, Scott A. Moore's transcription of the BYTE 1978 listing, Wayback copy of moorecad.com: https://web.archive.org/web/20250111025101id_/https://www.moorecad.com/standardpascal/Chess05.pas | sha256:a3bdf18ec3b262a2478b5604bd7f8a02896a7dd7a4a5fa2e907719fdc7a93fa6 | - |
 | Chess | 4.6 | Chess 4.6 source listing, Computer History Museum: http://archive.computerhistory.org/projects/chess/related_materials/software/3-3.Chess_4.6_Sourcecode.102645430/chess_4-6.sourcecode.102645430.pdf | sha256:918dca91419fa0d9702544414af239d7d0bf87da0e0bd1070997decdbf4d641d | - |
 | Clockwork | 04f2f0e | https://github.com/official-clockwork/Clockwork | 04f2f0ec556d8bee2929b194ab1d6f35e34a98c2 | - |
@@ -66,6 +68,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Hobbes | 3d1c02ba | https://github.com/kelseyde/hobbes-chess-engine | 3d1c02bad4b5e3845637108242efba4df837cb79 | - |
 | Incipit | be29d4f | https://github.com/adamtwiss/incipit | be29d4f32f9abc720c92e0ef45dc5d318f85b808 | - |
 | Incipit | e1fe754 | https://github.com/adamtwiss/incipit | e1fe754c2da7dbd714a709e4f18b9d2cf9469972 | - |
+| Integral | c3e552ce | https://github.com/aronpetko/integral | c3e552cedda8ef4c03008b1b3ba8a298c1abefbc | - |
 | IPPOLIT | 2009 | IPPOLIT.c, Wayback copy of ippolit.wikispaces.com; a disputed clone, assumed Rybka 3: https://web.archive.org/web/20100316040725id_/http://ippolit.wikispaces.com:80/file/view/IPPOLIT.c/74307253/IPPOLIT.c | sha256:f5ed3bbccae3a0eecea2d58b33d484074999848069516ede4c5d1f54351322d8 | - |
 | Koivisto | 2bce075 | https://github.com/Luecx/Koivisto | 2bce0753224ab66c40cabefa23f83f9baca4696c | - |
 | Koivisto | 51747be9 | https://github.com/Luecx/Koivisto | 51747be9f239e611d60e1b736cd6ef8589041338 | - |
@@ -167,6 +170,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | d0b9411b | https://github.com/official-stockfish/Stockfish | d0b9411b8275369074bb0de041257db2bccc6430 | - |
 | Stockfish | d1ec10cd | https://github.com/official-stockfish/Stockfish | d1ec10cd4fe1e67114178f444cfebd2ff1183408 | - |
 | Stockfish | d40d04c1 | https://github.com/official-stockfish/Stockfish | d40d04c17ceadff6f15d1cb1d4d469f823a35a02 | - |
+| Stockfish | db13f963 | https://github.com/official-stockfish/Stockfish | db13f963102a736db473ce7c5518a6a1c853e4c9 | - |
 | Stockfish | db59696a | https://github.com/official-stockfish/Stockfish | db59696aaf91641ade911c4a6ca393a1691d78a8 | - |
 | Stockfish | e4f8a4fa | https://github.com/official-stockfish/Stockfish | e4f8a4fa7f5da8287579c0c74e292974c6acfd8d | - |
 | Stockfish | e64b9572 | https://github.com/official-stockfish/Stockfish | e64b957274b94e89ad1a6e3ec4571c9082246a0a | - |

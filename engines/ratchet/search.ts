@@ -245,7 +245,10 @@ import {
   RFP_DEPTH,
   RFP_IMPROVING,
   RFP_MARGIN,
+  RFP_MARGIN_MIN,
   RFP_QUAD,
+  RFP_TREND_D1,
+  RFP_TREND_D2,
   SEE_DEPTH,
   SEE_HISTORY,
   SEE_NOISY,
@@ -259,6 +262,7 @@ import {
   SE_SEARCH_ADD,
   SE_TRIPLE_MARGIN,
   SE_TT_DEPTH,
+  TEMPO_MG,
   TT_CUT_NODE,
   TT_DEPTH_SHIFT,
   UPCOMING_REP,
@@ -853,7 +857,7 @@ function raiseHistories(best: i32, depth: i32, p: i32, quiets: i32): void {
   );
 }
 
-/** stats-only: current board game phase in 0..24 */
+/** current board game phase in 0..24 */
 @inline function currentPhase(): i32 {
   return min(
     24,
@@ -1162,36 +1166,57 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
     // (pruneEval + beta) >> 1 (Stockfish 08cdbca5 search, Berserk cd20de83 Negamax, Stormphrax 54f892e3 search;
     // rejected: Stockfish d0b9411b search's 1/3 blend). Feature: Reverse_Futility_Pruning.
     if (isDefined(STATS)) statReach(statBin(S_RFP, d));
-    const rfpMargin =
-      (((RFP_MARGIN + ((RFP_QUAD * budget) >> 8)) * budget) >> 8) - (improving ? RFP_IMPROVING : 0);
     if (
       (isDefined(SHADOW) ? excl == 0 && !shadowSkipSiteAt(p, SH_RFP) : excl == 0) &&
       RFP_DEPTH > 0 &&
       budget <= (RFP_DEPTH << 8) &&
-      pruneEval < MATE_IN_MAX &&
-      pruneEval - rfpMargin >= beta
+      pruneEval < MATE_IN_MAX
     ) {
-      const rfpRet = pruneEval > beta && abs(beta) < MATE_IN_MAX ? (pruneEval + beta) >> 1 : pruneEval;
-      if (isDefined(STATS)) {
-        statFire(statBin(S_RFP, d));
-        const at = statGet(X_NODE + p);
-        if (at >= 0) statWord(at, 11, C_RFP | preFlags | (rfpRet << 16));
-        logNodeExit(
-          p, 0, rfpRet, 0, false, false, false, d, 0, C_RFP, 0, staticEval, alpha, beta, nodeStart, 0, 0,
-        );
-      }
-      if (isDefined(SHADOW)) {
-        if (!stopped) {
-          if (budget <= (4 << 8)) runEntryShadow(SH_RFP, p, 0, budget, alpha, beta, cutNode, rfpRet, pruneEval);
-          else {
-            logShadowDeep(
-              SH_RFP, p, 0, d, cutNode, pvNode, improving, alpha, beta, rfpRet, staticEval, pruneEval, 0,
-              tt != 0, tMove, tScore, ttEntryBound(tt), ttEntryDepth(tt), 0,
+      const rfpBase = ((RFP_MARGIN + ((RFP_QUAD * budget) >> 8)) * budget) >> 8;
+      const trendSpan = abs(RFP_TREND_D2) + abs(RFP_TREND_D1);
+      const rfpMin = max(RFP_MARGIN_MIN, rfpBase - (RFP_IMPROVING + trendSpan));
+      if (pruneEval - rfpMin >= beta) {
+        const rfpMax = max(RFP_MARGIN_MIN, rfpBase - (RFP_IMPROVING - trendSpan));
+        let rfpCut = pruneEval - rfpMax >= beta;
+        if (!rfpCut) {
+          // continuous RFP static trend: 2-ply delta plus tempo-corrected 1-ply opponent worsening
+          // (Stockfish db13f963 search, Berserk 899c0bee Negamax; removes 2 * tempo bias in staticEval + s1).
+          // Features: Reverse_Futility_Pruning, Improving.
+          const s1 = ssStatic[p + SS - 1];
+          const s2 = ssStatic[p + SS - 2];
+          const s4 = ssStatic[p + SS - 4];
+          const d2 = s2 != EVAL_NONE ? staticEval - s2 : s4 != EVAL_NONE ? staticEval - s4 : 0;
+          const d1 = s1 != EVAL_NONE ? staticEval + s1 - (2 * TEMPO_MG + (24 - currentPhase())) : 0;
+          const t2 = max(-64, min(64, d2));
+          const t1 = max(-64, min(64, d1));
+          const rfpTrendDed = RFP_IMPROVING + ((t2 * RFP_TREND_D2 + t1 * RFP_TREND_D1) >> 6);
+          const rfpMargin = max(RFP_MARGIN_MIN, rfpBase - rfpTrendDed);
+          rfpCut = pruneEval - rfpMargin >= beta;
+        }
+        if (rfpCut) {
+          const rfpRet = pruneEval > beta && abs(beta) < MATE_IN_MAX ? (pruneEval + beta) >> 1 : pruneEval;
+          if (isDefined(STATS)) {
+            statFire(statBin(S_RFP, d));
+            const at = statGet(X_NODE + p);
+            if (at >= 0) statWord(at, 11, C_RFP | preFlags | (rfpRet << 16));
+            logNodeExit(
+              p, 0, rfpRet, 0, false, false, false, d, 0, C_RFP, 0, staticEval, alpha, beta, nodeStart, 0, 0,
             );
           }
+          if (isDefined(SHADOW)) {
+            if (!stopped) {
+              if (budget <= (4 << 8)) runEntryShadow(SH_RFP, p, 0, budget, alpha, beta, cutNode, rfpRet, pruneEval);
+              else {
+                logShadowDeep(
+                  SH_RFP, p, 0, d, cutNode, pvNode, improving, alpha, beta, rfpRet, staticEval, pruneEval, 0,
+                  tt != 0, tMove, tScore, ttEntryBound(tt), ttEntryDepth(tt), 0,
+                );
+              }
+            }
+          }
+          return rfpRet;
         }
       }
-      return rfpRet;
     }
 
     // razoring, Stash f91e750 search: to qsearch at depth 2 or less, a null-window qsearch below alpha at depth 3.

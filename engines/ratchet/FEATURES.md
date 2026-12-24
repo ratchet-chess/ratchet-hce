@@ -476,6 +476,8 @@ Used in: `params.ts` RFP_DEPTH, BUDGET_SELECTIVE; `search.ts` search.
   was in check; its comment credits the idea to Stockfish.
 - 2026-11-02, Alexandria 829daf4 Negamax: false in check; else the static eval is above that of two plies up, or of
   four plies up when that ply was in check, and true when both were.
+- 2026-12-13, Stockfish db13f963 search: tracks opponent worsening against one ply up, treating a missing static eval
+  as false.
 
 ## Initiative
 <!-- used-in -->
@@ -988,6 +990,8 @@ Used in: `params.ts` RFP_DEPTH; `search.ts` search.
 - 2023-12-02, Stockfish 08cdbca5 search: the cutoff returns the midpoint (eval + beta) / 2 instead of raw eval.
 - 2023-12-06, Berserk cd20de83 Negamax: the cutoff returns (eval + beta) / 2.
 - 2023-12-15, Stormphrax 54f892e3 search: the cutoff returns (eval + beta) / 2.
+- 2024-11-19, Berserk 899c0bee Negamax: reduces the reverse futility margin when the opponent's last move worsened their
+  static evaluation.
 - 2025-12-07, Lynx f87f5d5f NegaMax: the margin gets a term quadratic in depth, and its linear terms are lowered, so
   the margin is smaller at low depth and larger at high depth.
 - 2026-07-06, Stockfish 7da31a1f search: the margin per ply is 40 plus 4 per ply of depth, to a cap of 80.

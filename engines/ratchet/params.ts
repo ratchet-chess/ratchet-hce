@@ -580,12 +580,19 @@ export const UPCOMING_REP = 2;
 /**
  * reverse futility, Stash f91e750 search: depth <= 7, 86 per ply less 79 when improving, at its PAWN_MG_SCORE 103.
  * The margin per ply grows by RFP_QUAD for each ply of depth, as Lynx f87f5d5f NegaMax adds a term quadratic in depth
- * and lowers its linear term. Features: Reverse_Futility_Pruning, Improving.
+ * and lowers its linear term. Replaces binary improving and opponent-worsening cliffs (Stockfish db13f963 search,
+ * Berserk 899c0bee Negamax; rejected: binary Integral c3e552ce search and Caissa 1df3a863 search, and uncompensated
+ * staticEval + s1 > 0 with 2 * tempo bias) with a bounded continuous static trend centered at RFP_IMPROVING using
+ * clamped 2-ply (RFP_TREND_D2) and tempo-corrected 1-ply (RFP_TREND_D1) slopes, floored at RFP_MARGIN_MIN.
+ * Features: Reverse_Futility_Pruning, Improving.
  */
 export const RFP_DEPTH = 7;
 export const RFP_MARGIN = 80;
 export const RFP_QUAD = 4;
-export const RFP_IMPROVING = 67;
+export const RFP_IMPROVING = 57;
+export const RFP_TREND_D2 = 36;
+export const RFP_TREND_D1 = 24;
+export const RFP_MARGIN_MIN = 16;
 
 /**
  * Razoring, Stash f91e750 search: depth <= 3, static eval + 120 per ply <= alpha, at its PAWN_MG_SCORE 103.
