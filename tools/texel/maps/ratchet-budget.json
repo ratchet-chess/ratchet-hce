@@ -80,6 +80,13 @@
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_FAIL_HIGH" }]
     },
     {
+      "name": "BUDGET_ALPHA_RAISE",
+      "min": 0,
+      "max": 384,
+      "c": 30,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_ALPHA_RAISE" }]
+    },
+    {
       "name": "BUDGET_HIST_STEP",
       "min": 48,
       "max": 384,
@@ -92,6 +99,13 @@
       "max": 320,
       "c": 25,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_NOISY_HIST_STEP" }]
+    },
+    {
+      "name": "BUDGET_HIST_MAX",
+      "min": 256,
+      "max": 1024,
+      "c": 59,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_HIST_MAX" }]
     },
     {
       "name": "BUDGET_SCORE_BASE",
@@ -123,8 +137,8 @@
     },
     {
       "name": "BUDGET_PRUNE_FLOOR",
-      "min": 256,
-      "max": 1152,
+      "min": 192,
+      "max": 1088,
       "c": 69,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_PRUNE_FLOOR" }]
     },
@@ -134,6 +148,13 @@
       "max": 768,
       "c": 59,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_TIP_PROTECT" }]
+    },
+    {
+      "name": "BUDGET_FLOOR_HORIZON",
+      "min": 0,
+      "max": 512,
+      "c": 39,
+      "sources": [{ "file": "params.ts", "symbol": "BUDGET_FLOOR_HORIZON" }]
     },
     {
       "name": "SEE_QUIET",
@@ -162,6 +183,41 @@
       "max": 120,
       "c": 8,
       "sources": [{ "file": "params.ts", "symbol": "LMR_DEEPER" }]
+    },
+    {
+      "name": "RFP_MARGIN",
+      "min": 40,
+      "max": 140,
+      "c": 8,
+      "sources": [{ "file": "params.ts", "symbol": "RFP_MARGIN" }]
+    },
+    {
+      "name": "RFP_QUAD",
+      "min": 0,
+      "max": 16,
+      "c": 1,
+      "sources": [{ "file": "params.ts", "symbol": "RFP_QUAD" }]
+    },
+    {
+      "name": "RFP_IMPROVING",
+      "min": 16,
+      "max": 120,
+      "c": 8,
+      "sources": [{ "file": "params.ts", "symbol": "RFP_IMPROVING" }]
+    },
+    {
+      "name": "RFP_TREND_D2",
+      "min": 0,
+      "max": 96,
+      "c": 7,
+      "sources": [{ "file": "params.ts", "symbol": "RFP_TREND_D2" }]
+    },
+    {
+      "name": "RFP_TREND_D1",
+      "min": 0,
+      "max": 80,
+      "c": 6,
+      "sources": [{ "file": "params.ts", "symbol": "RFP_TREND_D1" }]
     }
   ]
 }
