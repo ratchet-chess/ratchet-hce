@@ -190,6 +190,7 @@ import {
   BUDGET_CUT,
   BUDGET_FAIL_HIGH,
   BUDGET_FH_COUNT,
+  BUDGET_FLOOR_HORIZON,
   BUDGET_HIST_MAX,
   BUDGET_HIST_STEP,
   BUDGET_KILLER,
@@ -538,9 +539,11 @@ function isRootSkipped(m: i32): bool {
   return max(PLY, step);
 }
 
-/** negative budget floor below which a move is irreversibly pruned, widened near root and on extended tips */
-@inline export function budgetPruneFloor(p: i32): i32 {
-  return BUDGET_PRUNE_FLOOR + (p <= 2 || p >= rootDepth ? BUDGET_TIP_PROTECT : 0);
+/** negative budget floor below which a move is irreversibly pruned, widened near root, tips, and horizon */
+@inline export function budgetPruneFloor(p: i32, budget: i32): i32 {
+  const tip = p <= 2 || p >= rootDepth ? BUDGET_TIP_PROTECT : 0;
+  const hor = budget < 3 * PLY ? ((3 * PLY - budget) * BUDGET_FLOOR_HORIZON) >> 9 : 0;
+  return BUDGET_PRUNE_FLOOR + tip + hor;
 }
 
 /** quiet SEE pruning bar in SEE_VALUE cp, continuous in `budget` and shifted by EMA-normalized `hNorm` */
@@ -1458,7 +1461,7 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
   initPicker(p, tMove, killers[p], cm, fm, ssCont[p + SS - 4], CONT6 != 0 ? ssCont[p + SS - 6] : -1);
   const tNoisy = tMove != 0 && isNoisy(tMove);
   const nodeTerm = budgetNodeBase(pvNode, ttEntryPv(tt), improving, cutNode);
-  const pruneFloor = budgetPruneFloor(p);
+  const pruneFloor = budgetPruneFloor(p, budget);
   ssFailHigh[p + 1] = 0;
   let best = -INF;
   let bestMove = 0;

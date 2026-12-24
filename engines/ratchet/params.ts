@@ -757,8 +757,16 @@ export const BUDGET_SCORE_BASE = 140;
 export const BUDGET_SCORE_PER = 100;
 export const BUDGET_SCORE_DIV = 120;
 export const BUDGET_SCORE_MAX = 1024;
-export const BUDGET_PRUNE_FLOOR = 576;
+/**
+ * Negative budget floor for unified move pruning (Phalanx XII, Nalwald 6d2023a search.nim): widened near root and
+ * on extended tips by BUDGET_TIP_PROTECT, and linearly widened below 3 plies by BUDGET_FLOOR_HORIZON (Ratchet's own
+ * continuous horizon guard against depth 1-2 quiet-tail over-pruning; rejected: fixed depth-capped futility walls
+ * of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search, and aggressive deep floor cuts).
+ * Features: Depth#Fractional_Plies, Futility_Pruning.
+ */
+export const BUDGET_PRUNE_FLOOR = 512;
 export const BUDGET_TIP_PROTECT = 384;
+export const BUDGET_FLOOR_HORIZON = 256;
 
 /**
  * SEE pruning, Ethereal 12.75 search: budget <= SEE_DEPTH plies, quiets below

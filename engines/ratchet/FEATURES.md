@@ -187,7 +187,7 @@ Used in: `params.ts` QS_DELTA; `search.ts` qsearch.
 
 ## Depth#Fractional_Plies
 <!-- used-in -->
-Used in: `params.ts` TT_DEPTH_SHIFT, BUDGET_SELECTIVE; `search.ts` budgetStep256, search.
+Used in: `params.ts` TT_DEPTH_SHIFT, BUDGET_SELECTIVE, BUDGET_PRUNE_FLOOR; `search.ts` budgetStep256, search.
 <!-- /used-in -->
 - 1977-05-14, Tech II 614 chess2.614 WPUSH: depth counts half plies; an ordinary move costs two, a promotion one, and a
   move out of check nothing.
@@ -338,7 +338,7 @@ Used in: `eval.ts` kqkrpFortress, krpkbScale, kbppkbDraw.
 
 ## Futility_Pruning
 <!-- used-in -->
-Used in: `params.ts` BUDGET_SELECTIVE, BUDGET_SCORE_BASE; `search.ts` budgetScoreCost, search.
+Used in: `params.ts` BUDGET_SELECTIVE, BUDGET_SCORE_BASE, BUDGET_PRUNE_FLOOR; `search.ts` budgetScoreCost, search.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVPARS; EVFULL FUL31, FUL40: at the last full-width ply, a move after the first that is not a
   capture, promotion, castle or check is skipped when material plus the side's best positional bound cannot raise its
