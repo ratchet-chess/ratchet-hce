@@ -13,22 +13,15 @@
       "name": "BUDGET_BASE",
       "min": 0,
       "max": 512,
-      "c": 39,
+      "c": 28,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_BASE" }]
     },
     {
       "name": "BUDGET_RANK_SCALE",
       "min": 64,
       "max": 448,
-      "c": 30,
+      "c": 18,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_RANK_SCALE" }]
-    },
-    {
-      "name": "BUDGET_KILLER",
-      "min": 0,
-      "max": 512,
-      "c": 39,
-      "sources": [{ "file": "params.ts", "symbol": "BUDGET_KILLER" }]
     },
     {
       "name": "BUDGET_NOISY_BASE",
@@ -94,24 +87,17 @@
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_HIST_STEP" }]
     },
     {
-      "name": "BUDGET_NOISY_HIST_STEP",
-      "min": 0,
-      "max": 320,
-      "c": 25,
-      "sources": [{ "file": "params.ts", "symbol": "BUDGET_NOISY_HIST_STEP" }]
-    },
-    {
       "name": "BUDGET_HIST_MAX",
       "min": 256,
       "max": 1024,
-      "c": 59,
+      "c": 80,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_HIST_MAX" }]
     },
     {
       "name": "BUDGET_SCORE_BASE",
       "min": 20,
       "max": 320,
-      "c": 23,
+      "c": 35,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_SCORE_BASE" }]
     },
     {
@@ -125,7 +111,7 @@
       "name": "BUDGET_SCORE_DIV",
       "min": 40,
       "max": 280,
-      "c": 18,
+      "c": 30,
       "sources": [{ "file": "params.ts", "symbol": "BUDGET_SCORE_DIV" }]
     },
     {
@@ -167,21 +153,14 @@
       "name": "SEE_NOISY",
       "min": 6,
       "max": 46,
-      "c": 3,
+      "c": 5,
       "sources": [{ "file": "params.ts", "symbol": "SEE_NOISY" }]
-    },
-    {
-      "name": "SEE_HISTORY",
-      "min": 0,
-      "max": 96,
-      "c": 7,
-      "sources": [{ "file": "params.ts", "symbol": "SEE_HISTORY" }]
     },
     {
       "name": "LMR_DEEPER",
       "min": 10,
       "max": 120,
-      "c": 8,
+      "c": 12,
       "sources": [{ "file": "params.ts", "symbol": "LMR_DEEPER" }]
     },
     {
@@ -209,7 +188,7 @@
       "name": "RFP_TREND_D2",
       "min": 0,
       "max": 96,
-      "c": 7,
+      "c": 10,
       "sources": [{ "file": "params.ts", "symbol": "RFP_TREND_D2" }]
     },
     {
