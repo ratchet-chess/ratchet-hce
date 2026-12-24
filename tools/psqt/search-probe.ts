@@ -235,9 +235,12 @@ async function main(): Promise<void> {
       warnings.push(`${label} regressed by +${dPin.toFixed(1)} x1e-5 (false-cut danger)`);
     }
     const fmt = (x: number, w: number) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}`.padStart(w);
+    const bAvg = (bAbs / idx.length).toFixed(0).padStart(4);
+    const cAvg = (cAbs / idx.length).toFixed(0).padStart(4);
+    const dAvg = (dAbs / idx.length).toFixed(1).padStart(5);
     console.log(
       `  ${label.padEnd(18)} ${String(idx.length).padStart(5)}  ${fmt(dPin, 7)}  ${fmt(dCal, 7)}` +
-        `    ${bk.k.toFixed(3)}->${ck.k.toFixed(3)}    ${(bAbs / idx.length).toFixed(0).padStart(4)}->${(cAbs / idx.length).toFixed(0).padStart(4)}    ${(dAbs / idx.length).toFixed(1).padStart(5)}`,
+        `    ${bk.k.toFixed(3)}->${ck.k.toFixed(3)}    ${bAvg}->${cAvg}    ${dAvg}`,
     );
   }
 
@@ -296,9 +299,12 @@ async function main(): Promise<void> {
         warnings.push(`${SUB_NAMES[s]} on ${label}: dSubOnly +${dSubOnly.toFixed(1)} x1e-5`);
       }
       const fmt = (x: number, w: number) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}`.padStart(w);
+      const bAvg = (bAbs / idx.length).toFixed(1).padStart(5);
+      const cAvg = (cAbs / idx.length).toFixed(1).padStart(5);
+      const dAvg = (dAbs / idx.length).toFixed(1).padStart(5);
       console.log(
-        `  ${SUB_NAMES[s].padEnd(10)} ${label.padEnd(16)}  ${fmt(dTot, 7)}   ${fmt(dSubOnly, 7)}    ${fmt(dRestOnly, 7)}` +
-          `   ${(bAbs / idx.length).toFixed(1).padStart(5)}->${(cAbs / idx.length).toFixed(1).padStart(5)}     ${(dAbs / idx.length).toFixed(1).padStart(5)}${tags}`,
+        `  ${SUB_NAMES[s].padEnd(10)} ${label.padEnd(16)}  ${fmt(dTot, 7)}   ${fmt(dSubOnly, 7)}` +
+          `    ${fmt(dRestOnly, 7)}   ${bAvg}->${cAvg}     ${dAvg}${tags}`,
       );
     }
   }
