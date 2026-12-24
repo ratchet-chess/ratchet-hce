@@ -746,7 +746,8 @@ export const BUDGET_FH_COUNT = 3;
 export const BUDGET_ALPHA_RAISE = 128;
 export const BUDGET_HIST_STEP = 192;
 export const BUDGET_NOISY_HIST_STEP = 128;
-export const BUDGET_HIST_MAX = 2;
+/** clamp on the 1/256-ply history budget adjustment (`budgetHistTerm`) */
+export const BUDGET_HIST_MAX = 512;
 /**
  * Continuous score-distance budget cost (Nalwald dbb8db6 search.nim futilityReduction, Nalwald 6d2023a search.nim;
  * rejected: depth-capped futility walls of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search bad-noisy

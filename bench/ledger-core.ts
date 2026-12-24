@@ -1176,7 +1176,7 @@ export class LedgerAccumulator {
       ? p.BUDGET_NOISY_BASE + ((p.BUDGET_NOISY_SCALE * this.budgetTbl.log2[j]) >> 8) - 256
       : p.BUDGET_BASE + ((p.BUDGET_RANK_SCALE * this.budgetTbl.log2[j]) >> 8) - 256;
     const tTtNoisy = !noisy && ttNoisy ? p.BUDGET_TT_NOISY : 0;
-    const histCap = p.BUDGET_HIST_MAX << 8;
+    const histCap = p.BUDGET_HIST_MAX;
     const histStep = noisy ? p.BUDGET_NOISY_HIST_STEP : p.BUDGET_HIST_STEP;
     const histTermCalc = Math.max(-histCap, Math.min(histCap, (histStep * hist) >> 8));
     const tHist = -histTermCalc;

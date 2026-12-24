@@ -490,9 +490,8 @@ function isRootSkipped(m: i32): bool {
 
 /** clamped 1/256-ply history budget adjustment from EMA-normalized `hNorm` */
 @inline export function budgetHistTerm(noisy: bool, hNorm: i32): i32 {
-  const cap = BUDGET_HIST_MAX << 8;
   const step = noisy ? BUDGET_NOISY_HIST_STEP : BUDGET_HIST_STEP;
-  return max(-cap, min(cap, (step * hNorm) >> 8));
+  return max(-BUDGET_HIST_MAX, min(BUDGET_HIST_MAX, (step * hNorm) >> 8));
 }
 
 /**
