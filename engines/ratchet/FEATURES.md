@@ -1046,6 +1046,8 @@ Used in: `params.ts` SE_DEPTH, SE_SEARCH_ADD, SE_DOUBLE_MARGIN, SE_TRIPLE_MARGIN
   shallower than the node.
 - 2023-03-16, Ethereal f71ac47 singularity: a TT move that is not singular, and whose TT score is at or below alpha, is
   searched a ply shallower.
+- 2025-11-16, Reckless 0d9ac304 search: when the excluded verification search clears beta, multicut returns a
+  depth-weighted fail-soft blend of the verification score and beta.
 - 2026-08-13, Weiss c735b8f AlphaBeta: a TT move that is not singular is searched a ply shallower at a cut node.
 - 2026-10-25, Clockwork 641d9f5 Worker::search: the singular search runs at half the depth.
 - 2026-10-26, Stash f91e750 search: the bar is the TT score less 10/16 per ply; a fail low by more than 14 at a non-PV

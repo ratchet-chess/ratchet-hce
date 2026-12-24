@@ -1659,8 +1659,11 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
           ext = !tNoisy && sBeta - sv > SE_TRIPLE_MARGIN ? 3 : 2;
           ssDouble[p + SS]++;
         } else ext = 1;
-      } else if (sBeta >= beta) {
-        // multicut: another move also clears beta
+      } else if (sv >= beta && abs(sv) < MATE_IN_MAX) {
+        // multicut: another move also clears beta; depth-weighted fail-soft blend (Reckless 0d9ac304 search;
+        // rejected: Hobbes 3d1c02ba search raw sv, Stormphrax 699662e3 search midpoint, and Stash f91e750
+        // search returning sBeta only when sBeta >= beta). Feature: Singular_Extensions.
+        const mcRet = abs(beta) < MATE_IN_MAX ? (sv * d + beta) / (d + 1) : sv;
         if (isDefined(STATS)) {
           logSingular(
             p, d, ttEntryDepth(tt), check, pvNode, cutNode, ttEntryPv(tt), tNoisy, true, 0, tScore, sBeta, sv,
@@ -1668,15 +1671,15 @@ export function search(alpha: i32, beta: i32, budget: i32, cutNode: bool): i32 {
           );
           if (!check) {
             const at = statGet(X_NODE + p);
-            if (at >= 0) statWord(at, 11, C_MULTICUT | preFlags | (sBeta << 16));
+            if (at >= 0) statWord(at, 11, C_MULTICUT | preFlags | (mcRet << 16));
             const pn = statGet(X_NODE_PRE_NODES + p);
             const ns = statGet(X_NODE_NMP_SCORE + p);
             logNodeExit(
-              p, 0, sBeta, 0, false, false, false, d, 0, C_MULTICUT, 0, staticEval, alpha, beta, nodeStart, pn, ns,
+              p, 0, mcRet, 0, false, false, false, d, 0, C_MULTICUT, 0, staticEval, alpha, beta, nodeStart, pn, ns,
             );
           }
         }
-        return sBeta;
+        return mcRet;
       } else if (tScore >= beta) {
         // negative extension
         ext = -1;

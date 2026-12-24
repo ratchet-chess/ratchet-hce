@@ -63,6 +63,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Glaurung | g071001 | g071001-src.tar.gz, a 2.0 beta, Wayback copy of glaurungchess.com: https://web.archive.org/web/20071001171551id_/http://www.glaurungchess.com/beta/g071001-src.tar.gz | sha256:4f939de16f4ce711a2ad556a5e94fa1f39dc1a74132c8eaa733ebb48fc8dd770 | - |
 | GNU Chess | 4.0.74 | gnuchess 4.0 patchlevel 74, Debian snapshot: https://snapshot.debian.org/file/deccaa10cbae3a5bec284b42a2e8356a4937b7c1 | sha256:809f047b1bcf0a41815f413531430e3bed51525faff35c9c3e3f81e2a140cd8b | - |
 | Halogen | 46826d5f | https://github.com/KierenP/Halogen | 46826d5fc2eb6aa5905ddacc0d503f1eb96708c9 | - |
+| Hobbes | 3d1c02ba | https://github.com/kelseyde/hobbes-chess-engine | 3d1c02bad4b5e3845637108242efba4df837cb79 | - |
 | Incipit | be29d4f | https://github.com/adamtwiss/incipit | be29d4f32f9abc720c92e0ef45dc5d318f85b808 | - |
 | Incipit | e1fe754 | https://github.com/adamtwiss/incipit | e1fe754c2da7dbd714a709e4f18b9d2cf9469972 | - |
 | IPPOLIT | 2009 | IPPOLIT.c, Wayback copy of ippolit.wikispaces.com; a disputed clone, assumed Rybka 3: https://web.archive.org/web/20100316040725id_/http://ippolit.wikispaces.com:80/file/view/IPPOLIT.c/74307253/IPPOLIT.c | sha256:f5ed3bbccae3a0eecea2d58b33d484074999848069516ede4c5d1f54351322d8 | - |
@@ -80,6 +81,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Nalwald | dbb8db6 | https://github.com/tsoj/Nalwald | dbb8db603b6ac6882dfb54b3230ec699b710ff8d | - |
 | Phalanx | XII | phalanx_12.orig.tar.gz, Debian snapshot: https://snapshot.debian.org/file/476fdfcdb5a1b45c3f1ba1509541c23088cccfa2 | sha256:16c1727e00265fccdf219afabd34be47425836333d1179e5a478ec686a56ff37 | - |
 | PlentyChess | 7cb061e0 | https://github.com/Yoshie2000/PlentyChess | 7cb061e0683f76d512b5effc24fc547d5b7f38fb | - |
+| Reckless | 0d9ac304 | https://github.com/codedeliveryservice/Reckless | 0d9ac30431dd648aefdce4a0e58062e8a0e90d15 | - |
 | Reckless | d14dc298 | https://github.com/codedeliveryservice/Reckless | d14dc298278f9d81405b3199bc2707220f3756f7 | - |
 | Sargon | 1978 | retro-sargon, Bill Forster's transcription of the 1978 listing: https://github.com/billforsternz/retro-sargon | a0be0d2936a7459970215bc43fbdc59f9682bd66 | - |
 | Starzix | 92f84f0 | https://github.com/zzzzz151/Starzix | 92f84f082f3258d72482ceac828a76bf1e2b82b7 | - |
@@ -171,6 +173,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | fca0a2dd | https://github.com/official-stockfish/Stockfish | fca0a2dd881e6bde0a01d3342dd385600e01730b | - |
 | Stormphrax | 50b7f891 | https://github.com/Ciekce/Stormphrax | 50b7f89110f08390903eba41bfe3a9da2e2f9538 | - |
 | Stormphrax | 54f892e3 | https://github.com/Ciekce/Stormphrax | 54f892e32233540b0d9450f7fc4c2c6b3957cefe | - |
+| Stormphrax | 699662e3 | https://github.com/Ciekce/Stormphrax | 699662e355152a38fda590b2bcc9ebd5b22a7c31 | - |
 | Tech II | 614 | chess2.614, the PDP-10/its repo at f2d00b83: https://raw.githubusercontent.com/PDP-10/its/f2d00b83d7405c647547eb82e284aa66f3e3da69/src/rg/chess2.614 | sha256:7950713c1c5516899aa509b99cd6923247c209d7a2bbeb09895b0820a3f17c89 | - |
 | Toga II | 1.2.1a | https://github.com/zwegner/toga-mp | 8d2be3a8319266cc88d6bd5b823317675afc92e6 | - |
 | Velvet | 478d191 | https://github.com/mhonert/velvet-chess | 478d1917de74cc8461cf4d57153f821e5a888fd9 | - |
