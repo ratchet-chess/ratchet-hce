@@ -27,6 +27,7 @@ import {
   F_OUTPOST_BISHOP,
   F_OUTPOST_KNIGHT,
   F_PASSED_ADVANCE,
+  F_PASSED_AHEAD_ENEMY,
   F_PASSED_DEFENDED_STOP_ATT,
   F_PASSED_DEFENDED_STOP_SAFE,
   F_PASSED_ENEMY_KING_AHEAD,
@@ -35,11 +36,13 @@ import {
   F_PASSED_MULTI_SPLIT,
   F_PASSED_OUR_KING,
   F_PASSED_OUR_KING_AHEAD,
+  F_PASSED_OUR_KING_PROMO,
   F_PASSED_OWN_BLOCKED,
   F_PASSED_ROOK_BEHIND,
   F_PASSED_SAFE_PATH,
   F_PASSED_SQUARE,
   F_PASSED_THEIR_KING,
+  F_PASSED_THEIR_KING_PROMO,
   F_PAWN_BACKWARD,
   F_PAWN_BACKWARD_OPEN,
   F_PAWN_BLOCKED_5,
@@ -55,6 +58,7 @@ import {
   F_PIECE_ENE_PAWN,
   F_PIECE_OWN_PAWN,
   F_ROOK_FILE,
+  F_ROOK_QUEEN_FILE,
   F_SHELTER,
   F_STORM,
   F_THREAT_MINOR_BY_KING,
@@ -384,8 +388,8 @@ function extractPawnsSide(
   }
 
   let passed: u64 = 0;
-  const ourKingRank = relRank(ourKing, us);
-  const theirKingRank = relRank(theirKing, us);
+  const ourKingBit = bit(ourKing);
+  const theirKingBit = bit(theirKing);
   b = ours;
   while (b) {
     const s = <i32>ctz(b);
@@ -394,12 +398,18 @@ function extractPawnsSide(
       const r = relRank(s, us);
       if (!(unchecked(SPAN[(us << 6) + s]) & theirs)) {
         if (r >= 1 && r <= 6) {
+          const rw = r - 1;
           const stopSq = us == 0 ? s + 8 : s - 8;
-          pushBoth(F_PAWN_PASSED + (r - 1), sign);
-          pushBoth(F_PASSED_OUR_KING + (r - 1), sign * min(distance(ourKing, stopSq), 5));
-          pushBoth(F_PASSED_THEIR_KING + (r - 1), sign * min(distance(theirKing, stopSq), 5));
-          if (ourKingRank > r) pushBoth(F_PASSED_OUR_KING_AHEAD, sign);
-          if (theirKingRank > r) pushBoth(F_PASSED_ENEMY_KING_AHEAD, sign);
+          pushBoth(F_PAWN_PASSED + rw, sign);
+          pushBoth(F_PASSED_OUR_KING + rw, sign * min(distance(ourKing, stopSq), 5));
+          pushBoth(F_PASSED_THEIR_KING + rw, sign * min(distance(theirKing, stopSq), 5));
+          if (rw) {
+            const promoSq = us == 0 ? 56 + (s & 7) : s & 7;
+            pushBoth(F_PASSED_OUR_KING_PROMO, sign * distance(ourKing, promoSq) * rw);
+            pushBoth(F_PASSED_THEIR_KING_PROMO, sign * distance(theirKing, promoSq) * rw);
+            if (ourKingBit & path) pushBoth(F_PASSED_OUR_KING_AHEAD, sign * rw);
+            if (theirKingBit & path) pushBoth(F_PASSED_ENEMY_KING_AHEAD, sign * rw);
+          }
         }
         passed |= bit(s);
       } else if (!(path & theirAtt & ~ourAtt) && !(path & theirAtt2 & ~ourAtt2)) {
@@ -529,6 +539,7 @@ function extractRooks(us: i32, occ: u64, ownP: i32, eneP: i32): void {
   const cnt = <i32>popcnt(pieces);
   pushBoth(F_PIECE_OWN_PAWN + 2, sign * cnt * ownP);
   pushBoth(F_PIECE_ENE_PAWN + 2, sign * cnt * eneP);
+  const eneQueens = unchecked(bb[t | QUEEN]);
   const seen = occ ^ (pieces | unchecked(bb[o | QUEEN]));
   const ownPawns = unchecked(bb[o | PAWN]);
   const theirPawns = unchecked(bb[t | PAWN]);
@@ -542,6 +553,7 @@ function extractRooks(us: i32, occ: u64, ownP: i32, eneP: i32): void {
       const open = (file & theirPawns) != 0 ? 0 : 1;
       pushBoth(F_ROOK_FILE + open, sign);
     }
+    if (file & eneQueens) pushBoth(F_ROOK_QUEEN_FILE, sign);
     const n = <i32>popcnt(att & mob);
     pushBoth(F_MOB_ROOK + n, sign);
     pieces &= pieces - 1;
@@ -579,6 +591,7 @@ function extractPassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
   const enemyNoPieces = (enemy ^ unchecked(bb[t | KING]) ^ unchecked(bb[t | PAWN])) == 0;
   const enemyToMove = side == them ? 1 : 0;
   const ownRooks = unchecked(bb[o | ROOK]);
+  const ownMajors = ownRooks | unchecked(bb[o | QUEEN]);
   const enemyMajors = unchecked(bb[t | ROOK]) | unchecked(bb[t | QUEEN]);
   let b = mine;
   do {
@@ -586,17 +599,30 @@ function extractPassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
     const here = bit(s);
     const stop = up(here, us);
     const r = relRank(s, us);
-    const cell = (((stop & occ) != 0 ? 0 : 2) + ((stop & theirAtt) != 0 ? 0 : 1)) * 8 + r;
+    const rw = r - 1;
+    const ahead = unchecked(FORWARD[(us << 6) + s]);
+    const behindFile = unchecked(FORWARD[(them << 6) + s]);
+    const behindOcc = behindFile & occ;
+    let clearOwnMaj = false;
+    let clearEneMaj = false;
+    if (behindOcc) {
+      const nearBit = bit(us == 0 ? 63 - <i32>clz(behindOcc) : <i32>ctz(behindOcc));
+      clearOwnMaj = (nearBit & ownMajors) != 0;
+      clearEneMaj = (nearBit & enemyMajors) != 0;
+    }
+    const stopTheirAtt = (stop & theirAtt) != 0 || clearEneMaj;
+    const cell = (((stop & occ) != 0 ? 0 : 2) + (stopTheirAtt ? 0 : 1)) * 8 + r;
     // row 0 (blocked and unsafe) is fixed at 0 in params.ts
     if (cell >= 8 && r >= 1 && r <= 6) pushBoth(F_PASSED_ADVANCE + cell, sign);
-    if (stop & occ) {
-      if (stop & unchecked(bb[o])) pushBoth(F_PASSED_OWN_BLOCKED, sign);
-    } else if (stop & ourAtt) {
-      pushBoth(stop & theirAtt ? F_PASSED_DEFENDED_STOP_ATT : F_PASSED_DEFENDED_STOP_SAFE, sign);
+    if (rw) {
+      if (stop & occ) {
+        if (stop & unchecked(bb[o])) pushBoth(F_PASSED_OWN_BLOCKED, sign * rw);
+      } else if ((stop & ourAtt) != 0 || clearOwnMaj) {
+        pushBoth(stopTheirAtt ? F_PASSED_DEFENDED_STOP_ATT : F_PASSED_DEFENDED_STOP_SAFE, sign * rw);
+      }
+      if ((ahead ^ stop) & enemy) pushBoth(F_PASSED_AHEAD_ENEMY, sign * rw);
+      if (!clearEneMaj && !((ahead | here) & (enemy | theirAtt))) pushBoth(F_PASSED_SAFE_PATH, sign * rw);
     }
-    const ahead = unchecked(FORWARD[(us << 6) + s]);
-    if (!((ahead | here) & (enemy | theirAtt))) pushBoth(F_PASSED_SAFE_PATH, sign);
-    const behindFile = unchecked(FORWARD[(them << 6) + s]);
     if (behindFile & ownRooks) pushBoth(F_PASSED_ROOK_BEHIND, sign);
     if (behindFile & enemyMajors) pushBoth(F_PASSED_ENEMY_ROOK_BEHIND, sign);
     if (enemyNoPieces) {

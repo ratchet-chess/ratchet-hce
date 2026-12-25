@@ -14,6 +14,7 @@
  */
 import { FILE_A, KING, PAWN } from "../../core/constants";
 import { bb } from "../../core/position";
+import { bit } from "../../core/tables";
 import { Z_PIECE } from "../../core/zobrist";
 import {
   PASSED_ENEMY_KING_AHEAD_EG,
@@ -26,8 +27,12 @@ import {
   PASSED_OUR_KING_AHEAD_MG,
   PASSED_OUR_KING_EG,
   PASSED_OUR_KING_MG,
+  PASSED_OUR_KING_PROMO_EG,
+  PASSED_OUR_KING_PROMO_MG,
   PASSED_THEIR_KING_EG,
   PASSED_THEIR_KING_MG,
+  PASSED_THEIR_KING_PROMO_EG,
+  PASSED_THEIR_KING_PROMO_MG,
   PAWN_BACKWARD_EG,
   PAWN_BACKWARD_MG,
   PAWN_BACKWARD_OPEN_EG,
@@ -413,11 +418,11 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
   }
 
   // passed pawns: most-advanced pawn on its file only (Stockfish f2430bf0, Fruit 2.1 pawn_comp_info; Weiss 2.0
-  // EvalPawns rear twin not taken), each passer's stop-square king distance capped at 5 plus king-ahead and
-  // multi-passer terms (Stockfish 15 evaluate.cpp passed, Ethereal 12.75 evaluatePassed, Weiss 2.0 EvalPassedPawns;
-  // Stash 37 evaluate_passed_pos 2-D table not taken). A candidate has its own table (Ethereal 12.75 evaluatePawns
-  // PawnCandidatePasser) and is not in the passed set (Stash 37 evaluate_passed,
-  // vendor/cpw/pages/Candidate_Passed_Pawn.wiki).
+  // EvalPawns rear twin not taken), each passer's stop-square king distance capped at 5, rank-scaled promotion-square
+  // king distance, file-specific king-on-ahead, and multi-passer terms (Stockfish 15 evaluate.cpp passed, Ethereal
+  // 12.75 evaluatePassed, Weiss 2.0 EvalPassedPawns; Stash 37 evaluate_passed_pos 2-D table and rank-only king-ahead
+  // checks not taken). A candidate has its own table (Ethereal 12.75 evaluatePawns PawnCandidatePasser) and is not in
+  // the passed set (Stash 37 evaluate_passed, vendor/cpw/pages/Candidate_Passed_Pawn.wiki).
   // Features: Passed_Pawn, Candidate_Passed_Pawn, King_Pawn_Tropism.
   const theirSpan = spanAt(them);
   const front = ours & ~rearFill(ours | theirs, us);
@@ -427,12 +432,13 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
   if (passed) {
     const ourDist = ourKing << 6;
     const theirDist = theirKing << 6;
-    const ourKingRank = relRank(ourKing, us);
-    const theirKingRank = relRank(theirKing, us);
+    const ourKingBit = bit(ourKing);
+    const theirKingBit = bit(theirKing);
     b = passed;
     do {
       const s = <i32>ctz(b);
       const r = relRank(s, us);
+      const rw = r - 1;
       const stopSq = us == 0 ? s + 8 : s - 8;
       const ourD = min(<i32>DIST[ourDist | stopSq], 5);
       const theirD = min(<i32>DIST[theirDist | stopSq], 5);
@@ -440,8 +446,15 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
         (cached ? PAWN_PASSED_S[r] : S(PAWN_PASSED_MG[r], PAWN_PASSED_EG[r])) +
         (cached ? PASSED_OUR_KING_S[r] : S(PASSED_OUR_KING_MG[r], PASSED_OUR_KING_EG[r])) * ourD +
         (cached ? PASSED_THEIR_KING_S[r] : S(PASSED_THEIR_KING_MG[r], PASSED_THEIR_KING_EG[r])) * theirD;
-      if (ourKingRank > r) pv += S(PASSED_OUR_KING_AHEAD_MG, PASSED_OUR_KING_AHEAD_EG);
-      if (theirKingRank > r) pv += S(PASSED_ENEMY_KING_AHEAD_MG, PASSED_ENEMY_KING_AHEAD_EG);
+      if (rw) {
+        const promoSq = us == 0 ? 56 + (s & 7) : s & 7;
+        const ahead = FORWARD[(us << 6) + s];
+        pv +=
+          S(PASSED_OUR_KING_PROMO_MG, PASSED_OUR_KING_PROMO_EG) * (<i32>DIST[ourDist | promoSq] * rw) +
+          S(PASSED_THEIR_KING_PROMO_MG, PASSED_THEIR_KING_PROMO_EG) * (<i32>DIST[theirDist | promoSq] * rw);
+        if (ourKingBit & ahead) pv += S(PASSED_OUR_KING_AHEAD_MG, PASSED_OUR_KING_AHEAD_EG) * rw;
+        if (theirKingBit & ahead) pv += S(PASSED_ENEMY_KING_AHEAD_MG, PASSED_ENEMY_KING_AHEAD_EG) * rw;
+      }
       v += pv;
       if (isDefined(STATS)) pk += pv;
       b &= b - 1;

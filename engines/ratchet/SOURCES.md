@@ -119,6 +119,7 @@ disputed clone's row says so; a citation of it names the program it is assumed t
 | Stockfish | 23493de0 | https://github.com/official-stockfish/Stockfish | 23493de08272226394fb69c4f31182b48b0e739e | - |
 | Stockfish | 314faa90 | https://github.com/official-stockfish/Stockfish | 314faa905a60962595d610c26727c4b603c6ed62 | - |
 | Stockfish | 31d4f0b7 | https://github.com/official-stockfish/Stockfish | 31d4f0b73430677e79873beef16830dc07857ddd | - |
+| Stockfish | 36e4a86c | https://github.com/official-stockfish/Stockfish | 36e4a86c08a4b79965d819b7893709245cad840a | - |
 | Stockfish | 3af083a7 | https://github.com/official-stockfish/Stockfish | 3af083a7cd9be1659f1d8a39a65e33b87608f762 | - |
 | Stockfish | 43e100ae | https://github.com/official-stockfish/Stockfish | 43e100ae06376d63461005422f26e5517db07c6d | - |
 | Stockfish | 45e5e65a | https://github.com/official-stockfish/Stockfish | 45e5e65a28ce7e304c279fabf5f8a83cced73013 | - |

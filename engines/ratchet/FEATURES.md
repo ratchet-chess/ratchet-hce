@@ -570,7 +570,7 @@ Used in: `history.ts` header; `movepick.ts` header; `search.ts` updateHistories,
 
 ## King_Pawn_Tropism
 <!-- used-in -->
-Used in: `params.ts` PASSED_OUR_KING_MG, PASSED_OUR_KING_AHEAD_MG; `pawns.ts` header, sideValue.
+Used in: `params.ts` PASSED_OUR_KING_MG, PASSED_OUR_KING_PROMO_MG, PASSED_OUR_KING_AHEAD_MG; `pawns.ts` header, sideValue.
 <!-- /used-in -->
 - 1977, Chess 4.6 EVPOSS MIN26 FKPTRP: in the endgame, a side gains by the enemy king's mean Manhattan distance to all
   the pawns.
@@ -837,7 +837,7 @@ Used in: `params.ts` THREAT_WEAK_PAWN_MG; `pieces.ts` threats.
 
 ## Passed_Pawn
 <!-- used-in -->
-Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, PASSED_MULTI_CONN_MG, (file), PASSED_ADVANCE_MG, PASSED_SAFE_PATH_MG, PASSED_OWN_BLOCKED_MG, PASSED_DEFENDED_STOP_SAFE_MG; `pawns.ts` header, sideValue; `pieces.ts` passers.
+Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, PASSED_MULTI_CONN_MG, (file), PASSED_ADVANCE_MG, PASSED_SAFE_PATH_MG, PASSED_OWN_BLOCKED_MG, PASSED_AHEAD_ENEMY_MG, PASSED_DEFENDED_STOP_SAFE_MG; `pawns.ts` header, sideValue; `pieces.ts` passers.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: passed pawns are one of the positional factors his
   evaluation weighs.
@@ -1002,7 +1002,7 @@ Used in: `params.ts` RFP_DEPTH; `search.ts` search.
 
 ## Rook_on_Open_File
 <!-- used-in -->
-Used in: `params.ts` ROOK_FILE_MG; `pieces.ts` rooks.
+Used in: `params.ts` ROOK_FILE_MG, ROOK_QUEEN_FILE_MG; `pieces.ts` rooks.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: a rook on an open or semi-open file, among the
   positional terms.
@@ -1010,8 +1010,12 @@ Used in: `params.ts` ROOK_FILE_MG; `pieces.ts` rooks.
   only when the enemy's front pawn there is vulnerable.
 - 2005-06-17, Fruit 2.1 eval.cpp eval_piece: a rook on a file with an own pawn −10, a semi-open file 0, an open file
   +10, in both phases. The readme thanks Vincent Diepeveen for the reminder to add it.
+- 2019-09-09, Stockfish 36e4a86c evaluate.cpp RookOnQueenFile: a bonus for a rook standing on the same file as the
+  enemy queen, open or closed.
 - 2020-10-09, Ethereal 12.75 evaluateRooks RookFile: one (middlegame, endgame) value for a semi-open file and one for
   an open file.
+- 2025-04-24, Stash 37 evaluate_rooks RookXrayQueen: a tapered bonus for a rook aligned with an enemy queen on the same
+  file.
 
 ## Rule_of_the_Square
 <!-- used-in -->

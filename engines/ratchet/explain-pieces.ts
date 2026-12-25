@@ -34,6 +34,7 @@ import {
   M_ROOK_BEHIND_PASSER,
   M_ROOK_BY_LESSER_THREAT,
   M_ROOK_OPEN_FILE,
+  M_ROOK_QUEEN_FILE,
   M_ROOK_SEMI_OPEN_FILE,
   M_SAFE_PASSER_PATH,
   M_UNSTOPPABLE_PASSER,
@@ -122,6 +123,8 @@ import {
   OUTPOST_KNIGHT_MG,
   PASSED_ADVANCE_EG,
   PASSED_ADVANCE_MG,
+  PASSED_AHEAD_ENEMY_EG,
+  PASSED_AHEAD_ENEMY_MG,
   PASSED_DEFENDED_STOP_ATT_EG,
   PASSED_DEFENDED_STOP_ATT_MG,
   PASSED_DEFENDED_STOP_SAFE_EG,
@@ -141,6 +144,8 @@ import {
   PIECE_OWN_PAWN_MG,
   ROOK_FILE_EG,
   ROOK_FILE_MG,
+  ROOK_QUEEN_FILE_EG,
+  ROOK_QUEEN_FILE_MG,
   SAFETY_ATTACK_EG,
   SAFETY_ATTACK_MG,
   SAFETY_BISHOP_EG,
@@ -369,12 +374,14 @@ function analyzeRooks(us: i32, occ: u64, ownP: i32, eneP: i32): void {
   let pieces = bb[o | ROOK];
   if (!pieces) return;
   const allR = pieces;
+  const eneQueens = bb[t | QUEEN];
   const ppMg = PIECE_OWN_PAWN_MG[2] * ownP + PIECE_ENE_PAWN_MG[2] * eneP;
   const ppEg = PIECE_OWN_PAWN_EG[2] * ownP + PIECE_ENE_PAWN_EG[2] * eneP;
   let cnt = 0;
   const seen = occ ^ (pieces | bb[o | QUEEN]);
   let openMask: u64 = 0, openMg = 0, openEg = 0;
   let semiMask: u64 = 0, semiMg = 0, semiEg = 0;
+  let qfMask: u64 = 0, qfMg = 0, qfEg = 0;
   do {
     const s = <i32>ctz(pieces);
     const b = bit(s);
@@ -399,6 +406,13 @@ function analyzeRooks(us: i32, occ: u64, ownP: i32, eneP: i32): void {
         tEg += ROOK_FILE_EG[1];
       }
     }
+    if (file & eneQueens) {
+      qfMask |= b;
+      qfMg += ROOK_QUEEN_FILE_MG;
+      qfEg += ROOK_QUEEN_FILE_EG;
+      tMg += ROOK_QUEEN_FILE_MG;
+      tEg += ROOK_QUEEN_FILE_EG;
+    }
     const n = <i32>popcnt(att & exMobArea[us]);
     const mMg = MOB_ROOK_MG[n];
     const mEg = MOB_ROOK_EG[n];
@@ -414,6 +428,7 @@ function analyzeRooks(us: i32, occ: u64, ownP: i32, eneP: i32): void {
   if (ppMg != 0 || ppEg != 0) addMotif(M_PIECE_PAWN_COUNT, us, T_ROOKS, allR, ppMg * cnt, ppEg * cnt);
   if (openMask) addMotif(M_ROOK_OPEN_FILE, us, T_ROOKS, openMask, openMg, openEg);
   if (semiMask) addMotif(M_ROOK_SEMI_OPEN_FILE, us, T_ROOKS, semiMask, semiMg, semiEg);
+  if (qfMask) addMotif(M_ROOK_QUEEN_FILE, us, T_ROOKS, qfMask, qfMg, qfEg);
 }
 
 function analyzeQueens(us: i32, occ: u64, ownP: i32, eneP: i32): void {
@@ -454,6 +469,8 @@ function analyzePassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
   const enemy = bb[t];
   const ourAtt = exAtt[us];
   const theirAtt = exAtt[them];
+  const ownMajors = bb[o | ROOK] | bb[o | QUEEN];
+  const enemyMajors = bb[t | ROOK] | bb[t | QUEEN];
   const enemyNoPieces = (enemy ^ bb[t | KING] ^ bb[t | PAWN]) == 0;
   const enemyToMove = side == them ? 1 : 0;
   let advMg = 0, advEg = 0;
@@ -467,36 +484,61 @@ function analyzePassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
     const s = <i32>ctz(b);
     const here = bit(s);
     const stop = up(here, us);
-    const cell = ((stop & occ ? 0 : 2) + (stop & theirAtt ? 0 : 1)) * 8 + relRank(s, us);
+    const r = relRank(s, us);
+    const rw = r - 1;
+    const ahead = FORWARD[(us << 6) + s];
+    const behindFile = FORWARD[(them << 6) + s];
+    const behindOcc = behindFile & occ;
+    let clearOwnMaj = false;
+    let clearEneMaj = false;
+    if (behindOcc) {
+      const nearBit = bit(us == 0 ? 63 - <i32>clz(behindOcc) : <i32>ctz(behindOcc));
+      clearOwnMaj = (nearBit & ownMajors) != 0;
+      clearEneMaj = (nearBit & enemyMajors) != 0;
+    }
+    const stopTheirAtt = (stop & theirAtt) != 0 || clearEneMaj;
+    const cell = ((stop & occ ? 0 : 2) + (stopTheirAtt ? 0 : 1)) * 8 + r;
     let tMg = PASSED_ADVANCE_MG[cell];
     let tEg = PASSED_ADVANCE_EG[cell];
     advMg += tMg;
     advEg += tEg;
-    if (stop & occ) {
-      if (stop & bb[o]) {
-        advMg += PASSED_OWN_BLOCKED_MG;
-        advEg += PASSED_OWN_BLOCKED_EG;
-        tMg += PASSED_OWN_BLOCKED_MG;
-        tEg += PASSED_OWN_BLOCKED_EG;
+    if (rw) {
+      if (stop & occ) {
+        if (stop & bb[o]) {
+          const bm = PASSED_OWN_BLOCKED_MG * rw;
+          const be = PASSED_OWN_BLOCKED_EG * rw;
+          advMg += bm;
+          advEg += be;
+          tMg += bm;
+          tEg += be;
+        }
+      } else if ((stop & ourAtt) != 0 || clearOwnMaj) {
+        const dm = (stopTheirAtt ? PASSED_DEFENDED_STOP_ATT_MG : PASSED_DEFENDED_STOP_SAFE_MG) * rw;
+        const de = (stopTheirAtt ? PASSED_DEFENDED_STOP_ATT_EG : PASSED_DEFENDED_STOP_SAFE_EG) * rw;
+        defMask |= here;
+        defMg += dm;
+        defEg += de;
+        tMg += dm;
+        tEg += de;
       }
-    } else if (stop & ourAtt) {
-      const dm = stop & theirAtt ? PASSED_DEFENDED_STOP_ATT_MG : PASSED_DEFENDED_STOP_SAFE_MG;
-      const de = stop & theirAtt ? PASSED_DEFENDED_STOP_ATT_EG : PASSED_DEFENDED_STOP_SAFE_EG;
-      defMask |= here;
-      defMg += dm;
-      defEg += de;
-      tMg += dm;
-      tEg += de;
+      if ((ahead ^ stop) & enemy) {
+        const am = PASSED_AHEAD_ENEMY_MG * rw;
+        const ae = PASSED_AHEAD_ENEMY_EG * rw;
+        advMg += am;
+        advEg += ae;
+        tMg += am;
+        tEg += ae;
+      }
+      if (!clearEneMaj && !((ahead | here) & (enemy | theirAtt))) {
+        const pm = PASSED_SAFE_PATH_MG * rw;
+        const pe = PASSED_SAFE_PATH_EG * rw;
+        pathMask |= here;
+        pathMg += pm;
+        pathEg += pe;
+        tMg += pm;
+        tEg += pe;
+      }
     }
-    const ahead = FORWARD[(us << 6) + s];
-    if (!((ahead | here) & (enemy | theirAtt))) {
-      pathMask |= here;
-      pathMg += PASSED_SAFE_PATH_MG;
-      pathEg += PASSED_SAFE_PATH_EG;
-      tMg += PASSED_SAFE_PATH_MG;
-      tEg += PASSED_SAFE_PATH_EG;
-    }
-    const behindFile = FORWARD[(them << 6) + s];
     if (behindFile & bb[o | ROOK]) {
       rbMask |= here;
       rbMg += PASSED_ROOK_BEHIND_MG;
@@ -504,7 +546,7 @@ function analyzePassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
       tMg += PASSED_ROOK_BEHIND_MG;
       tEg += PASSED_ROOK_BEHIND_EG;
     }
-    if (behindFile & (bb[t | ROOK] | bb[t | QUEEN])) {
+    if (behindFile & enemyMajors) {
       erbMask |= here;
       erbMg += PASSED_ENEMY_ROOK_BEHIND_MG;
       erbEg += PASSED_ENEMY_ROOK_BEHIND_EG;
@@ -513,7 +555,7 @@ function analyzePassers(us: i32, mine: u64, occ: u64, theirKing: i32): void {
     }
     if (enemyNoPieces) {
       const promoSq = us == 0 ? 56 + (s & 7) : s & 7;
-      if (min(5, 7 - relRank(s, us)) < <i32>DIST[(theirKing << 6) | promoSq] - enemyToMove) {
+      if (min(5, 7 - r) < <i32>DIST[(theirKing << 6) | promoSq] - enemyToMove) {
         sqMask |= here;
         sqEg += PASSED_SQUARE_EG;
         tEg += PASSED_SQUARE_EG;

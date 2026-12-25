@@ -363,6 +363,36 @@ const BINDINGS: PairBinding[] = [
     indexOffset: 0,
     expectedSign: 1,
   },
+  {
+    pair: ts.F_PASSED_OUR_KING_PROMO,
+    mgBlock: "PASSED_OUR_KING_PROMO_MG",
+    egBlock: "PASSED_OUR_KING_PROMO_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_THEIR_KING_PROMO,
+    mgBlock: "PASSED_THEIR_KING_PROMO_MG",
+    egBlock: "PASSED_THEIR_KING_PROMO_EG",
+    count: 1,
+    indexOffset: 0,
+  },
+  {
+    pair: ts.F_PASSED_AHEAD_ENEMY,
+    mgBlock: "PASSED_AHEAD_ENEMY_MG",
+    egBlock: "PASSED_AHEAD_ENEMY_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: -1,
+  },
+  {
+    pair: ts.F_ROOK_QUEEN_FILE,
+    mgBlock: "ROOK_QUEEN_FILE_MG",
+    egBlock: "ROOK_QUEEN_FILE_EG",
+    count: 1,
+    indexOffset: 0,
+    expectedSign: 1,
+  },
 ];
 
 /** parent weight slot for hierarchical eval-term blocks (shelter, storm, mobility), or -1 */

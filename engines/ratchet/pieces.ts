@@ -49,6 +49,8 @@ import {
   OUTPOST_KNIGHT_MG,
   PASSED_ADVANCE_EG,
   PASSED_ADVANCE_MG,
+  PASSED_AHEAD_ENEMY_EG,
+  PASSED_AHEAD_ENEMY_MG,
   PASSED_DEFENDED_STOP_ATT_EG,
   PASSED_DEFENDED_STOP_ATT_MG,
   PASSED_DEFENDED_STOP_SAFE_EG,
@@ -68,6 +70,8 @@ import {
   PIECE_OWN_PAWN_MG,
   ROOK_FILE_EG,
   ROOK_FILE_MG,
+  ROOK_QUEEN_FILE_EG,
+  ROOK_QUEEN_FILE_MG,
   SAFETY_ATTACK_EG,
   SAFETY_ATTACK_MG,
   SAFETY_BISHOP_EG,
@@ -408,8 +412,9 @@ export let kingSafetyEg = 0;
 
 /**
  * Rooks, seeing through own rooks and queens (Ethereal 12.75 evaluateRooks):
- * file terms Ethereal 12.75 RookFile and mobility Stash 37. Rejected: Stash 37 RookXrayQueen,
- * RookTrapped and RookBuried (subsumed by king-bucketed PSQTs and piece-pawn tables).
+ * file terms Ethereal 12.75 RookFile, enemy-queen file alignment Stockfish 36e4a86c RookOnQueenFile / Stash 37
+ * RookXrayQueen, and mobility Stash 37. Rejected: Stash 37 RookTrapped and RookBuried, same-rank connected rooks,
+ * open-file doubled rooks, and 7th-rank bonuses (subsumed by king-bucketed PSQTs, mobility, piece-pawn, and PP_REL).
  * Features: Material, Rook_on_Open_File, Mobility, King_Safety#Attacking_King_Zone.
  */
 @inline function rooks(cached: bool, us: i32, occ: u64, ownP: i32, eneP: i32): i32 {
@@ -418,6 +423,7 @@ export let kingSafetyEg = 0;
   attackedBy[o | ROOK] = 0;
   let pieces = bb[o | ROOK];
   if (!pieces) return 0;
+  const eneQueens = bb[t | QUEEN];
   const seen = occ ^ (pieces | bb[o | QUEEN]);
   let v =
     ((cached ? PIECE_OWN_PAWN_S[2] : S(PIECE_OWN_PAWN_MG[2], PIECE_OWN_PAWN_EG[2])) * ownP +
@@ -432,6 +438,7 @@ export let kingSafetyEg = 0;
       const open = file & bb[t | PAWN] ? 0 : 1;
       v += cached ? ROOK_FILE_S[open] : S(ROOK_FILE_MG[open], ROOK_FILE_EG[open]);
     }
+    if (file & eneQueens) v += S(ROOK_QUEEN_FILE_MG, ROOK_QUEEN_FILE_EG);
     const n = <i32>popcnt(att & mobility[us]);
     const mob = cached ? MOB_ROOK_S[n] : S(MOB_ROOK_MG[n], MOB_ROOK_EG[n]);
     v += mob;
@@ -595,10 +602,11 @@ function kingSafetyAttack(
 // ---------------------------------------------------------------- passed pawns
 
 /**
- * Each passer's room to advance (Ethereal 12.75 evaluatePassed), own-blocked and
- * free-stop-gated defended stop square (Stockfish 15 evaluate.cpp passed), rook behind
- * (Weiss c735b8f EvalPassedPawns), enemy major behind (Sirius idea, no constants taken),
- * and rule of the square (Weiss 3e95de9 PassedSquare, vendor/cpw/pages/Rule_of_the_Square.wiki).
+ * Each passer's room to advance (Ethereal 12.75 evaluatePassed), rank-scaled own-blocked, ahead-enemy,
+ * and X-ray-aware stop/path control from the nearest clear behind major via clz/ctz (Stockfish 15 evaluate.cpp
+ * passed defendedSquares/unsafeSquares/forward_file_bb, Arasan 1.0 ROOK_BEHIND_PP), rook behind (Weiss c735b8f
+ * EvalPassedPawns), enemy major behind (Sirius idea, no constants taken), and rule of the square (Weiss 3e95de9
+ * PassedSquare, vendor/cpw/pages/Rule_of_the_Square.wiki). Rejected: extra rookAttacks calls inside the passer loop.
  * Features: Passed_Pawn, Tarrasch_Rule, Rule_of_the_Square.
  */
 @inline function passers(cached: bool, us: i32, mine: u64, occ: u64, theirKing: i32): i32 {
@@ -608,6 +616,9 @@ function kingSafetyAttack(
   const enemy = bb[t];
   const ourAtt = attacked[us];
   const theirAtt = attacked[them];
+  const ownMajors = bb[o | ROOK] | bb[o | QUEEN];
+  const enemyMajors = bb[t | ROOK] | bb[t | QUEEN];
+  const majors = ownMajors | enemyMajors;
   const enemyNoPieces = (enemy ^ bb[t | KING] ^ bb[t | PAWN]) == 0;
   const enemyToMove = side == them ? 1 : 0;
   let v = 0;
@@ -616,22 +627,39 @@ function kingSafetyAttack(
     const s = <i32>ctz(b);
     const here = bit(s);
     const stop = up(here, us);
-    const cell = ((stop & occ ? 0 : 2) + (stop & theirAtt ? 0 : 1)) * 8 + relRank(s, us);
-    v += cached ? PASSED_ADVANCE_S[cell] : S(PASSED_ADVANCE_MG[cell], PASSED_ADVANCE_EG[cell]);
-    if (stop & occ) {
-      if (stop & bb[o]) v += S(PASSED_OWN_BLOCKED_MG, PASSED_OWN_BLOCKED_EG);
-    } else if (stop & ourAtt) {
-      if (stop & theirAtt) v += S(PASSED_DEFENDED_STOP_ATT_MG, PASSED_DEFENDED_STOP_ATT_EG);
-      else v += S(PASSED_DEFENDED_STOP_SAFE_MG, PASSED_DEFENDED_STOP_SAFE_EG);
-    }
+    const r = relRank(s, us);
+    const rw = r - 1;
     const ahead = FORWARD[(us << 6) + s];
-    if (!((ahead | here) & (enemy | theirAtt))) v += S(PASSED_SAFE_PATH_MG, PASSED_SAFE_PATH_EG);
     const behindFile = FORWARD[(them << 6) + s];
-    if (behindFile & bb[o | ROOK]) v += S(PASSED_ROOK_BEHIND_MG, PASSED_ROOK_BEHIND_EG);
-    if (behindFile & (bb[t | ROOK] | bb[t | QUEEN])) v += S(PASSED_ENEMY_ROOK_BEHIND_MG, PASSED_ENEMY_ROOK_BEHIND_EG);
+    const behindMaj = behindFile & majors;
+    let clearOwnMaj = false;
+    let clearEneMaj = false;
+    if (behindMaj) {
+      const behindOcc = behindFile & occ;
+      const nearBit = bit(us == 0 ? 63 - <i32>clz(behindOcc) : <i32>ctz(behindOcc));
+      clearOwnMaj = (nearBit & ownMajors) != 0;
+      clearEneMaj = (nearBit & enemyMajors) != 0;
+      if (behindMaj & bb[o | ROOK]) v += S(PASSED_ROOK_BEHIND_MG, PASSED_ROOK_BEHIND_EG);
+      if (behindMaj & enemyMajors) v += S(PASSED_ENEMY_ROOK_BEHIND_MG, PASSED_ENEMY_ROOK_BEHIND_EG);
+    }
+    const stopTheirAtt = (stop & theirAtt) != 0 || clearEneMaj;
+    const cell = ((stop & occ ? 0 : 2) + (stopTheirAtt ? 0 : 1)) * 8 + r;
+    v += cached ? PASSED_ADVANCE_S[cell] : S(PASSED_ADVANCE_MG[cell], PASSED_ADVANCE_EG[cell]);
+    if (rw) {
+      if (stop & occ) {
+        if (stop & bb[o]) v += S(PASSED_OWN_BLOCKED_MG, PASSED_OWN_BLOCKED_EG) * rw;
+      } else if ((stop & ourAtt) != 0 || clearOwnMaj) {
+        if (stopTheirAtt) v += S(PASSED_DEFENDED_STOP_ATT_MG, PASSED_DEFENDED_STOP_ATT_EG) * rw;
+        else v += S(PASSED_DEFENDED_STOP_SAFE_MG, PASSED_DEFENDED_STOP_SAFE_EG) * rw;
+      }
+      if ((ahead ^ stop) & enemy) v += S(PASSED_AHEAD_ENEMY_MG, PASSED_AHEAD_ENEMY_EG) * rw;
+      if (!clearEneMaj && !((ahead | here) & (enemy | theirAtt))) {
+        v += S(PASSED_SAFE_PATH_MG, PASSED_SAFE_PATH_EG) * rw;
+      }
+    }
     if (enemyNoPieces) {
       const promoSq = us == 0 ? 56 + (s & 7) : s & 7;
-      if (min(5, 7 - relRank(s, us)) < <i32>DIST[(theirKing << 6) | promoSq] - enemyToMove) v += S(0, PASSED_SQUARE_EG);
+      if (min(5, 7 - r) < <i32>DIST[(theirKing << 6) | promoSq] - enemyToMove) v += S(0, PASSED_SQUARE_EG);
     }
     b &= b - 1;
   } while (b);

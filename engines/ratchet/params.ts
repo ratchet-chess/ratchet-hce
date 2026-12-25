@@ -11,8 +11,8 @@
 // ---------------------------------------------------------------- eval
 
 /** material by piece type (none, P, N, B, R, Q, K), middlegame and endgame; single material anchor */
-export const MAT_MG: StaticArray<i32> = [0, 95, 461, 603, 681, 1213, 0];
-export const MAT_EG: StaticArray<i32> = [0, 315, 824, 958, 1549, 2614, 0];
+export const MAT_MG: StaticArray<i32> = [0, 90, 460, 602, 677, 1235, 0];
+export const MAT_EG: StaticArray<i32> = [0, 317, 824, 958, 1552, 2650, 0];
 
 /**
  * The side to move's bonus, added as a (middlegame, endgame) pair before the
@@ -48,24 +48,24 @@ export const KPK_KING = 2;
 // the first row. Non-king piece-square tables are horizontally mirrored and king-bucketed
 // in psq-tables.ts.
 export const KING_MG: StaticArray<i32> = [
-  -62, -42, 15, -5, 65,  11,  -23,  -31,
-   -5,  12,  57, 79, 89,   54,  20,  14,
-   68,   60,   102, 100,  114,  99,  84,  72,
-   47,  30, 76, 81, 91, 62,  60,  62,
-    39, 54, 66, 80, 24,  49,   51,   38,
-  86, 91, 139, 57, 44, 111,   120, 52,
-   -39, -38, 5, -37, -36, 22,   -25,  -48,
-  -203,  -240, -142,  -204,  -206,  -136,  -210,  -195,
+  -60, -38, 24, 9, 77,  18,  -22,  -31,
+   0,  16,  66, 94, 101,   62,  21,  14,
+   69,   63,   111, 114,  125,  106,  84,  71,
+   51,  31, 82, 91, 102, 68,  60,  63,
+    42, 52, 76, 91, 36,  53,   45,   39,
+  97, 95, 144, 67, 51, 111,   121, 52,
+   -41, -37, 22, -30, -29, 26,   -34,  -55,
+  -201,  -246, -136,  -200,  -207,  -140,  -207,  -192,
 ];
 export const KING_EG: StaticArray<i32> = [
-     16,  -21,   57,   92,    29,   34,   -22,   2,
-   -1,  -4,   66,    71,   82,    49,     -4,   -13,
-   12,  10,   70,    76,   77,    59,   0,   8,
-   65,  79,   126,   130,   139,   131,  54,    36,
-   99,  94,   148,   142,   207,   153,   103,    90,
-   63,  80,   91,   132,    164,   105,   70,    99,
-  89,  134,    135,  154,  172,  122,  142,  106,
-  138,  211,   231,  171,  202,  217,  195, 124,
+     16,  -14,   54,   95,    29,   31,   -18,   -1,
+   0,  4,   63,    76,   84,    48,     0,   -12,
+   20,  19,   68,    79,   79,    59,   6,   12,
+   71,  91,   127,   136,   140,   132,  61,    41,
+   107,  107,   144,   148,   208,   156,   114,    95,
+   64,  89,   91,   137,    170,   110,   78,    104,
+  97,  140,    122,  160,  174,  123,  148,  115,
+  145,  229,   229,  179,  209,  224,  204, 127,
 ];
 
 // ---------------------------------------------------------------- pawns
@@ -83,13 +83,13 @@ export const PAWN_BACKWARD_OPEN_MG = -13;
 export const PAWN_BACKWARD_OPEN_EG = -30;
 /** a pawn with a friendly pawn directly behind it, Stash 37 DoubledPenalty. Feature: Doubled_Pawn. */
 export const PAWN_DOUBLED_MG = -14;
-export const PAWN_DOUBLED_EG = -39;
+export const PAWN_DOUBLED_EG = -40;
 /**
  * A pawn with a friendly pawn two ranks behind it, Weiss 4024a5e PawnDoubled2;
  * Lynx 8940a21e file-indexed table not taken. Feature: Doubled_Pawn.
  */
 export const PAWN_DOUBLED2_MG = -8;
-export const PAWN_DOUBLED2_EG = -10;
+export const PAWN_DOUBLED2_EG = -11;
 /** an isolated pawn on a file an enemy pawn closes, Stash 37 IsolatedPenalty. Feature: Isolated_Pawn. */
 export const PAWN_ISOLATED_MG = 2;
 export const PAWN_ISOLATED_EG = -37;
@@ -103,62 +103,75 @@ export const PAWN_ISOLATED_OPEN_EG = -50;
  * A pawn rammed against an enemy pawn on relative ranks 5 and 6,
  * Stockfish 7225d254 BlockedPawn. Feature: Pawn_Rams_(Bitboards).
  */
-export const PAWN_BLOCKED_5_MG = -3;
-export const PAWN_BLOCKED_5_EG = -19;
-export const PAWN_BLOCKED_6_MG = 18;
-export const PAWN_BLOCKED_6_EG = -41;
+export const PAWN_BLOCKED_5_MG = -2;
+export const PAWN_BLOCKED_5_EG = -20;
+export const PAWN_BLOCKED_6_MG = 17;
+export const PAWN_BLOCKED_6_EG = -43;
 /**
  * A passed pawn by relative rank: no enemy pawn ahead on its file or the next;
  * Stash 37 PassedBonus. Feature: Passed_Pawn.
  */
-export const PAWN_PASSED_MG: StaticArray<i32> = [0, -53, -49, -30, 20, -12, 19, 0];
-export const PAWN_PASSED_EG: StaticArray<i32> = [0, -17, 11, 35, 47, 14, 55, 0];
+export const PAWN_PASSED_MG: StaticArray<i32> = [0, -73, -46, -17, 36, -3, 25, 0];
+export const PAWN_PASSED_EG: StaticArray<i32> = [0, -20, 19, 45, 51, 13, 51, 0];
 /**
  * A candidate by relative rank: not passed, no enemy pawn ahead on its file,
  * and every square of its path an enemy pawn attacks is attacked as often by
  * its own; seeded from Ethereal 12.75 PawnCandidatePasser at its PawnValue 82.
  * Feature: Candidate_Passed_Pawn.
  */
-export const PAWN_CANDIDATE_MG: StaticArray<i32> = [0, -7, -11, -2, -5, 27, 0, 0];
-export const PAWN_CANDIDATE_EG: StaticArray<i32> = [0, -4, 5, 14, 35, -15, 0, 0];
+export const PAWN_CANDIDATE_MG: StaticArray<i32> = [0, -7, -11, -2, -5, 23, 0, 0];
+export const PAWN_CANDIDATE_EG: StaticArray<i32> = [0, -4, 5, 14, 37, -10, 0, 0];
 /**
  * A pawn with a friendly pawn beside it on the next file, by relative rank;
  * Stash 37 PhalanxBonus. Feature: Connected_Pawns.
  */
-export const PAWN_PHALANX_MG: StaticArray<i32> = [0, 16, 27, 28, 36, 113, 253, 0];
-export const PAWN_PHALANX_EG: StaticArray<i32> = [0, -7, 3, 23, 61, 185, 502, 0];
+export const PAWN_PHALANX_MG: StaticArray<i32> = [0, 16, 27, 28, 36, 115, 238, 0];
+export const PAWN_PHALANX_EG: StaticArray<i32> = [0, -7, 3, 22, 56, 170, 477, 0];
 /**
  * A pawn defending a friendly pawn, by the defender's relative rank;
  * Stash 37 DefenderBonus. Feature: Connected_Pawns.
  */
-export const PAWN_DEFENDER_MG: StaticArray<i32> = [0, 3, -5, 5, 36, 122, 0, 0];
-export const PAWN_DEFENDER_EG: StaticArray<i32> = [0, -3, 11, 34, 64, 153, 0, 0];
+export const PAWN_DEFENDER_MG: StaticArray<i32> = [0, 3, -5, 5, 36, 124, 0, 0];
+export const PAWN_DEFENDER_EG: StaticArray<i32> = [0, -3, 11, 35, 65, 154, 0, 0];
 /**
  * A passed pawn, per step of its stop square's distance (capped at 5) from its own king, by relative rank
  * (Stockfish 15 evaluate.cpp passed king_proximity, Weiss 2.0 EvalPassedPawns, Ethereal 12.75 evaluatePassed).
  * Rejected: uncapped distance to the pawn square itself and Stash 37's 2-D PassedOurKingDistance table.
  * Feature: King_Pawn_Tropism.
  */
-export const PASSED_OUR_KING_MG: StaticArray<i32> = [0, 1, 4, 2, -3, 14, 23, 0];
-export const PASSED_OUR_KING_EG: StaticArray<i32> = [0, -1, -9, -14, -15, -22, -54, 0];
+export const PASSED_OUR_KING_MG: StaticArray<i32> = [0, 1, 5, 2, -4, 14, 23, 0];
+export const PASSED_OUR_KING_EG: StaticArray<i32> = [0, -1, -9, -9, -2, -3, -35, 0];
 /** the same from the enemy king */
-export const PASSED_THEIR_KING_MG: StaticArray<i32> = [0, 8, 6, 6, 4, 6, -3, 0];
-export const PASSED_THEIR_KING_EG: StaticArray<i32> = [0, 3, 5, 12, 23, 62, 86, 0];
+export const PASSED_THEIR_KING_MG: StaticArray<i32> = [0, 11, 6, 6, 5, 8, 1, 0];
+export const PASSED_THEIR_KING_EG: StaticArray<i32> = [0, 1, 5, 10, 16, 50, 75, 0];
 /**
- * Own or enemy king standing strictly ahead of a passed pawn's rank (vendor/cpw/pages/Passed_Pawn.wiki).
- * Rejected: Stockfish 15's separate distance term to blockSq + push and rank-indexed ahead arrays (sparse on rank 7);
- * Weiss 2.0 omits an ahead indicator. Feature: King_Pawn_Tropism.
+ * A passed pawn, per step of its promotion square's distance from each king scaled by (r - 1)
+ * (Stockfish 15 evaluate.cpp passed king_proximity, Ethereal 12.75 evaluatePassed,
+ * vendor/cpw/pages/King_Pawn_Tropism.wiki). Rejected: uncapping stop-square distance above 5
+ * (misses escorting ahead of the pawn vs trailing behind it) and 12-entry rank arrays (rank-7 sparsity).
+ * Feature: King_Pawn_Tropism.
  */
-export const PASSED_OUR_KING_AHEAD_MG = -14;
-export const PASSED_OUR_KING_AHEAD_EG = 25;
-export const PASSED_ENEMY_KING_AHEAD_MG = 4;
-export const PASSED_ENEMY_KING_AHEAD_EG = -16;
+export const PASSED_OUR_KING_PROMO_MG = 0;
+export const PASSED_OUR_KING_PROMO_EG = -4;
+export const PASSED_THEIR_KING_PROMO_MG = -1;
+export const PASSED_THEIR_KING_PROMO_EG = 3;
+/**
+ * Own or enemy king standing directly on a passed pawn's forward file (`ahead`), scaled by (r - 1)
+ * (Stockfish 15 evaluate.cpp passed forward_file_bb, vendor/cpw/pages/Passed_Pawn.wiki).
+ * Rejected: rank-only king-ahead checks (conflates off-file escorting kings with own kings trapping
+ * the passer on its own file) and rank-indexed ahead arrays (sparse on rank 7); Weiss 2.0 omits it.
+ * Feature: King_Pawn_Tropism.
+ */
+export const PASSED_OUR_KING_AHEAD_MG = -13;
+export const PASSED_OUR_KING_AHEAD_EG = -2;
+export const PASSED_ENEMY_KING_AHEAD_MG = -8;
+export const PASSED_ENEMY_KING_AHEAD_EG = 3;
 /**
  * Multiple passed pawns on one side, split by adjacent-file (connected) vs non-adjacent (split) files
  * (vendor/cpw/pages/Passed_Pawn.wiki, Ethereal 12.75 evaluatePassed). Rejected: rank-indexed connected-passer
  * tables (Stockfish 15 evaluate.cpp passed), which overlap PAWN_PHALANX and PAWN_DEFENDER. Feature: Passed_Pawn.
  */
-export const PASSED_MULTI_CONN_MG = -7;
+export const PASSED_MULTI_CONN_MG = -8;
 export const PASSED_MULTI_CONN_EG = 54;
 export const PASSED_MULTI_SPLIT_MG = 3;
 export const PASSED_MULTI_SPLIT_EG = 16;
@@ -195,71 +208,71 @@ export const SCALE_PER_PAWN = 13;
  * Stockfish 15 material.cpp QuadraticOurs/QuadraticTheirs, vendor/cpw/pages/Material.wiki). Rejected: Stockfish 15's
  * full non-pawn quadratic imbalance matrix and Stash 37's total-pawn-only ClosedPosKnight scalar. Feature: Material.
  */
-export const PIECE_OWN_PAWN_MG: StaticArray<i32> = [15, 22, -7, -53];
-export const PIECE_OWN_PAWN_EG: StaticArray<i32> = [32, 33, 55, 105];
-export const PIECE_ENE_PAWN_MG: StaticArray<i32> = [-2, -2, -11, -30];
-export const PIECE_ENE_PAWN_EG: StaticArray<i32> = [29, 40, 45, 119];
+export const PIECE_OWN_PAWN_MG: StaticArray<i32> = [15, 22, -7, -51];
+export const PIECE_OWN_PAWN_EG: StaticArray<i32> = [32, 33, 55, 108];
+export const PIECE_ENE_PAWN_MG: StaticArray<i32> = [-3, -2, -12, -27];
+export const PIECE_ENE_PAWN_EG: StaticArray<i32> = [29, 40, 45, 123];
 
 /** mobility by count, Stash 37 KnightMobility, BishopMobility, RookMobility and QueenMobility. Feature: Mobility. */
 export const MOB_KNIGHT_MG: StaticArray<i32> = [
   -75, -43, -20, -3, 9, 19, 29, 38,
-  46,
+  47,
 ];
 export const MOB_KNIGHT_EG: StaticArray<i32> = [
-  -101, -57, -19, 5, 21, 34, 39, 41,
-  37,
+  -103, -59, -21, 4, 21, 34, 40, 43,
+  39,
 ];
 export const MOB_BISHOP_MG: StaticArray<i32> = [
-  -37, -21, -11, -6, -1, 3, 6, 8,
-  10, 11, 12, 11, 9, 6,
+  -37, -21, -12, -6, -1, 3, 6, 7,
+  9, 11, 12, 11, 9, 6,
 ];
 export const MOB_BISHOP_EG: StaticArray<i32> = [
-  -60, -32, -9, 6, 14, 21, 22, 20,
+  -60, -32, -10, 5, 14, 20, 22, 20,
   17, 11, 6, 1, -5, -11,
 ];
 export const MOB_ROOK_MG: StaticArray<i32> = [
-  -67, -31, -7, -1, 3, 4, 7, 7,
-  11, 12, 12, 11, 11, 14, 13,
+  -67, -31, -7, -1, 3, 5, 7, 7,
+  11, 12, 12, 11, 11, 13, 13,
 ];
 export const MOB_ROOK_EG: StaticArray<i32> = [
-  -133, -94, -58, -31, -11, 2, 14, 22,
-  28, 33, 39, 45, 47, 50, 48,
+  -133, -94, -59, -31, -11, 2, 13, 22,
+  28, 33, 39, 45, 47, 50, 49,
 ];
 export const MOB_QUEEN_MG: StaticArray<i32> = [
   -31, -23, -15, -10, -5, -3, -2, 0,
   2, 2, 3, 4, 5, 6, 7, 8,
-  9, 11, 16, 20, 22, 21, 16, 9,
+  9, 11, 16, 20, 21, 21, 16, 8,
   -1, -11, -23, -35,
 ];
 export const MOB_QUEEN_EG: StaticArray<i32> = [
-  -158, -128, -98, -68, -40, -12, 12, 32,
-  48, 58, 66, 72, 77, 80, 83, 81,
-  76, 68, 56, 41, 24, 6, -14, -34,
-  -53, -72, -92, -111,
+  -161, -131, -101, -71, -42, -14, 10, 30,
+  46, 56, 65, 71, 76, 78, 81, 80,
+  76, 67, 56, 42, 26, 8, -11, -30,
+  -49, -68, -87, -106,
 ];
 /** outposts by [outside file][pawn-defended], Ethereal 12.75 KnightOutpost and BishopOutpost. Feature: Outposts. */
 export const OUTPOST_KNIGHT_MG: StaticArray<i32> = [
-  -2, 13, 26, 32,
+  -1, 13, 27, 33,
 ];
 export const OUTPOST_KNIGHT_EG: StaticArray<i32> = [
-  -12, 1, 2, 9,
+  -12, 0, 1, 9,
 ];
 export const OUTPOST_BISHOP_MG: StaticArray<i32> = [
-  3, 22, 3, 34,
+  3, 22, 2, 34,
 ];
 export const OUTPOST_BISHOP_EG: StaticArray<i32> = [
-  -9, 1, -2, 9,
+  -9, 1, -2, 8,
 ];
 /**
  * A minor directly behind any pawn, Ethereal 12.75 KnightBehindPawn and
  * BishopBehindPawn. Feature: Minor_Behind_Pawn.
  */
-export const BEHIND_KNIGHT_MG = 8;
+export const BEHIND_KNIGHT_MG = 9;
 export const BEHIND_KNIGHT_EG = 28;
 export const BEHIND_BISHOP_MG = 14;
 export const BEHIND_BISHOP_EG = 20;
 /** the bishop pair, Ethereal 12.75 BishopPair. Feature: Bishop_Pair. */
-export const BISHOP_PAIR_MG = 25;
+export const BISHOP_PAIR_MG = 24;
 export const BISHOP_PAIR_EG = 103;
 /**
  * A bishop that sees both center squares from a long diagonal, Ethereal 12.75
@@ -269,26 +282,33 @@ export const BISHOP_LONG_MG = 25;
 export const BISHOP_LONG_EG = 64;
 /** per own pawn on the bishop's color, Laser 1.7 BISHOP_PAWN_COLOR_PENALTY. Feature: Bad_Bishop. */
 export const BISHOP_PAWNS_MG = -11;
-export const BISHOP_PAWNS_EG = -10;
+export const BISHOP_PAWNS_EG = -9;
 /** per rammed own pawn on the bishop's color, Laser 1.7 BISHOP_RAMMED_PAWN_COLOR_PENALTY. Feature: Bad_Bishop. */
 export const BISHOP_RAMMED_MG = -5;
-export const BISHOP_RAMMED_EG = -20;
+export const BISHOP_RAMMED_EG = -21;
 /**
  * Same-color own pawns times central blocked own pawns, Weiss 11a0f72
  * BishopBadP (CPW Bad_Bishop). Feature: Bad_Bishop.
  */
 export const BISHOP_BAD_PAWNS_MG = 0;
-export const BISHOP_BAD_PAWNS_EG = -1;
+export const BISHOP_BAD_PAWNS_EG = -2;
 /** enemy pawns on a bishop's empty-board diagonals, Stockfish a91cb9fc BishopXRayPawns. Feature: Bishop_X-Ray_Pawns. */
 export const BISHOP_XRAY_PAWNS_MG = -16;
 export const BISHOP_XRAY_PAWNS_EG = -8;
 /** a rook on a semi-open and an open file, Ethereal 12.75 RookFile. Feature: Rook_on_Open_File. */
 export const ROOK_FILE_MG: StaticArray<i32> = [
-  11, 21,
+  11, 22,
 ];
 export const ROOK_FILE_EG: StaticArray<i32> = [
-  11, 8,
+  9, 10,
 ];
+/**
+ * A rook aligned with an enemy queen on the same file, open or closed (Stockfish 36e4a86c RookOnQueenFile,
+ * Stash 37 RookXrayQueen, vendor/cpw/pages/Evaluation_of_Pieces.wiki). Rejected: Stockfish 11's inclusion
+ * of own queen on the same file and open-file-only queen alignment. Feature: Rook_on_Open_File.
+ */
+export const ROOK_QUEEN_FILE_MG = 12;
+export const ROOK_QUEEN_FILE_EG = -11;
 
 // King safety, Ethereal 12.75 evaluateKings and evaluateKingsPawns: MG and EG safety terms share one 1:1 safety
 // unit in unpacked i32, capped at pieces.ts KS_MAX_MG before squaring and shifted by KS_SHIFT_MG (11, / 2048) in MG
@@ -299,40 +319,40 @@ export const ROOK_FILE_EG: StaticArray<i32> = [
  * Ethereal 12.75 KingShelter. Feature: King_Safety#Pawn_Shield.
  */
 export const SHELTER_MG: StaticArray<i32> = [
-  -30, 6, 21, 21, 15, -8, -118, -19,
-  -8, 16, -2, 1, 3, 60, -52, -18,
-  -11, 2, 5, 11, 12, 48, 21, 3,
-  -23, 4, 1, 12, 11, 18, -25, -10,
-  -13, 16, 16, 26, 17, 19, -103, -10,
-  -8, 2, -5, 3, 7, 19, -47, -3,
-  -5, 0, 0, 10, 13, 25, -72, -7,
-  -29, 1, 14, 17, 13, -4, -114, -21,
-  0, 44, 26, -10, -55, -231, -216, -39,
-  0, 18, 5, -5, 10, 32, -93, -20,
-  0, 19, -4, 0, 1, -26, -50, -11,
-  0, 25, 2, 6, 40, 18, -122, -24,
-  0, 19, -7, -3, 16, -12, -108, -21,
-  0, 18, 3, 1, 23, -17, -130, -15,
-  0, 15, -2, -7, 12, -27, -113, -26,
-  0, 31, 13, -16, -41, -98, -197, -53,
+  -28, 5, 21, 21, 17, -6, -125, -19,
+  -7, 16, -3, 0, 2, 56, -57, -18,
+  -11, 1, 4, 10, 10, 45, 19, 2,
+  -22, 2, 0, 11, 10, 16, -28, -11,
+  -13, 14, 15, 25, 16, 17, -110, -11,
+  -6, 2, -5, 2, 7, 16, -49, -4,
+  -3, 1, 1, 11, 13, 25, -78, -5,
+  -27, 1, 15, 18, 15, -3, -116, -19,
+  0, 45, 26, -8, -57, -223, -208, -42,
+  0, 20, 5, -5, 11, 30, -105, -21,
+  0, 21, -6, -2, 0, -30, -56, -14,
+  0, 25, 0, 4, 37, 18, -122, -27,
+  0, 20, -8, -5, 14, -13, -111, -23,
+  0, 21, 1, -1, 22, -22, -128, -17,
+  0, 18, -2, -6, 13, -28, -112, -25,
+  0, 33, 15, -14, -38, -97, -186, -53,
 ];
 export const SHELTER_EG: StaticArray<i32> = [
-  3, 14, 3, 3, 14, 14, 66, 2,
-  -10, -7, 9, -4, 4, -44, 63, 2,
-  4, 2, 3, -9, -3, -19, -1, 13,
-  3, 7, 5, -11, -16, 0, 7, -6,
-  5, 5, 8, -15, -19, 4, 15, -2,
-  -1, 0, 6, -8, -12, 0, 16, 13,
-  -8, 4, 10, -10, -12, -15, 18, 1,
-  -3, 13, 1, 3, 6, 13, 17, 2,
-  0, -20, 0, 26, 55, 135, 17, -8,
-  0, -2, 20, 7, 6, 8, -8, 9,
-  0, -13, -2, -9, -14, 9, 16, 3,
-  0, -3, 13, -2, -35, -27, 41, -2,
-  0, -2, 13, 5, -23, -19, 38, -7,
-  0, -12, 1, -10, -23, 20, 21, 7,
-  0, -7, 19, 2, -9, 11, 51, 10,
-  0, -18, 3, 10, 32, 12, 50, -3,
+  -1, 12, 1, 2, 11, 15, 81, 3,
+  -12, -7, 9, -5, 4, -35, 76, 4,
+  -1, -2, 1, -12, -5, -17, 0, 12,
+  -1, 7, 4, -11, -17, 3, 18, -5,
+  2, 4, 7, -15, -22, 7, 31, 0,
+  -4, -2, 5, -9, -14, 5, 23, 14,
+  -10, 3, 10, -11, -13, -10, 33, 3,
+  -6, 12, 0, 3, 5, 16, 30, 3,
+  0, -22, -2, 21, 55, 126, 17, -6,
+  0, -4, 18, 5, 0, 8, -1, 9,
+  0, -12, -1, -8, -15, 12, 23, 6,
+  0, -4, 11, -3, -38, -27, 38, -2,
+  0, -4, 11, 3, -25, -16, 48, -7,
+  0, -12, 1, -10, -24, 24, 23, 9,
+  0, -7, 17, 1, -12, 15, 53, 11,
+  0, -19, 4, 9, 32, 16, 37, 1,
 ];
 /**
  * The pawn storm by [blocked][file from the edge][enemy pawn's distance, 7 for
@@ -341,24 +361,24 @@ export const SHELTER_EG: StaticArray<i32> = [
  * Feature: King_Safety#Pawn_Storm.
  */
 export const STORM_MG: StaticArray<i32> = [
-  60, 110, 53, -13, -5, -4, -2, -21,
-  80, 99, 49, 10, -2, -6, 1, -16,
-  79, 102, 58, 19, 3, -3, -11, -10,
-  81, 83, 39, 2, -1, 2, -7, -13,
-  0, -22, 19, 4, 5, 4, 63, 0,
-  0, -18, 43, 15, -11, -16, 38, 0,
-  0, -41, 59, 7, -16, -13, 29, 0,
-  0, -1, 56, 10, 2, 11, 80, 0,
+  63, 98, 52, -12, -3, -3, -1, -20,
+  84, 87, 45, 11, -1, -5, 2, -15,
+  83, 87, 55, 19, 3, -2, -11, -10,
+  86, 66, 32, -1, -2, 1, -8, -14,
+  0, -22, 20, 5, 6, 4, 65, 0,
+  0, -18, 43, 16, -10, -15, 40, 0,
+  0, -41, 58, 7, -16, -12, 33, 0,
+  0, -1, 52, 8, 1, 10, 80, 0,
 ];
 export const STORM_EG: StaticArray<i32> = [
-  67, 16, 0, 8, 0, 0, 10, 7,
-  40, 3, 1, -8, -1, 3, 7, 6,
-  38, 7, -3, -12, -6, 2, 8, 5,
-  35, -17, 2, -3, -9, -7, 0, -2,
-  0, -19, -35, -18, -18, -21, -10, 0,
-  0, -51, -50, -38, -6, 2, 17, 0,
-  0, -75, -39, -18, 4, -6, -4, 0,
-  0, -32, -44, -22, -2, -7, -24, 0,
+  64, 27, -3, 5, -1, 0, 8, 4,
+  40, 13, 0, -10, -3, 1, 5, 5,
+  34, 17, -4, -14, -8, 0, 6, 3,
+  31, -3, 2, -5, -12, -10, -2, -3,
+  0, -19, -36, -19, -18, -19, -20, 0,
+  0, -51, -49, -38, -6, 2, 7, 0,
+  0, -75, -38, -18, 4, -7, -15, 0,
+  0, -32, -44, -23, -4, -7, -34, 0,
 ];
 /**
  * Shelter's and storm's share of the safety sum, Ethereal 12.75 SafetyShelter
@@ -454,46 +474,62 @@ export const FLANK_ATTACK_EG = -4;
  */
 export const PASSED_ADVANCE_MG: StaticArray<i32> = [
   0, 0, 0, 0, 0, 0, 0, 0,
-  0, 9, 9, 15, 6, 14, 2, 0,
-  0, -2, -3, 4, 4, 4, 62, 0,
-  0, -1, -4, 2, 14, 46, 160, 0,
+  0, 6, 7, 13, 6, 13, 4, 0,
+  0, 10, 0, -1, -1, -6, 55, 0,
+  0, 7, -7, -10, 1, 29, 139, 0,
 ];
 export const PASSED_ADVANCE_EG: StaticArray<i32> = [
   0, 0, 0, 0, 0, 0, 0, 0,
-  0, 13, 4, -4, 0, -7, -33, 0,
-  0, 3, 4, 8, 12, 18, 76, 0,
-  0, 14, 14, 23, 39, 68, 137, 0,
+  0, 17, -1, -10, -8, -12, -39, 0,
+  0, 15, 7, 8, 8, 10, 80, 0,
+  0, 27, 16, 23, 40, 72, 178, 0,
 ];
-/** no enemy piece or attack on the pawn or its path, Ethereal 12.75 PassedSafePromotionPath. Feature: Passed_Pawn. */
-export const PASSED_SAFE_PATH_MG = 15;
-export const PASSED_SAFE_PATH_EG = 23;
+/**
+ * No enemy piece, enemy attack, or clear enemy major behind on the passer or its path, scaled by (r - 1)
+ * (Ethereal 12.75 PassedSafePromotionPath, Stockfish 15 evaluate.cpp passed unsafeSquares,
+ * vendor/cpw/pages/Control_of_Stop_and_Telestop.wiki). Rejected: flat unscaled bonus and extra rookAttacks
+ * X-ray calls. Feature: Passed_Pawn.
+ */
+export const PASSED_SAFE_PATH_MG = 11;
+export const PASSED_SAFE_PATH_EG = 7;
 /** an own rook behind the pawn on its file, Weiss c735b8f PassedRookBack. Feature: Tarrasch_Rule. */
-export const PASSED_ROOK_BEHIND_MG = -10;
-export const PASSED_ROOK_BEHIND_EG = 45;
+export const PASSED_ROOK_BEHIND_MG = -12;
+export const PASSED_ROOK_BEHIND_EG = 39;
 /** an enemy rook or queen behind the passer on its file (Sirius idea, no constants taken) */
 export const PASSED_ENEMY_ROOK_BEHIND_MG = 7;
-export const PASSED_ENEMY_ROOK_BEHIND_EG = -46;
+export const PASSED_ENEMY_ROOK_BEHIND_EG = -35;
 /**
- * A passer whose stop square is occupied by an own piece, contrasting own vs enemy blockade inside PASSED_ADVANCE
- * (Stockfish 15 evaluate.cpp passed, Ethereal 12.75 evaluatePassed). Rejected: expanding PASSED_ADVANCE to 48
- * entries (rank-7 sparsity blowup). Feature: Passed_Pawn.
+ * A passer whose stop square is occupied by an own piece, scaled by (r - 1) to contrast own vs enemy blockade
+ * inside PASSED_ADVANCE (Stockfish 15 evaluate.cpp passed, Ethereal 12.75 evaluatePassed,
+ * vendor/cpw/pages/Blockade_of_Stop.wiki). Rejected: flat unscaled penalty (under-penalizes rank 6-7) and
+ * expanding PASSED_ADVANCE to 48 entries (rank-7 sparsity). Feature: Passed_Pawn.
  */
-export const PASSED_OWN_BLOCKED_MG = -8;
-export const PASSED_OWN_BLOCKED_EG = -13;
+export const PASSED_OWN_BLOCKED_MG = -5;
+export const PASSED_OWN_BLOCKED_EG = -2;
 /**
- * A passer with an empty, defended stop square, split by whether an enemy piece also attacks that square
- * (Stockfish 15 evaluate.cpp passed defended1/unsafeSquares, Ethereal 12.75 evaluatePassed). Rejected: Weiss 2.0
- * EvalPassedPawns (no defended-stop split) and an occupancy-blind flat defended-stop bonus. Feature: Passed_Pawn.
+ * An enemy piece occupying a passer's forward file strictly ahead of its stop square (`(ahead ^ stop) & enemy`),
+ * scaled by (r - 1) (Stockfish 15 evaluate.cpp passed forward_file_bb,
+ * vendor/cpw/pages/Control_of_Stop_and_Telestop.wiki). Rejected: per-piece-type blocker tables (high sparsity).
+ * Feature: Passed_Pawn.
  */
-export const PASSED_DEFENDED_STOP_SAFE_MG = 4;
-export const PASSED_DEFENDED_STOP_SAFE_EG = 3;
-export const PASSED_DEFENDED_STOP_ATT_MG = 6;
-export const PASSED_DEFENDED_STOP_ATT_EG = 16;
+export const PASSED_AHEAD_ENEMY_MG = -2;
+export const PASSED_AHEAD_ENEMY_EG = -7;
+/**
+ * A passer with an empty, defended stop square (including X-ray defense from a clear own major directly behind),
+ * split by whether an enemy piece or clear enemy major behind attacks it, scaled by (r - 1) (Stockfish 15
+ * evaluate.cpp passed defended1/unsafeSquares, Arasan 1.0 ROOK_BEHIND_PP, Ethereal 12.75 evaluatePassed).
+ * Rejected: Weiss 2.0 EvalPassedPawns (no defended-stop split) and extra rookAttacks X-ray calls.
+ * Feature: Passed_Pawn.
+ */
+export const PASSED_DEFENDED_STOP_SAFE_MG = 7;
+export const PASSED_DEFENDED_STOP_SAFE_EG = 4;
+export const PASSED_DEFENDED_STOP_ATT_MG = 5;
+export const PASSED_DEFENDED_STOP_ATT_EG = 8;
 /**
  * Rule of the square for an uncatchable passer in pawn endings, Weiss 3e95de9
  * PassedSquare (CPW Rule_of_the_Square). Feature: Rule_of_the_Square.
  */
-export const PASSED_SQUARE_EG = 149;
+export const PASSED_SQUARE_EG = 146;
 
 // Threats, Ethereal 12.75 evaluateThreats: against the side named, except the push.
 // Features: Hanging_Piece, Overloading, Threat_by_Pawn_Push.
@@ -506,17 +542,17 @@ export const THREAT_MINOR_BY_MINOR_EG = -41;
 export const THREAT_MINOR_BY_MAJOR_MG = -29;
 export const THREAT_MINOR_BY_MAJOR_EG = -63;
 export const THREAT_ROOK_BY_LESSER_MG = -39;
-export const THREAT_ROOK_BY_LESSER_EG = -68;
+export const THREAT_ROOK_BY_LESSER_EG = -67;
 export const THREAT_MINOR_BY_KING_MG = -19;
 export const THREAT_MINOR_BY_KING_EG = -30;
 export const THREAT_ROOK_BY_KING_MG = 5;
-export const THREAT_ROOK_BY_KING_EG = -33;
+export const THREAT_ROOK_BY_KING_EG = -34;
 export const THREAT_QUEEN_MG = -38;
-export const THREAT_QUEEN_EG = -57;
+export const THREAT_QUEEN_EG = -56;
 export const THREAT_OVERLOADED_MG = -3;
 export const THREAT_OVERLOADED_EG = 0;
 export const THREAT_PUSH_MG = 12;
-export const THREAT_PUSH_EG = 17;
+export const THREAT_PUSH_EG = 16;
 
 // Complexity, Ethereal 12.75 evaluateComplexity: the endgame half's adjustment, seeded from its four terms.
 // Feature: Initiative.

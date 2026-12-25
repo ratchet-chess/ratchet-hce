@@ -48,8 +48,12 @@ import {
   PASSED_OUR_KING_AHEAD_MG,
   PASSED_OUR_KING_EG,
   PASSED_OUR_KING_MG,
+  PASSED_OUR_KING_PROMO_EG,
+  PASSED_OUR_KING_PROMO_MG,
   PASSED_THEIR_KING_EG,
   PASSED_THEIR_KING_MG,
+  PASSED_THEIR_KING_PROMO_EG,
+  PASSED_THEIR_KING_PROMO_MG,
   PAWN_BACKWARD_EG,
   PAWN_BACKWARD_MG,
   PAWN_BACKWARD_OPEN_EG,
@@ -93,7 +97,7 @@ import {
   TEMPO_MG,
 } from "./params";
 import { KP_FM_EG } from "./kp-tables";
-import { BITREV8, PP_OE, PP_OO } from "./pawns";
+import { BITREV8, FORWARD, PP_OE, PP_OO } from "./pawns";
 import { pnpPieceScratch } from "./pnp";
 import { ppRelPieceScratch } from "./pprel";
 import { KB_KING_EG, KB_KING_MG } from "./psq-tables";
@@ -183,6 +187,7 @@ export const M_OVERLOADED_PIECE = 33;
 export const M_PAWN_PUSH_THREAT = 34;
 export const M_PAWN_FILES = 35;
 export const M_PIECE_PAWN_COUNT = 36;
+export const M_ROOK_QUEEN_FILE = 37;
 
 // ---------------------------------------------------------------- lazy trace buffers and scalars
 
@@ -711,26 +716,35 @@ export function analyzePawnsSide(us: i32, ourKing: i32, theirKing: i32, ourAtt: 
     if (passed) {
       const ourDist = ourKing << 6;
       const theirDist = theirKing << 6;
-      const ourKingRank = relRank(ourKing, us);
-      const theirKingRank = relRank(theirKing, us);
+      const ourKingBit = bit(ourKing);
+      const theirKingBit = bit(theirKing);
       let pMg = 0;
       let pEg = 0;
       b = passed;
       do {
         const s = <i32>ctz(b);
         const r = relRank(s, us);
+        const rw = r - 1;
         const stopSq = us == 0 ? s + 8 : s - 8;
         const ourD = min(<i32>DIST[ourDist | stopSq], 5);
         const theirD = min(<i32>DIST[theirDist | stopSq], 5);
         let smg = PAWN_PASSED_MG[r] + PASSED_OUR_KING_MG[r] * ourD + PASSED_THEIR_KING_MG[r] * theirD;
         let seg = PAWN_PASSED_EG[r] + PASSED_OUR_KING_EG[r] * ourD + PASSED_THEIR_KING_EG[r] * theirD;
-        if (ourKingRank > r) {
-          smg += PASSED_OUR_KING_AHEAD_MG;
-          seg += PASSED_OUR_KING_AHEAD_EG;
-        }
-        if (theirKingRank > r) {
-          smg += PASSED_ENEMY_KING_AHEAD_MG;
-          seg += PASSED_ENEMY_KING_AHEAD_EG;
+        if (rw) {
+          const promoSq = us == 0 ? 56 + (s & 7) : s & 7;
+          const ahead = FORWARD[(us << 6) + s];
+          const ourP = <i32>DIST[ourDist | promoSq] * rw;
+          const theirP = <i32>DIST[theirDist | promoSq] * rw;
+          smg += PASSED_OUR_KING_PROMO_MG * ourP + PASSED_THEIR_KING_PROMO_MG * theirP;
+          seg += PASSED_OUR_KING_PROMO_EG * ourP + PASSED_THEIR_KING_PROMO_EG * theirP;
+          if (ourKingBit & ahead) {
+            smg += PASSED_OUR_KING_AHEAD_MG * rw;
+            seg += PASSED_OUR_KING_AHEAD_EG * rw;
+          }
+          if (theirKingBit & ahead) {
+            smg += PASSED_ENEMY_KING_AHEAD_MG * rw;
+            seg += PASSED_ENEMY_KING_AHEAD_EG * rw;
+          }
         }
         pMg += smg;
         pEg += seg;

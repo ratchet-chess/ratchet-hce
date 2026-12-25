@@ -51,6 +51,7 @@ import {
   M_ROOK_BEHIND_PASSER,
   M_ROOK_BY_LESSER_THREAT,
   M_ROOK_OPEN_FILE,
+  M_ROOK_QUEEN_FILE,
   M_ROOK_SEMI_OPEN_FILE,
   M_SAFE_PASSER_PATH,
   M_UNSTOPPABLE_PASSER,
@@ -333,6 +334,7 @@ function motifName(id: i32): string {
     case M_PAWN_PUSH_THREAT: return "pawnPushThreat";
     case M_PAWN_FILES: return "pawnFiles";
     case M_PIECE_PAWN_COUNT: return "piecePawnCount";
+    case M_ROOK_QUEEN_FILE: return "rookQueenFile";
     default: return "unknown";
   }
 }

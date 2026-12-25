@@ -170,7 +170,7 @@ Terminal leaves in `quiet` mode report `checkmate`, `stalemate`, or `draw`.
 | `shelter` | `kingShield`, `pawnStorm` |
 | `knights` | `piecePawnCount`, `knightOutpost`, `minorBehindPawn` |
 | `bishops` | `piecePawnCount`, `bishopPair`, `bishopBadPawns`, `bishopXrayPawns`, `bishopOutpost`, `minorBehindPawn`, `bishopLongDiagonal` |
-| `rooks` | `piecePawnCount`, `rookOpenFile`, `rookSemiOpenFile` |
+| `rooks` | `piecePawnCount`, `rookOpenFile`, `rookSemiOpenFile`, `rookQueenFile` |
 | `queens` | `piecePawnCount` |
 | `kingSafety` | `flankAttacks`, `kingZoneAttack` |
 | `passed` | `passedPawn`, `defendedPasserStop`, `safePasserPath`, `rookBehindPasser`, `enemyRookBehindPasser`, `unstoppablePasser` |

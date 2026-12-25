@@ -66,17 +66,21 @@ export const F_THREAT_ROOK_BY_KING = 376;
 export const F_THREAT_QUEEN = 377;
 export const F_THREAT_OVERLOADED = 378;
 export const F_THREAT_PUSH = 379;
+export const F_PASSED_OUR_KING_PROMO = 380;
+export const F_PASSED_THEIR_KING_PROMO = 381;
+export const F_PASSED_AHEAD_ENEMY = 382;
+export const F_ROOK_QUEEN_FILE = 383;
 
 /** total linear eval-term (MG, EG) feature pairs */
-export const TERM_PAIRS = 380;
+export const TERM_PAIRS = 384;
 
 // ---- weight vector layout (MG at 2*i, EG at 2*i + 1 for term blocks) ----
 export const T_LEAF_OFF = 0;
-export const T_SH_PAR_OFF = 760;
-export const T_ST_PAR_OFF = 792;
-export const T_MOB_PAR_OFF = 824;
+export const T_SH_PAR_OFF = 768;
+export const T_ST_PAR_OFF = 800;
+export const T_MOB_PAR_OFF = 832;
 /** total weights in terms-only mode */
-export const TERM_WEIGHTS = 832;
+export const TERM_WEIGHTS = 840;
 
 // ---- joint PSQT (qstates=2) + pawnpair-kmir layout appended after TERM_WEIGHTS ----
 export const J_BUCKET = 1280;

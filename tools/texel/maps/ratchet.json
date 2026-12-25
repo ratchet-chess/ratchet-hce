@@ -1422,6 +1422,14 @@
    "layout": "count",
    "sources": [{ "file": "params.ts", "symbol": "PIECE_ENE_PAWN_EG" }]
   },
-  { "name": "PASSED_SQUARE_EG", "sources": [{ "file": "params.ts", "symbol": "PASSED_SQUARE_EG" }] }
+  { "name": "PASSED_SQUARE_EG", "sources": [{ "file": "params.ts", "symbol": "PASSED_SQUARE_EG" }] },
+  { "name": "PASSED_OUR_KING_PROMO_MG", "sources": [{ "file": "params.ts", "symbol": "PASSED_OUR_KING_PROMO_MG" }] },
+  { "name": "PASSED_OUR_KING_PROMO_EG", "sources": [{ "file": "params.ts", "symbol": "PASSED_OUR_KING_PROMO_EG" }] },
+  { "name": "PASSED_THEIR_KING_PROMO_MG", "sources": [{ "file": "params.ts", "symbol": "PASSED_THEIR_KING_PROMO_MG" }] },
+  { "name": "PASSED_THEIR_KING_PROMO_EG", "sources": [{ "file": "params.ts", "symbol": "PASSED_THEIR_KING_PROMO_EG" }] },
+  { "name": "PASSED_AHEAD_ENEMY_MG", "sources": [{ "file": "params.ts", "symbol": "PASSED_AHEAD_ENEMY_MG" }] },
+  { "name": "PASSED_AHEAD_ENEMY_EG", "sources": [{ "file": "params.ts", "symbol": "PASSED_AHEAD_ENEMY_EG" }] },
+  { "name": "ROOK_QUEEN_FILE_MG", "sources": [{ "file": "params.ts", "symbol": "ROOK_QUEEN_FILE_MG" }] },
+  { "name": "ROOK_QUEEN_FILE_EG", "sources": [{ "file": "params.ts", "symbol": "ROOK_QUEEN_FILE_EG" }] }
  ]
 }
