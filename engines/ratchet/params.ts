@@ -29,12 +29,11 @@ export const MOPUP_EDGE = 20;
 export const MOPUP_CLOSE = 8;
 /**
  * KBNK: fixed known-win base (independent of 4v4-pawn-centered MAT_EG, placing KBNK above KBNvKP and below
- * KBNPK/KRK/KBBK/KQK) and per-step corner bonus for the bishop's color (eval.ts cornerDistance). MOPUP_CORNER is
- * twice MOPUP_EDGE, so a step along an edge toward that corner gains even where the edge term falls.
- * Feature: KBNK_Endgame.
+ * KBNPK/KRK/KBBK/KQK) and per-step corner bonus for the bishop's color (eval.ts cornerDistance; Stash 37
+ * eval_kbnk uses 100 per step with no center-distance term). Feature: KBNK_Endgame.
  */
 export const KBNK_WIN = 700;
-export const MOPUP_CORNER = 40;
+export const MOPUP_CORNER = 100;
 /**
  * Known-win score for a bitbase-won KPK ending (kpk.ts): fixed base (independent of 4v4-pawn-centered MAT_EG[PAWN]),
  * per relative rank of the pawn, and per step the strong king nears the pawn's stop square (Stockfish 15 Endgame<KPK>

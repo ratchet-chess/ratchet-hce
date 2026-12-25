@@ -569,22 +569,18 @@ export function kbnkStrong(): i32 {
 }
 
 /**
- * The KBNK score in engine units for `strong`: the fixed KBNK_WIN base and the mop-up alone, with the corner of the
- * bishop's color (`cornerDistance`). Stockfish 11 Endgame<KBNK> and Stash 37 eval_kbnk also return a score of their
- * own; Stockfish's 64-entry table is the form not taken. Nor is the mop-up added to the tapered eval: the
- * piece-square and piece terms vary more over the bare king's squares than the mop-up, and can favor the wrong corner.
+ * The KBNK score in engine units for `strong`: the fixed KBNK_WIN base, king closeness, and the bishop's-color
+ * corner gradient alone (Stash 37 eval_kbnk; Stockfish 11 Endgame<KBNK> uses a 64-entry table, the form not taken).
+ * Center-distance (`MOPUP_EDGE`) is omitted because combining it with `cornerDistance` makes the wrong corner a local
+ * maximum above adjacent interior squares, stalling the W-maneuver. Nor is the mop-up added to the tapered eval: the
+ * piece-square and piece terms vary more over the bare king's squares and can favor the wrong corner.
  * Features: KBNK_Endgame, Mop-up_Evaluation.
  */
 export function kbnkScore(strong: i32, wKing: i32, bKing: i32): i32 {
   const weak = strong == 0 ? bKing : wKing;
   const dist = abs((wKing & 7) - (bKing & 7)) + abs((wKing >> 3) - (bKing >> 3));
   const dark = (bb[(strong << 3) | BISHOP] & DARK) != 0;
-  return (
-    KBNK_WIN +
-    MOPUP_EDGE * centerDistance(weak) +
-    MOPUP_CLOSE * (14 - dist) +
-    MOPUP_CORNER * (7 - cornerDistance(weak, dark))
-  );
+  return KBNK_WIN + MOPUP_CLOSE * (14 - dist) + MOPUP_CORNER * (7 - cornerDistance(weak, dark));
 }
 
 // ---------------------------------------------------------------- complexity and top-level eval
