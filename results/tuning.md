@@ -12,6 +12,7 @@ Sparse linear table fits (`psq-tables.ts`, `kp-tables.ts`) and joint classical e
 | `pawnpair-kmir` | 6,864 | 1.022 | 168.4M Gen-3 + 4% Gen-3 endgame + `da2-cw5`; 50/50 WDL/score; per-source `scoreK`; `kpTable` | H1: nElo +45.9 ± 16.0, Elo +24.5 ± 8.6 (1,816g) | 0.976 | `a9f8a09` | 2026-12-10 |
 | `kb32-oppq` + joint `pawnpair-kmir` | 80,848 (73,728 PSQ + 256 king + 6,864 PP) | 1.022 | calibrated Gen-3 + endgame + `da2-cw5` blend; 2-state enemy queen; joint `kp-tables.ts` refit | H1: nElo +33.1 ± 12.5, Elo +18.5 ± 7.0 (2,984g) | 0.997 | `2abae54` | 2026-12-11 |
 | `J3` joint classical refit | 81,527 (679 `params.ts` + 80,848 tables) | 1.022 | calibrated Gen-3 + endgame + `da2-cw5` blend; `terms-fit.ts --joint-tables`; `l2 0.02`, `terms-l2 0.002`; `MAT`/`TEMPO`/`SCALE`/`COMPLEXITY`/`SAFETY` held | H1: nElo +4.4 ± 3.6, Elo +2.2 ± 1.8 (36,640g) | 0.999 | `6d7f3af` | 2026-12-11 |
+| `PP_REL v2 (pzm-p1)` + joint refit | 89,667 (3,264 `PP_REL` v2 + 85,712 tables + 691 `params.ts`) | 1.022 | Gen-3 + 4% endgame + `da2-cw5`; `terms-fit.ts --joint-tables --joint-pprel --pprel-zero-mean`; parity-clean `BB` zero-mean; `l2 0.02`, `pairMul=1`, `ppRelMul=1`, `terms-l2 0.002`, `phase-score-k`, live `complexity` | 4-arm LTC `ROBIN` (`24+0.24` H32, 1,800g): fit +19.3 ± 14.3 Elo (900g), direct +27.9 ± 19.7 Elo (300g), `b150` 1.74 vs 2.18 (accepted without extra SPRT) | 0.955 | `0aeb899` | 2026-12-25 |
 
 ## SPSA checkpoints (`tools/spsa.ts`)
 
