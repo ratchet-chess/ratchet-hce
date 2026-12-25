@@ -100,3 +100,7 @@ export const JOINT_WEIGHTS = J_FM_LEAF_OFF + 4096;
 /** optional compact PP_REL v2 (1,632 dual-phase entries = 3,264 floats) appended after KP_FM_EG */
 export const J_PPREL_LEAF_OFF = JOINT_WEIGHTS;
 export const JOINT_PPREL_WEIGHTS = J_PPREL_LEAF_OFF + 1632 * 2;
+/** optional 3x3 king-pawn shield + storm bitmask tables (512 shared parents + 1,024 leaves x 2 tables x MG/EG) */
+export const J_SHST9_PAR_OFF = JOINT_PPREL_WEIGHTS;
+export const J_SHST9_LEAF_OFF = J_SHST9_PAR_OFF + 512 * 4;
+export const JOINT_SHST9_WEIGHTS = J_SHST9_LEAF_OFF + 1024 * 4;

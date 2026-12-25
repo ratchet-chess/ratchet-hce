@@ -96,8 +96,8 @@ import {
   TEMPO_EG,
   TEMPO_MG,
 } from "./params";
-import { KP_FM_EG } from "./kp-tables";
-import { BITREV8, FORWARD, PP_OE, PP_OO } from "./pawns";
+import { KP_FM_EG, KP_SHIELD9_MG, KP_STORM9_MG } from "./kp-tables";
+import { BITREV8, FORWARD, PP_OE, PP_OO, REV3 } from "./pawns";
 import { pnpPieceScratch } from "./pnp";
 import { ppRelPieceScratch } from "./pprel";
 import { KB_KING_EG, KB_KING_MG } from "./psq-tables";
@@ -825,6 +825,32 @@ export function analyzePawnsSide(us: i32, ourKing: i32, theirKing: i32, ourAtt: 
     const ss = (blocked << 3) | theirDist;
     safetyMg += SAFETY_STORM_MG[ss];
     safetyEg += SAFETY_STORM_EG[ss];
+  }
+  const relK = us == 0 ? ourKing : ourKing ^ 56;
+  if (relK >> 3 <= 2) {
+    const f0 = kf == 0 ? 0 : kf - 1;
+    const flankOff = kf <= 1 ? 0 : 512;
+    const rawStart = kFlip == 0 ? f0 : 5 - f0;
+    const step = us == 0 ? 8 : -8;
+    const rowBase = kingRank * 8 + rawStart;
+    let s0 = <i32>((ours >> <u64>(rowBase + step)) & 7);
+    let s1 = <i32>((ours >> <u64>(rowBase + step * 2)) & 7);
+    let s2 = <i32>((ours >> <u64>(rowBase + step * 3)) & 7);
+    let t0 = <i32>((theirs >> <u64>(rowBase + step * 2)) & 7);
+    let t1 = <i32>((theirs >> <u64>(rowBase + step * 3)) & 7);
+    let t2 = <i32>((theirs >> <u64>(rowBase + step * 4)) & 7);
+    if (kFlip != 0) {
+      s0 = <i32>REV3[s0];
+      s1 = <i32>REV3[s1];
+      s2 = <i32>REV3[s2];
+      t0 = <i32>REV3[t0];
+      t1 = <i32>REV3[t1];
+      t2 = <i32>REV3[t2];
+    }
+    const shIdx = flankOff | (s2 << 6) | (s1 << 3) | s0;
+    const stIdx = flankOff | (t2 << 6) | (t1 << 3) | t0;
+    shieldMg += <i32>KP_SHIELD9_MG[shIdx];
+    stormMg += <i32>KP_STORM9_MG[stIdx];
   }
   exSafetyMg[us] = safetyMg;
   exSafetyEg[us] = safetyEg;

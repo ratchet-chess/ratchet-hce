@@ -51,6 +51,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { readPawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, readPnpTables } from "./pnp-tables.ts";
 import { readPpRelTables, zeroPpRelTables } from "./pprel-tables.ts";
+import { readShSt9Tables, zeroShSt9Tables } from "./shst9-tables.ts";
 import { KP_FM_LEN, KP_FM_PAR_LEN, kpFmSum, readT3aTables, zeroT3aTables } from "./t3a-tables.ts";
 import { fitK, lossAt } from "./loss.ts";
 import {
@@ -106,11 +107,16 @@ interface Settings {
   jointPpRel: boolean;
   ppRelOoOnly: boolean;
   ppRelZeroMean: boolean;
+  jointShSt9: boolean;
+  shSt9MgOnly: boolean;
+  shSt9ZeroEmpty: boolean;
+  shSt9GradL2: number;
   fmOnly: boolean;
   kbLayout: KbLayoutSpec;
   zeroPnpCur: boolean;
   zeroT3aCur: boolean;
   zeroPpRelCur: boolean;
+  zeroShSt9Cur: boolean;
   priorL2: boolean;
   phaseMask: number;
   mobZeroMean: boolean;
@@ -127,6 +133,7 @@ interface Settings {
   l2: number;
   l2PairMul: number;
   l2PpRelMul: number;
+  l2ShSt9Mul: number;
   termsL2: number;
   scored: number;
   unscored: number;
@@ -224,6 +231,7 @@ function runWorker(): void {
   const pnp = settings.zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
   const t3a = settings.zeroT3aCur ? zeroT3aTables() : readT3aTables();
   const ppRel = !settings.jointPpRel || settings.zeroPpRelCur ? zeroPpRelTables() : readPpRelTables();
+  const shSt9 = !settings.jointShSt9 || settings.zeroShSt9Cur ? zeroShSt9Tables() : readShSt9Tables();
   const unpack = (s: ChunkSet) =>
     [
       s.records.map((b) => new Uint8Array(b)),
@@ -247,6 +255,8 @@ function runWorker(): void {
     settings.fmOnly,
     settings.jointPpRel,
     settings.ppRelOoOnly,
+    settings.shSt9MgOnly,
+    settings.shSt9ZeroEmpty,
   );
   const m = new Float32Array(data.moments, 0, settings.weights);
   const v = new Float32Array(data.moments, settings.weights * 4, settings.weights);
@@ -261,7 +271,7 @@ function runWorker(): void {
     data.kernel,
     settings.weights,
     chunk,
-    { terms: spec.currentVec, psq, pp, pnp, t3a, ppRel },
+    { terms: spec.currentVec, psq, pp, pnp, t3a, ppRel, shSt9 },
     settings.kbLayout,
   );
   const share = (count: number) => [
@@ -305,6 +315,7 @@ function runWorker(): void {
           false,
           settings.jointPpRel,
           settings.ppRelOoOnly,
+          settings.jointShSt9,
         );
       }
       parentPort!.postMessage(loss);
@@ -314,6 +325,7 @@ function runWorker(): void {
     const keepTbl = 1 - settings.l2 * order.rate;
     const keepPair = 1 - settings.l2 * settings.l2PairMul * order.rate;
     const keepPpRel = 1 - settings.l2 * settings.l2PpRelMul * order.rate;
+    const keepShSt9 = 1 - settings.l2 * settings.l2ShSt9Mul * order.rate;
     const flatEnd = ts.J_FLAT_OFF + ts.J_BUCKET;
     const kbStart = ts.J_KING_BASE_OFF;
     const kbEnd = kbStart + 128;
@@ -359,6 +371,7 @@ function runWorker(): void {
           false,
           settings.jointPpRel,
           settings.ppRelOoOnly,
+          settings.jointShSt9,
         );
         firstSource = false;
       }
@@ -386,7 +399,8 @@ function runWorker(): void {
         if (frozen[i]) continue;
         let sum = 0;
         for (let t = 0; t < threads; t++) sum = Math.fround(sum + grads[t][i]);
-        const g = sum / BATCH;
+        let g = sum / BATCH;
+        if (i >= ts.J_SHST9_PAR_OFF && settings.shSt9GradL2 > 0) g += settings.shSt9GradL2 * w[i];
         m[i] = BETA1 * m[i] + (1 - BETA1) * g;
         v[i] = BETA2 * v[i] + (1 - BETA2) * g * g;
         let decay: number;
@@ -399,8 +413,10 @@ function runWorker(): void {
           decay = 1;
         } else if (i >= ts.J_PP_PAR_OFF && i < ts.J_FM_PAR_OFF) {
           decay = keepPair;
-        } else if (i >= ts.J_PPREL_LEAF_OFF) {
+        } else if (i >= ts.J_PPREL_LEAF_OFF && i < ts.J_SHST9_PAR_OFF) {
           decay = keepPpRel;
+        } else if (i >= ts.J_SHST9_PAR_OFF) {
+          decay = keepShSt9;
         } else {
           decay = keepTbl;
         }
@@ -589,6 +605,8 @@ async function main(): Promise<void> {
     "--l2",
     "--l2-pair-mul",
     "--l2-pprel-mul",
+    "--l2-shst9-mul",
+    "--shst9-grad-l2",
     "--terms-l2",
     "--lr",
     "--mob-smooth",
@@ -611,9 +629,14 @@ async function main(): Promise<void> {
   const jointPpRel = jointTables && args.includes("--joint-pprel");
   const ppRelOoOnly = jointPpRel && args.includes("--pprel-oo-only");
   const ppRelZeroMean = jointPpRel && args.includes("--pprel-zero-mean");
+  const jointShSt9 = jointTables && args.includes("--joint-shst9");
+  const shSt9MgOnly = jointShSt9 && args.includes("--shst9-mg-only");
+  const shSt9ZeroEmpty = jointShSt9 && args.includes("--shst9-zero-empty");
+  const shSt9GradL2 = jointShSt9 ? Number(opt("--shst9-grad-l2") ?? 0) : 0;
   const zeroPnpCur = args.includes("--zero-pnp-cur");
   const zeroT3aCur = args.includes("--zero-t3a-cur");
   const zeroPpRelCur = args.includes("--zero-pprel-cur");
+  const zeroShSt9Cur = args.includes("--zero-shst9-cur");
   const priorL2 = args.includes("--prior-l2");
   const egOnly = args.includes("--eg-only");
   const mgOnly = args.includes("--mg-only");
@@ -648,6 +671,7 @@ async function main(): Promise<void> {
   const pnp = zeroPnpCur ? { mg: new Int16Array(PNP_LEN), eg: new Int16Array(PNP_LEN) } : readPnpTables();
   const t3a = zeroT3aCur ? zeroT3aTables() : readT3aTables();
   const ppRel = !jointPpRel || zeroPpRelCur ? zeroPpRelTables() : readPpRelTables();
+  const shSt9 = !jointShSt9 || zeroShSt9Cur ? zeroShSt9Tables() : readShSt9Tables();
 
   const mapK = spec.map.map.k ?? 1.022;
   const k = Number(opt("--k") ?? mapK);
@@ -664,6 +688,7 @@ async function main(): Promise<void> {
   const l2 = Number(opt("--l2") ?? 0.01);
   const l2PairMul = Number(opt("--l2-pair-mul") ?? 4);
   const l2PpRelMul = Number(opt("--l2-pprel-mul") ?? l2PairMul);
+  const l2ShSt9Mul = Number(opt("--l2-shst9-mul") ?? 1);
   const termsL2 = Number(opt("--terms-l2") ?? 0.01);
   const threads = Number(opt("--threads") ?? 24);
   const superbatches = Number(opt("--superbatches") ?? 36);
@@ -683,6 +708,7 @@ async function main(): Promise<void> {
       pnp,
       t3a,
       readPpRelTables(),
+      readShSt9Tables(),
       posDir,
       metaDir,
       egPosDir,
@@ -705,7 +731,7 @@ async function main(): Promise<void> {
       kernelBytes,
       ts.TERM_WEIGHTS,
       4096,
-      { terms: spec.currentVec, psq, pp, pnp, t3a, ppRel: zeroPpRelTables() },
+      { terms: spec.currentVec, psq, pp, pnp, t3a, ppRel: zeroPpRelTables(), shSt9: zeroShSt9Tables() },
       targetLayout,
     );
     const curValues: Record<string, number> = {};
@@ -727,11 +753,13 @@ async function main(): Promise<void> {
   const unscored = hasBlend ? Number(opt("--unscored") ?? 0.1) : 0;
   const weightsCount = fmOnly
     ? KP_FM_PAR_LEN + KP_FM_LEN
-    : jointPpRel
-      ? ts.JOINT_PPREL_WEIGHTS
-      : jointTables
-        ? ts.JOINT_WEIGHTS
-        : ts.TERM_WEIGHTS;
+    : jointShSt9
+      ? ts.JOINT_SHST9_WEIGHTS
+      : jointPpRel
+        ? ts.JOINT_PPREL_WEIGHTS
+        : jointTables
+          ? ts.JOINT_WEIGHTS
+          : ts.TERM_WEIGHTS;
   const unitsPerLogit = (400 * UNITS_PER_CP) / (k * Math.LN10);
 
   const loadChunks = (pPath: string, mPath: string, egPath: string): ChunkSet => {
@@ -783,11 +811,16 @@ async function main(): Promise<void> {
     jointPpRel,
     ppRelOoOnly,
     ppRelZeroMean,
+    jointShSt9,
+    shSt9MgOnly,
+    shSt9ZeroEmpty,
+    shSt9GradL2,
     fmOnly,
     kbLayout: targetLayout,
     zeroPnpCur,
     zeroT3aCur,
     zeroPpRelCur,
+    zeroShSt9Cur,
     priorL2,
     phaseMask,
     mobZeroMean,
@@ -804,6 +837,7 @@ async function main(): Promise<void> {
     l2,
     l2PairMul,
     l2PpRelMul,
+    l2ShSt9Mul,
     termsL2,
     scored,
     unscored,
@@ -868,6 +902,8 @@ async function main(): Promise<void> {
         targetLayout,
         ppRel,
         jointPpRel,
+        shSt9,
+        jointShSt9,
       ),
     );
     if (warmStart) wMain.set(wPrior);
@@ -875,10 +911,11 @@ async function main(): Promise<void> {
 
   const phaseLabel = phaseMask === 2 ? "eg-only" : phaseMask === 1 ? "mg-only" : "both";
   const ppRelTag = jointPpRel ? (ppRelOoOnly ? "+pprel-oo" : "+pprel") : "";
+  const shSt9Tag = jointShSt9 ? (shSt9MgOnly ? "+shst9-mg" : "+shst9") : "";
   const modeLabel = fmOnly
     ? "fm-only(KP_FM_EG)"
     : jointTables
-      ? `joint(terms+kb:${psq.kbLayout.name}->${targetLayout.name}+pp+pnp+fm${ppRelTag})`
+      ? `joint(terms+kb:${psq.kbLayout.name}->${targetLayout.name}+pp+pnp+fm${ppRelTag}${shSt9Tag})`
       : "terms-only";
   console.log(
     `terms-fit: mode=${modeLabel} ` +
@@ -886,7 +923,10 @@ async function main(): Promise<void> {
       `eg=${egTrain.count}(share=${settings.egShare}) ` +
       `blend=${blend.count}(s=${scoredIdx.length},u=${unscoredIdx.length}) ` +
       `K=${k} scoreK=${phaseScoreK ? "phase" : `${scoreK}/${egScoreK}/${blendScoreK}`} wdl=${wdl} ` +
-      `l2=${l2}(pairMul=${l2PairMul}${jointPpRel ? `,ppRelMul=${l2PpRelMul}` : ""}) ` +
+      `l2=${l2}(pairMul=${l2PairMul}${jointPpRel ? `,ppRelMul=${l2PpRelMul}` : ""}` +
+      `${jointShSt9 ? `,shSt9Mul=${l2ShSt9Mul}` : ""}` +
+      `${jointShSt9 && shSt9GradL2 > 0 ? `,shSt9GradL2=${shSt9GradL2}` : ""}` +
+      `${jointShSt9 && shSt9ZeroEmpty ? ",zeroEmpty" : ""}) ` +
       `termsL2=${termsL2} lr=${peakLr} sb=${superbatches} ` +
       `warm=${warmStart} priorL2=${priorL2} phase=${phaseLabel} mobZM=${mobZeroMean} pnpZM=${pnpZeroMean}` +
       `${jointPpRel ? ` ppRelZM=${ppRelZeroMean}` : ""} ` +
@@ -989,7 +1029,7 @@ async function main(): Promise<void> {
   const foldedTbl = fmOnly
     ? foldFmOnly(wMain, unitsPerLogit)
     : jointTables
-      ? foldJointTables(wMain, unitsPerLogit, phaseMask, targetLayout, jointPpRel)
+      ? foldJointTables(wMain, unitsPerLogit, phaseMask, targetLayout, jointPpRel, jointShSt9)
       : null;
 
   const flatW = fmOnly
@@ -1000,7 +1040,7 @@ async function main(): Promise<void> {
         for (let i = 0; i < KP_FM_LEN; i++) w[KP_FM_PAR_LEN + i] = clamp(foldedTbl![i]) * inv;
         return w;
       })()
-    : packFoldedFlat(foldedTerms, foldedTbl, unitsPerLogit, weightsCount, targetLayout, jointPpRel);
+    : packFoldedFlat(foldedTerms, foldedTbl, unitsPerLogit, weightsCount, targetLayout, jointPpRel, jointShSt9);
   const evalKernel = loadTermsKernel(
     kernelBytes,
     weightsCount,
@@ -1012,6 +1052,7 @@ async function main(): Promise<void> {
       pnp,
       t3a,
       ppRel,
+      shSt9,
     },
     targetLayout,
   );
@@ -1033,6 +1074,7 @@ async function main(): Promise<void> {
     fmOnly,
     jointPpRel,
     ppRelOoOnly,
+    jointShSt9,
   );
 
   const isNe = new Uint8Array(valid.count);
@@ -1101,6 +1143,7 @@ async function main(): Promise<void> {
       fmOnly,
       jointPpRel,
       ppRelOoOnly,
+      jointShSt9,
     );
     showSlice("eg valid", egBase, egFit, egVMeta);
   }
@@ -1126,6 +1169,7 @@ async function main(): Promise<void> {
       fmOnly,
       jointPpRel,
       ppRelOoOnly,
+      jointShSt9,
     );
     showSlice("blend valid", bBase, bFit, bVMeta);
     showSlice("da2 (scored)", bBase, bFit, bVMeta, (p) => ((bVMeta[p * META + 2] >> 8) & 1) === 1);
@@ -1144,16 +1188,17 @@ async function main(): Promise<void> {
   let fittedMatMg: number[] | null = null;
   let fittedMatEg: number[] | null = null;
   if (foldedTbl && !fmOnly) {
-    const bounds = measureTableBounds(foldedTbl, vRec, targetLayout, jointPpRel);
+    const bounds = measureTableBounds(foldedTbl, vRec, targetLayout, jointPpRel, jointShSt9);
     fittedMatMg = curMat.mg.map((v, t) => v + bounds.matMgDelta[t]);
     fittedMatEg = curMat.eg.map((v, t) => v + bounds.matEgDelta[t]);
     const maxLegalEg =
       fittedMatEg[0] * 8 + fittedMatEg[1] * 2 + fittedMatEg[2] * 2 + fittedMatEg[3] * 2 + fittedMatEg[4] * 9;
     const ppRelStr = jointPpRel ? ` maxPpRelEntry=${bounds.maxPpRelEntry} maxPpRel=${bounds.maxPpRel}` : "";
+    const shSt9Str = jointShSt9 ? ` maxShSt9Entry=${bounds.maxShSt9Entry} maxShSt9=${bounds.maxShSt9}` : "";
     console.log(
       `\nTable bounds on valid.pos: maxEntry=${bounds.maxEntry} maxKingState=${bounds.maxKingState} ` +
         `maxView=${bounds.maxView} maxKp=${bounds.maxKp} maxPnpEntry=${bounds.maxPnpEntry} maxPnp=${bounds.maxPnp} ` +
-        `maxFmEntry=${bounds.maxFmEntry} maxFm=${bounds.maxFm}${ppRelStr}`,
+        `maxFmEntry=${bounds.maxFmEntry} maxFm=${bounds.maxFm}${ppRelStr}${shSt9Str}`,
     );
     console.log(
       `Fitted MAT_MG=[0, ${fittedMatMg.join(", ")}, 0]  MAT_EG=[0, ${fittedMatEg.join(", ")}, 0]  ` +
@@ -1228,6 +1273,7 @@ async function main(): Promise<void> {
     jointPpRel,
     ppRelOoOnly,
     ppRelZeroMean,
+    jointShSt9,
     kbLayout: targetLayout.name,
     k,
     scoreK,
@@ -1237,6 +1283,7 @@ async function main(): Promise<void> {
     l2,
     l2PairMul,
     l2PpRelMul,
+    l2ShSt9Mul,
     termsL2,
     superbatches,
     peakLr,

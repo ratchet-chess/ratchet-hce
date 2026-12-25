@@ -9,6 +9,7 @@ import { findDeclaration } from "../texel/source.ts";
 import { KP_PP_TABLE } from "./kp-tables.ts";
 import { PNP_TABLE } from "./pnp-tables.ts";
 import { PP_REL_TABLE } from "./pprel-tables.ts";
+import { SHST9_TABLE } from "./shst9-tables.ts";
 import { T3A_TABLE } from "./t3a-tables.ts";
 import { KB_LAYOUTS, KB_LAYOUT_LIST, type KbLayoutSpec, type QStates, compactLayout } from "./records.ts";
 
@@ -27,6 +28,7 @@ export interface FitFormat {
   jointT3a: boolean;
   jointMat: boolean;
   jointPpRel: boolean;
+  jointShSt9: boolean;
   psqEntries: number;
   kingBaseOff: number;
   kingStateOff: number;
@@ -36,6 +38,7 @@ export interface FitFormat {
   t3aOff: number;
   matOff: number;
   ppRelOff: number;
+  shSt9Off: number;
   totalFloats: number;
 }
 
@@ -48,6 +51,7 @@ export function fitFormatOf(
   jointMat = false,
   kbLayout: KbLayoutSpec = KB_LAYOUTS.full64,
   jointPpRel = false,
+  jointShSt9 = false,
 ): FitFormat {
   const layout = qstates === 2 ? kbLayout : KB_LAYOUTS.full64;
   const psqEntries = compactLayout(qstates, layout).totalEntries;
@@ -59,7 +63,8 @@ export function fitFormatOf(
   const t3aOff = pnpOff + (jointPnp ? PNP_TABLE : 0);
   const matOff = t3aOff + (jointT3a ? T3A_TABLE : 0);
   const ppRelOff = matOff + (jointMat ? MAT_DELTAS : 0);
-  const totalFloats = ppRelOff + (jointPpRel ? PP_REL_TABLE : 0);
+  const shSt9Off = ppRelOff + (jointPpRel ? PP_REL_TABLE : 0);
+  const totalFloats = shSt9Off + (jointShSt9 ? SHST9_TABLE : 0);
   return {
     qstates,
     kbLayout: layout,
@@ -68,6 +73,7 @@ export function fitFormatOf(
     jointT3a,
     jointMat,
     jointPpRel,
+    jointShSt9,
     psqEntries,
     kingBaseOff,
     kingStateOff,
@@ -77,6 +83,7 @@ export function fitFormatOf(
     t3aOff,
     matOff,
     ppRelOff,
+    shSt9Off,
     totalFloats,
   };
 }
@@ -94,8 +101,10 @@ export function detectFitFormat(floatCount: number, preferredLayout?: KbLayoutSp
           for (const jointT3a of [false, true]) {
             for (const jointMat of [false, true]) {
               for (const jointPpRel of [false, true]) {
-                const fmt = fitFormatOf(q, jointPp, jointPnp, jointT3a, jointMat, layout, jointPpRel);
-                if (fmt.totalFloats === floatCount) return fmt;
+                for (const jointShSt9 of jointT3a ? [false, true] : [false]) {
+                  const fmt = fitFormatOf(q, jointPp, jointPnp, jointT3a, jointMat, layout, jointPpRel, jointShSt9);
+                  if (fmt.totalFloats === floatCount) return fmt;
+                }
               }
             }
           }

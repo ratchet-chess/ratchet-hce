@@ -12,6 +12,7 @@ import { buildTuning } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, type PawnPairTables, pawnPairSum } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, type PpRelTables } from "./pprel-tables.ts";
+import { SHST9_LEN, type ShSt9Tables, shSt9Sum } from "./shst9-tables.ts";
 import { KP_FM_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import {
   EVAL_MAX,
@@ -89,6 +90,7 @@ export async function runTermsCheck(
   pnp: PnpTables,
   t3a: T3aTables,
   ppRel: PpRelTables,
+  shSt9: ShSt9Tables,
   posDir: string,
   metaDir: string,
   egPosDir: string | undefined,
@@ -135,7 +137,7 @@ export async function runTermsCheck(
   const N = sampleRecs.length;
   const kernel = loadTermsKernel(
     kernelBytes,
-    ts.JOINT_PPREL_WEIGHTS,
+    ts.JOINT_SHST9_WEIGHTS,
     N,
     {
       terms: spec.currentVec,
@@ -144,6 +146,7 @@ export async function runTermsCheck(
       pnp,
       t3a,
       ppRel,
+      shSt9,
     },
     targetLayout,
   );
@@ -212,18 +215,30 @@ export async function runTermsCheck(
     const sKs = sub(slots.E_SUB_KING_SAFETY);
     const ppOut = new Float64Array(2);
     const fmOut = new Float64Array(2);
+    const shSt9Out = new Float64Array(2);
     pawnPairSum(pieces, pp, ppOut);
     kpFmSum(pieces, t3a, fmOut);
+    shSt9Sum(pieces, shSt9, shSt9Out);
     const flankMg = featMg[ts.F_FLANK_ATTACK] * spec.currentVec[ts.F_FLANK_ATTACK * 2];
     const flankEg = featEg[ts.F_FLANK_ATTACK] * spec.currentVec[ts.F_FLANK_ATTACK * 2 + 1];
     if (sKs[0] === flankMg && sKs[1] === flankEg) {
       const engineMg =
-        sPawns[0] - ppOut[0] + sShelter[0] + sPassers[0] + sMob[0] + sPieces[0] + sSpace[0] + sThreats[0] + flankMg;
+        sPawns[0] -
+        ppOut[0] +
+        sShelter[0] -
+        shSt9Out[0] +
+        sPassers[0] +
+        sMob[0] +
+        sPieces[0] +
+        sSpace[0] +
+        sThreats[0] +
+        flankMg;
       const engineEg =
         sPawns[1] -
         ppOut[1] -
         fmOut[1] +
-        sShelter[1] +
+        sShelter[1] -
+        shSt9Out[1] +
         sPassers[1] +
         sMob[1] +
         sPieces[1] +
@@ -370,7 +385,7 @@ export async function runTermsCheck(
     pnp,
     t3a,
     unitsPerLogit,
-    ts.JOINT_PPREL_WEIGHTS,
+    ts.JOINT_SHST9_WEIGHTS,
     true,
     false,
     true,
@@ -378,6 +393,8 @@ export async function runTermsCheck(
     2,
     targetLayout,
     ppRel,
+    true,
+    shSt9,
     true,
   );
   const invUpl = 1 / unitsPerLogit;
@@ -396,7 +413,7 @@ export async function runTermsCheck(
           pnp,
           t3a,
           unitsPerLogit,
-          ts.JOINT_PPREL_WEIGHTS,
+          ts.JOINT_SHST9_WEIGHTS,
           true,
           false,
           mobZM,
@@ -404,6 +421,8 @@ export async function runTermsCheck(
           0,
           targetLayout,
           ppRel,
+          true,
+          shSt9,
           true,
         );
         kernel.w.set(wPrior);
@@ -422,6 +441,8 @@ export async function runTermsCheck(
             false,
             false,
             true,
+            true,
+            false,
             true,
           );
           checkPriorOut();
@@ -444,6 +465,8 @@ export async function runTermsCheck(
       false,
       true,
       true,
+      false,
+      true,
     );
     checkPriorOut();
 
@@ -457,7 +480,7 @@ export async function runTermsCheck(
       pnp,
       t3a,
       unitsPerLogit,
-      ts.JOINT_PPREL_WEIGHTS,
+      ts.JOINT_SHST9_WEIGHTS,
       true,
       false,
       false,
@@ -465,6 +488,8 @@ export async function runTermsCheck(
       0,
       targetLayout,
       ppRel,
+      true,
+      shSt9,
       true,
     );
     const shiftEntries = compTestTerms.map((name) => {
@@ -489,6 +514,8 @@ export async function runTermsCheck(
       false,
       false,
       true,
+      true,
+      false,
       true,
     );
     let compChecked = 0;
@@ -551,7 +578,7 @@ export async function runTermsCheck(
     pnp,
     t3a,
     unitsPerLogit,
-    ts.JOINT_PPREL_WEIGHTS,
+    ts.JOINT_SHST9_WEIGHTS,
     true,
     false,
     false,
@@ -560,16 +587,31 @@ export async function runTermsCheck(
     targetLayout,
     ppRel,
     true,
+    shSt9,
+    true,
   );
-  const gradConfigs: Array<{ label: string; joint: boolean; ppRel: boolean; phaseMask: number; useEgRaw: boolean }> = [
-    { label: "terms-only", joint: false, ppRel: false, phaseMask: 0, useEgRaw: false },
-    { label: "joint", joint: true, ppRel: false, phaseMask: 0, useEgRaw: false },
-    { label: "joint+ppRel+liveComp", joint: true, ppRel: true, phaseMask: 0, useEgRaw: true },
-    { label: "joint+mg-only", joint: true, ppRel: true, phaseMask: 1, useEgRaw: true },
-    { label: "joint+eg-only", joint: true, ppRel: true, phaseMask: 2, useEgRaw: true },
+  const gradConfigs: Array<{
+    label: string;
+    joint: boolean;
+    ppRel: boolean;
+    shSt9: boolean;
+    phaseMask: number;
+    useEgRaw: boolean;
+  }> = [
+    { label: "terms-only", joint: false, ppRel: false, shSt9: false, phaseMask: 0, useEgRaw: false },
+    { label: "joint", joint: true, ppRel: false, shSt9: false, phaseMask: 0, useEgRaw: false },
+    { label: "joint+ppRel+shSt9+liveComp", joint: true, ppRel: true, shSt9: true, phaseMask: 0, useEgRaw: true },
+    { label: "joint+mg-only", joint: true, ppRel: true, shSt9: true, phaseMask: 1, useEgRaw: true },
+    { label: "joint+eg-only", joint: true, ppRel: true, shSt9: true, phaseMask: 2, useEgRaw: true },
   ];
   for (const cfg of gradConfigs) {
-    const nW = cfg.ppRel ? ts.JOINT_PPREL_WEIGHTS : cfg.joint ? ts.JOINT_WEIGHTS : ts.TERM_WEIGHTS;
+    const nW = cfg.shSt9
+      ? ts.JOINT_SHST9_WEIGHTS
+      : cfg.ppRel
+        ? ts.JOINT_PPREL_WEIGHTS
+        : cfg.joint
+          ? ts.JOINT_WEIGHTS
+          : ts.TERM_WEIGHTS;
     const wTest = new Float32Array(nW);
     for (let i = 0; i < nW; i++) {
       wTest[i] = cfg.useEgRaw ? wPriorFull[i] + (rand() - 0.5) * 0.04 : (rand() - 0.5) * 0.2;
@@ -597,6 +639,8 @@ export async function runTermsCheck(
         false,
         true,
         cfg.ppRel,
+        false,
+        cfg.shSt9,
       );
       batchList = [];
       for (let i = 0; i < cand.length && batchList.length < gN; i++) {
@@ -635,6 +679,8 @@ export async function runTermsCheck(
       false,
       false,
       cfg.ppRel,
+      false,
+      cfg.shSt9,
     );
     const ana = new Float32Array(kernel.grad.subarray(0, nW));
 
@@ -670,6 +716,8 @@ export async function runTermsCheck(
         false,
         false,
         cfg.ppRel,
+        false,
+        cfg.shSt9,
       );
       kernel.w[idx] = orig - eps;
       const lm = kernel.stepBatch(
@@ -687,6 +735,8 @@ export async function runTermsCheck(
         false,
         false,
         cfg.ppRel,
+        false,
+        cfg.shSt9,
       );
       const num = (lp - lm) / (2 * eps);
       maxGradErr = Math.max(maxGradErr, Math.abs(num - ana[idx]));
@@ -705,14 +755,14 @@ export async function runTermsCheck(
   }
 
   // ---------------------------------------------------------------- check 3: fold parity & color-swap
-  const wRand = new Float32Array(ts.JOINT_PPREL_WEIGHTS);
-  for (let i = 0; i < ts.JOINT_PPREL_WEIGHTS; i++) wRand[i] = (rand() - 0.5) * 0.4;
-  const unroundedFlat = new Float32Array(ts.JOINT_PPREL_WEIGHTS);
+  const wRand = new Float32Array(ts.JOINT_SHST9_WEIGHTS);
+  for (let i = 0; i < ts.JOINT_SHST9_WEIGHTS; i++) wRand[i] = (rand() - 0.5) * 0.4;
+  const unroundedFlat = new Float32Array(ts.JOINT_SHST9_WEIGHTS);
   for (const e of spec.entries) {
     unroundedFlat[e.slot] = wRand[e.slot] + (e.parentSlot >= 0 ? wRand[e.parentSlot] : 0);
   }
-  const tblFold = foldJointTables(wRand, unitsPerLogit, 0, targetLayout, true);
-  const fmt = fitFormatOf(2, true, true, true, true, targetLayout, true);
+  const tblFold = foldJointTables(wRand, unitsPerLogit, 0, targetLayout, true, true);
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout, true, true);
   const compact = compactLayout(2, targetLayout);
   const inv = 1 / unitsPerLogit;
   for (let qs = 0; qs < 2; qs++) {
@@ -777,6 +827,12 @@ export async function runTermsCheck(
     unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2] = tblFold[fmt.ppRelOff + i] * inv;
     unroundedFlat[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = tblFold[fmt.ppRelOff + PP_REL_LEN + i] * inv;
   }
+  for (let i = 0; i < SHST9_LEN; i++) {
+    unroundedFlat[ts.J_SHST9_LEAF_OFF + i * 2] = tblFold[fmt.shSt9Off + i] * inv;
+    unroundedFlat[ts.J_SHST9_LEAF_OFF + i * 2 + 1] = tblFold[fmt.shSt9Off + SHST9_LEN + i] * inv;
+    unroundedFlat[ts.J_SHST9_LEAF_OFF + 2048 + i * 2] = tblFold[fmt.shSt9Off + 2 * SHST9_LEN + i] * inv;
+    unroundedFlat[ts.J_SHST9_LEAF_OFF + 2048 + i * 2 + 1] = tblFold[fmt.shSt9Off + 3 * SHST9_LEN + i] * inv;
+  }
 
   // verify zero-mean KB_PSQ per piece class after folding
   let maxKbMean = 0;
@@ -805,15 +861,49 @@ export async function runTermsCheck(
   if (maxKbMean > 1e-3) throw new Error(`KB_PSQ zero-mean check failed: maxClsMean=${maxKbMean}`);
 
   kernel.w.set(wRand);
-  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, 0, false, comp, true, false, false, false, false, true, true);
+  kernel.stepBatch(
+    gN,
+    unitsPerLogit,
+    scorePerCp,
+    1.0,
+    0,
+    false,
+    comp,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    false,
+    true,
+  );
   const hierEval = new Float32Array(kernel.evalOut.subarray(0, gN));
   kernel.w.set(unroundedFlat);
-  kernel.stepBatch(gN, unitsPerLogit, scorePerCp, 1.0, 0, false, comp, true, false, false, false, false, true, true);
+  kernel.stepBatch(
+    gN,
+    unitsPerLogit,
+    scorePerCp,
+    1.0,
+    0,
+    false,
+    comp,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    false,
+    true,
+  );
   let maxFoldErr = 0;
   for (let i = 0; i < gN; i++) maxFoldErr = Math.max(maxFoldErr, Math.abs(hierEval[i] - kernel.evalOut[i]));
 
   // verify phase-locked foldJointTables keeps frozen MG king base delta == 0, MG mat delta == 0, and KB_KING_MG exact
-  const egOnlyFold = foldJointTables(wPriorEgOnly, unitsPerLogit, 2, targetLayout, true);
+  const egOnlyFold = foldJointTables(wPriorEgOnly, unitsPerLogit, 2, targetLayout, true, true);
   for (let t = 0; t < 5; t++) {
     if (egOnlyFold[fmt.matOff + t] !== 0) {
       throw new Error(`eg-only foldJointTables altered MG matDelta[${t}] = ${egOnlyFold[fmt.matOff + t]}`);

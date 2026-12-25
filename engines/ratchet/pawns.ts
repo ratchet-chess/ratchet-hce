@@ -66,7 +66,15 @@ import {
   STORM_EG,
   STORM_MG,
 } from "./params";
-import { KP_FM_EG, PP_OE_EG, PP_OE_MG, PP_OO_EG, PP_OO_MG } from "./kp-tables";
+import {
+  KP_FM_EG,
+  KP_SHIELD9_MG,
+  KP_STORM9_MG,
+  PP_OE_EG,
+  PP_OE_MG,
+  PP_OO_EG,
+  PP_OO_MG,
+} from "./kp-tables";
 import { DIST, FILE_H, RANK_1, pawnAttacks, pawnAttacks2, relRank } from "./geometry";
 import { S, egOf, mgOf } from "./score";
 import { pawnKey } from "./state";
@@ -86,6 +94,8 @@ const PASSED_OUR_KING_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>()
 const PASSED_THEIR_KING_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 8));
 const SHELTER_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 128));
 const STORM_S = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 64));
+/** 3-bit reversal table for horizontally mirroring 3-file king-shelter and storm windows */
+export const REV3: StaticArray<u8> = [0, 4, 2, 6, 1, 5, 3, 7];
 
 /**
  * Pre-packed SWAR (mg, eg) pawn-pair tables expanded at init from kp-tables.ts, mirrored to own king's wing.
@@ -313,7 +323,9 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
     }
     return (
       fm +
-      (cached ? shelterCached(us, 0, theirs & ~ourAtt, ourKing) : shelterScratch(us, 0, theirs & ~ourAtt, ourKing))
+      (cached
+        ? shelterCached(us, 0, theirs, 0, theirs & ~ourAtt, ourKing)
+        : shelterScratch(us, 0, theirs, 0, theirs & ~ourAtt, ourKing))
     );
   }
 
@@ -495,8 +507,8 @@ export function kingPawnScratch(wk: i32, bk: i32): i32 {
   return (
     v +
     (cached
-      ? shelterCached(us, ours & ~theirAtt, theirs & ~ourAtt, ourKing)
-      : shelterScratch(us, ours & ~theirAtt, theirs & ~ourAtt, ourKing))
+      ? shelterCached(us, ours, theirs, ours & ~theirAtt, theirs & ~ourAtt, ourKing)
+      : shelterScratch(us, ours, theirs, ours & ~theirAtt, theirs & ~ourAtt, ourKing))
   );
 }
 
@@ -509,6 +521,46 @@ function sideValueScratch(us: i32, ourKing: i32, theirKing: i32): i32 {
 }
 
 /**
+ * 3x3 multi-file king-pawn shield and storm middlegame bitmask tables cached in kpTable (Stash 37 king_pawn_probe,
+ * Caissa 1.2 PSQT.cpp king-wing mirror, Ethereal 12.75 evaluateKingsPawns; vendor/cpw/pages/King_Safety.wiki,
+ * vendor/cpw/pages/Pawn_Hash_Table.wiki). For kings on relative ranks 1-3 (`kr <= 2`), extracts the 9-bit own-pawn
+ * shield window (`kr+1..kr+3`) and enemy-pawn storm window (`kr+2..kr+4`) across three king-wing-mirrored files,
+ * split into wing (`a/b`, mirrored `g/h`) vs center (`c/d`, mirrored `e/f`) buckets (`2 x 512` MG each).
+ * Rejected: 1-D per-file shelter/storm arrays alone (miss cross-file fianchetto/hook interactions), dual MG+EG
+ * 9-bit tables (sparse endgame overfit and double static size), excluding pawn-attacked pawns (erases lever
+ * contact pawns), and 4-king-file buckets (sparse center patterns).
+ * Features: King_Safety#Pawn_Shield, King_Safety#Pawn_Storm, Pawn_Hash_Table.
+ */
+@inline function kpShelterMask(us: i32, ours: u64, theirs: u64, ourKing: i32): i32 {
+  const relK = us == 0 ? ourKing : ourKing ^ 56;
+  if (relK >> 3 > 2) return 0;
+  const kFlip = (relK & 7) >= 4 ? 7 : 0;
+  const kf = (relK ^ kFlip) & 7;
+  const f0 = kf == 0 ? 0 : kf - 1;
+  const flankOff = kf <= 1 ? 0 : 512;
+  const rawStart = kFlip == 0 ? f0 : 5 - f0;
+  const step = us == 0 ? 8 : -8;
+  const rowBase = (ourKing >> 3) * 8 + rawStart;
+  let s0 = <i32>((ours >> <u64>(rowBase + step)) & 7);
+  let s1 = <i32>((ours >> <u64>(rowBase + step * 2)) & 7);
+  let s2 = <i32>((ours >> <u64>(rowBase + step * 3)) & 7);
+  let t0 = <i32>((theirs >> <u64>(rowBase + step * 2)) & 7);
+  let t1 = <i32>((theirs >> <u64>(rowBase + step * 3)) & 7);
+  let t2 = <i32>((theirs >> <u64>(rowBase + step * 4)) & 7);
+  if (kFlip != 0) {
+    s0 = <i32>unchecked(REV3[s0]);
+    s1 = <i32>unchecked(REV3[s1]);
+    s2 = <i32>unchecked(REV3[s2]);
+    t0 = <i32>unchecked(REV3[t0]);
+    t1 = <i32>unchecked(REV3[t1]);
+    t2 = <i32>unchecked(REV3[t2]);
+  }
+  const shIdx = flankOff | (s2 << 6) | (s1 << 3) | s0;
+  const stIdx = flankOff | (t2 << 6) | (t1 << 3) | t0;
+  return S(<i32>unchecked(KP_SHIELD9_MG[shIdx]) + <i32>unchecked(KP_STORM9_MG[stIdx]), 0);
+}
+
+/**
  * The pawn shield and storm around a color's king, its own view, on the king's file
  * and its neighbors, Ethereal 12.75 evaluateKingsPawns; records its share of the
  * safety sum directly in kpEntry. A distance counts ranks from the king, 7 for no pawn.
@@ -517,11 +569,19 @@ function sideValueScratch(us: i32, ourKing: i32, theirKing: i32): i32 {
  * ahead on a file with no enemy pawn, the form not taken.
  * Features: King_Safety#Pawn_Shield, King_Safety#Pawn_Storm.
  */
-@inline function shelter(cached: bool, us: i32, ours: u64, theirs: u64, king: i32): i32 {
+@inline function shelter(
+  cached: bool,
+  us: i32,
+  rawOurs: u64,
+  rawTheirs: u64,
+  ours: u64,
+  theirs: u64,
+  king: i32,
+): i32 {
   const kingFile = king & 7;
   const kingRank = king >> 3;
   const ahead: u64 = us == 0 ? <u64>-1 << <u64>(kingRank * 8) : <u64>-1 >> <u64>((7 - kingRank) * 8);
-  let v = 0;
+  let v = kpShelterMask(us, rawOurs, rawTheirs, king);
   let safetyMg = 0;
   let safetyEg = 0;
   for (let f = max(kingFile - 1, 0), last = min(kingFile + 1, 7); f <= last; f++) {
@@ -551,12 +611,12 @@ function sideValueScratch(us: i32, ourKing: i32, theirKing: i32): i32 {
   return v;
 }
 
-function shelterCached(us: i32, ours: u64, theirs: u64, king: i32): i32 {
-  return shelter(true, us, ours, theirs, king);
+function shelterCached(us: i32, rawOurs: u64, rawTheirs: u64, ours: u64, theirs: u64, king: i32): i32 {
+  return shelter(true, us, rawOurs, rawTheirs, ours, theirs, king);
 }
 
-function shelterScratch(us: i32, ours: u64, theirs: u64, king: i32): i32 {
-  return shelter(false, us, ours, theirs, king);
+function shelterScratch(us: i32, rawOurs: u64, rawTheirs: u64, ours: u64, theirs: u64, king: i32): i32 {
+  return shelter(false, us, rawOurs, rawTheirs, ours, theirs, king);
 }
 
 /** ranks from the king to the nearest of these pawns, seen from color `us`; 7 if none */

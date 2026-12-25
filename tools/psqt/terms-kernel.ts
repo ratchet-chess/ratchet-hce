@@ -83,6 +83,8 @@ import {
   J_PPREL_LEAF_OFF,
   J_PP_LEAF_OFF,
   J_PP_PAR_OFF,
+  J_SHST9_LEAF_OFF,
+  J_SHST9_PAR_OFF,
   J_STATE_OFF,
   TERM_PAIRS,
   T_MOB_PAR_OFF,
@@ -110,6 +112,7 @@ const LONG_DIAG_CLEAR = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() *
 const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 const DIST = changetype<StaticArray<u8>>(memory.data(64 * 64));
 const BITREV8 = changetype<StaticArray<u8>>(memory.data(256));
+const REV3 = changetype<StaticArray<u8>>(memory.data(8));
 const DIFF_PAIR_IDX = changetype<StaticArray<i8>>(memory.data(16));
 
 // ---------------------------------------------------------------- per-position scratch
@@ -242,6 +245,14 @@ export function init(): void {
     for (let i = 0; i < 8; i++) if ((x >> i) & 1) r |= 1 << (7 - i);
     BITREV8[x] = <u8>r;
   }
+  REV3[0] = 0;
+  REV3[1] = 4;
+  REV3[2] = 2;
+  REV3[3] = 6;
+  REV3[4] = 1;
+  REV3[5] = 5;
+  REV3[6] = 3;
+  REV3[7] = 7;
   for (let f = 0; f < 8; f++) {
     const first = f <= 2 ? 0 : f <= 4 ? 2 : 4;
     const files = (FILE_A | (FILE_A << 1) | (FILE_A << 2) | (FILE_A << 3)) << <u64>first;
@@ -990,12 +1001,83 @@ function emitPpRel(
   store<f32>(curOut + 4, load<f32>(curOut + 4) + <f32>sumEg);
 }
 
-/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + kp-filemask-full EG + optional PP_REL v2 features */
+/** appends 3x3 king-pawn shield + storm bitmask (shared parent + flank-bucket leaf) features and cur sum */
+function emitShSt9(
+  hasMg: bool,
+  hasEg: bool,
+  curShMgPtr: usize,
+  curShEgPtr: usize,
+  curStMgPtr: usize,
+  curStEgPtr: usize,
+  curOut: usize,
+): void {
+  const wp = unchecked(bb[PAWN]);
+  const bp = unchecked(bb[8 | PAWN]);
+  let sumMg: i32 = 0;
+  let sumEg: i32 = 0;
+  for (let us = 0; us < 2; us++) {
+    const ourKing = us == 0 ? wKing : bKing;
+    const relK = us == 0 ? ourKing : ourKing ^ 56;
+    if (relK >> 3 > 2) continue;
+    const kFlip = (relK & 7) >= 4 ? 7 : 0;
+    const kf = (relK ^ kFlip) & 7;
+    const f0 = kf == 0 ? 0 : kf - 1;
+    const flankOff = kf <= 1 ? 0 : 512;
+    const rawStart = kFlip == 0 ? f0 : 5 - f0;
+    const step = us == 0 ? 8 : -8;
+    const rowBase = (ourKing >> 3) * 8 + rawStart;
+    const ours = us == 0 ? wp : bp;
+    const theirs = us == 0 ? bp : wp;
+    let s0 = <i32>((ours >> <u64>(rowBase + step)) & 7);
+    let s1 = <i32>((ours >> <u64>(rowBase + step * 2)) & 7);
+    let s2 = <i32>((ours >> <u64>(rowBase + step * 3)) & 7);
+    let t0 = <i32>((theirs >> <u64>(rowBase + step * 2)) & 7);
+    let t1 = <i32>((theirs >> <u64>(rowBase + step * 3)) & 7);
+    let t2 = <i32>((theirs >> <u64>(rowBase + step * 4)) & 7);
+    if (kFlip != 0) {
+      s0 = <i32>unchecked(REV3[s0]);
+      s1 = <i32>unchecked(REV3[s1]);
+      s2 = <i32>unchecked(REV3[s2]);
+      t0 = <i32>unchecked(REV3[t0]);
+      t1 = <i32>unchecked(REV3[t1]);
+      t2 = <i32>unchecked(REV3[t2]);
+    }
+    const shMask = (s2 << 6) | (s1 << 3) | s0;
+    const stMask = (t2 << 6) | (t1 << 3) | t0;
+    const shIdx = flankOff | shMask;
+    const stIdx = flankOff | stMask;
+    const sgI = us == 0 ? 1 : -1;
+    const sgF: f32 = us == 0 ? 1.0 : -1.0;
+    if (hasMg) {
+      sumMg +=
+        sgI *
+        (<i32>load<i16>(curShMgPtr + (<usize>shIdx << 1)) + <i32>load<i16>(curStMgPtr + (<usize>stIdx << 1)));
+      pushMg(J_SHST9_PAR_OFF + shMask * 2, sgF);
+      pushMg(J_SHST9_LEAF_OFF + shIdx * 2, sgF);
+      pushMg(J_SHST9_PAR_OFF + 1024 + stMask * 2, sgF);
+      pushMg(J_SHST9_LEAF_OFF + 2048 + stIdx * 2, sgF);
+    }
+    if (hasEg) {
+      sumEg +=
+        sgI *
+        (<i32>load<i16>(curShEgPtr + (<usize>shIdx << 1)) + <i32>load<i16>(curStEgPtr + (<usize>stIdx << 1)));
+      pushEg(J_SHST9_PAR_OFF + shMask * 2 + 1, sgF);
+      pushEg(J_SHST9_LEAF_OFF + shIdx * 2 + 1, sgF);
+      pushEg(J_SHST9_PAR_OFF + 1024 + stMask * 2 + 1, sgF);
+      pushEg(J_SHST9_LEAF_OFF + 2048 + stIdx * 2 + 1, sgF);
+    }
+  }
+  store<f32>(curOut, load<f32>(curOut) + <f32>sumMg);
+  store<f32>(curOut + 4, load<f32>(curOut + 4) + <f32>sumEg);
+}
+
+/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + kp-filemask-full EG + optional PP_REL v2 + ShSt9 features */
 function emitJointTables(
   hasMg: bool,
   hasEg: bool,
   jointPpRel: bool,
   ppRelOoOnly: bool,
+  jointShSt9: bool,
   curKbLayoutId: i32,
   fitKbLayoutId: i32,
   curPsqMgPtr: usize,
@@ -1011,6 +1093,10 @@ function emitJointTables(
   curFmEgPtr: usize,
   curPpRelMgPtr: usize,
   curPpRelEgPtr: usize,
+  curShMgPtr: usize,
+  curShEgPtr: usize,
+  curStMgPtr: usize,
+  curStEgPtr: usize,
   curOut: usize,
 ): void {
   const wQ = unchecked(bb[QUEEN]) != 0 ? 1 : 0;
@@ -1210,6 +1296,7 @@ function emitJointTables(
   store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
   emitKpFmEg(hasEg, curFmEgPtr, J_FM_PAR_OFF, J_FM_LEAF_OFF, curOut);
   if (jointPpRel) emitPpRel(hasMg, hasEg, ppRelOoOnly, curPpRelMgPtr, curPpRelEgPtr, curOut);
+  if (jointShSt9) emitShSt9(hasMg, hasEg, curShMgPtr, curShEgPtr, curStMgPtr, curStEgPtr, curOut);
 }
 
 const curSumBuf = memory.data(8);
@@ -1241,6 +1328,7 @@ export function stepBatch(
   jointTables: bool,
   jointPpRel: bool,
   ppRelOoOnly: bool,
+  jointShSt9: bool,
   fmOnly: bool,
   curKbLayoutId: i32,
   fitKbLayoutId: i32,
@@ -1260,6 +1348,10 @@ export function stepBatch(
   curFmEgPtr: usize,
   curPpRelMgPtr: usize,
   curPpRelEgPtr: usize,
+  curShMgPtr: usize,
+  curShEgPtr: usize,
+  curStMgPtr: usize,
+  curStEgPtr: usize,
   touchPtr: usize,
   evalOutPtr: usize,
 ): f64 {
@@ -1334,6 +1426,7 @@ export function stepBatch(
           hasEg,
           jointPpRel,
           ppRelOoOnly,
+          jointShSt9,
           curKbLayoutId,
           fitKbLayoutId,
           curPsqMgPtr,
@@ -1349,6 +1442,10 @@ export function stepBatch(
           curFmEgPtr,
           curPpRelMgPtr,
           curPpRelEgPtr,
+          curShMgPtr,
+          curShEgPtr,
+          curStMgPtr,
+          curStEgPtr,
           curSumBuf,
         );
       }

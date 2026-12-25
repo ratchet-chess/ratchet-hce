@@ -18,6 +18,7 @@ import { writeInPlace } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, writePawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, writePnpTables } from "./pnp-tables.ts";
 import { PP_REL_LEN, writePpRelTables } from "./pprel-tables.ts";
+import { SHST9_LEN, writeShSt9Tables } from "./shst9-tables.ts";
 import { KP_FM_LEN, writeT3aTables } from "./t3a-tables.ts";
 import { detectFitFormat, readKbLayout, readQStates, writeTables } from "./tables.ts";
 
@@ -118,6 +119,19 @@ if (fmt.jointPpRel) {
     Int16Array.from(fit.subarray(o1, o1 + PP_REL_LEN), stored),
   );
   extras.push("pprel-tables.ts");
+}
+if (fmt.jointShSt9) {
+  const o0 = fmt.shSt9Off;
+  const o1 = o0 + SHST9_LEN;
+  const o2 = o1 + SHST9_LEN;
+  const o3 = o2 + SHST9_LEN;
+  writeShSt9Tables(
+    Int16Array.from(fit.subarray(o0, o1), stored),
+    Int16Array.from(fit.subarray(o1, o2), stored),
+    Int16Array.from(fit.subarray(o2, o3), stored),
+    Int16Array.from(fit.subarray(o3, o3 + SHST9_LEN), stored),
+  );
+  extras.push("kp-tables.ts(shst9)");
 }
 console.log(
   `wrote engines/ratchet/psq-tables.ts (qstates=${fmt.qstates}, ` +

@@ -601,7 +601,7 @@ Used in: `explain-pieces.ts` header; `params.ts` (file), SAFETY_ATTACK_MG, SAFET
 
 ## King_Safety#Pawn_Shield
 <!-- used-in -->
-Used in: `params.ts` (file), SHELTER_MG, SAFETY_SHELTER_MG; `pawns.ts` header, sideValue, shelter.
+Used in: `params.ts` (file), SHELTER_MG, SAFETY_SHELTER_MG; `pawns.ts` header, sideValue, kpShelterMask, shelter.
 <!-- /used-in -->
 - 1949, Shannon, *Programming a Computer for Playing Chess*: weak pawns near the king are one of his king-safety
   factors.
@@ -620,7 +620,7 @@ Used in: `params.ts` (file), SHELTER_MG, SAFETY_SHELTER_MG; `pawns.ts` header, s
 
 ## King_Safety#Pawn_Storm
 <!-- used-in -->
-Used in: `params.ts` (file), STORM_MG, SAFETY_SHELTER_MG; `pawns.ts` header, sideValue, shelter.
+Used in: `params.ts` (file), STORM_MG, SAFETY_SHELTER_MG; `pawns.ts` header, sideValue, kpShelterMask, shelter.
 <!-- /used-in -->
 - 1996-05-16, Crafty 10.18 evaluate.c EvaluatePawns: enemy pawns on the third and fourth ranks of the king's wing add 6
   and 4 shelter defects, which king safety scales by the enemy's material.
@@ -855,7 +855,7 @@ Used in: `explain-pieces.ts` header; `params.ts` PAWN_PASSED_MG, PASSED_MULTI_CO
 
 ## Pawn_Hash_Table
 <!-- used-in -->
-Used in: `kp-tables.ts` header; `pawns.ts` header, kingPawn, kpFileMaskValue, sideValue.
+Used in: `kp-tables.ts` header; `pawns.ts` header, kingPawn, kpFileMaskValue, sideValue, kpShelterMask.
 <!-- /used-in -->
 - 1977, Chess 4.6 CREATE PSHASH, PSUPDT; EVCODE PSEVAL: 512 entries, each with a file's pawn descriptors read from a
   window of three files, not scores; always replaced.
