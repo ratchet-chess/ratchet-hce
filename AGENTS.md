@@ -34,14 +34,14 @@ The row for **WASI build** quotes uci-over-wasi's.
 
 ## Layout
 
-- `core/`: the board, in AssemblyScript: bitboards, magic sliders, legal move generation, Zobrist hashing and perft. It also holds the WASI build's UCI front end (`uci.ts`, `wasi.ts`), the calls an engine makes to its host (`host.ts`), and the stats build's counters and log (`stat.ts`).
+- `core/`: the board, in AssemblyScript: bitboards, magic sliders, legal move generation, Zobrist hashing and perft. It also holds the WASI build's UCI front end (`uci.ts`, `wasi.ts`) and host calls (`host.ts`). The stats build's counters and log are in `stat.ts`.
 - `engines/ratchet/`: the Ratchet engine. Its `README.md` holds the invariants that span its files. `SOURCES.md` maps its citations to their public sources, and `FEATURES.md` lists its features' dated implementations.
 - `host/`: the TypeScript host: the wasm wrapper, FEN, and the UCI front end for a tuning build (`host/uci/`). `host/wasi/native.c` is the WASI build's native host.
 - `vendor/uci-over-wasi/`: a copy of uci-over-wasi's host, which runs a WASI build under Bun or Node and in a browser Worker. Its `README.md` names the commit. Fix the host in uci-over-wasi, never in the copy.
 - `bin/`: `ratchet`, the UCI launcher, and `engine`, the tree's launcher.
 - `test/`: the gates: perft, incremental state, the eval mirror, the window gate, and the node signatures of the WASI build and the stats build. `test/boards/` holds the boards the perft gate checks the core against.
-- `bench/`: the perft, search and eval benchmarks, the read runner (`read.ts`) and its readers (`log.ts`, `counts.ts`), the multi-ref counter bleed check (`compare.ts`), the SPSA step-size probe (`c-probe.ts`), and the oracle probe (`oracle.ts`).
-- `tools/`: the build, the tree's build, the packages, the joint linear eval and table fitters (`tools/psqt/`), the parameter maps, bucket diagnostics and endgame scale optimizer (`tools/texel/`), the citation check and the PGN reader. Each tool's header comment states its options.
+- `bench/`: the perft, search and eval benchmarks, `read.ts`, its readers (`log.ts`, `counts.ts`, `ledger.ts`), and `ladder.ts`. It also holds `compare.ts`, `c-probe.ts`, and `oracle.ts`.
+- `tools/`: the build, tree build, packages, joint eval fitters and probes (`tools/psqt/`), and texel tools (`tools/texel/`). It also holds the citation check and PGN reader. Each tool's header comment states its options.
 - `results/`: the tables the tools write.
 - `docs/`: public reference documentation (`uci-eval.md`).
 
@@ -82,11 +82,12 @@ bun tools/package.ts          # dist/: the .wasm, the browser Worker, native bui
 
 ## Tuning
 
-- **Choose the tuning method by parameter class.** Large sparse tables and active linear `params.ts` terms are refitted jointly via `tools/psqt/terms-fit.ts --joint-tables`. Search constants, `TEMPO_*`, and `SAFETY_*_MG` scalars are tuned by two-clock Empirical Bayes SPSA (`MODE=scaled`). High-touch endgame scalers use `tools/texel/scale-opt.ts` and 1D `ROBIN=on` curve races. Rare endgame scalers and fortresses use Syzygy audits and `KIND=fixup` `[-20, 0]` SPRTs.
-- **Jointly refit linear eval terms with the large tables,** using `tools/psqt/terms-fit.ts --joint-tables`, pinned `K` (`tools/texel/maps/ratchet.json`), and per-source `--score-k`. Fold `KB_PSQ` piece-class means into `MAT_*` during joint refits; hold `TEMPO_*`, `SCALE_*`, `COMPLEXITY_*`, and `SAFETY_*` fixed. Read the eval's metadata again after any eval change.
-- **Piggyback joint linear refits onto structural table changes.** Treat standalone pure refits like long SPSA tunes: run them only for a new dataset generation, measured offline drift, or pre-release polish.
+- **Choose the tuning method by parameter class.** Large sparse tables and active linear `params.ts` terms refit jointly via `tools/psqt/terms-fit.ts --joint-tables`. Search constants and `TEMPO_*` use small single-clock LTC SPSA (`MODE=scaled`). Keep `SAFETY_*_MG` and `COMPLEXITY_*` out of search SPSA and out of offline WDL fits. High-touch endgame scalers use `tools/texel/scale-opt.ts` and 1D `ROBIN=on` curve races. Rare endgame scalers and fortresses use Syzygy audits and `KIND=fixup` `[-20, 0]` SPRTs.
+- **Jointly refit linear eval terms with the large tables,** using `tools/psqt/terms-fit.ts --joint-tables`, pinned `K` (`tools/texel/maps/ratchet.json`), and per-source `--score-k`. Fold `KB_PSQ` piece-class means into `MAT_*` during joint refits. Hold `TEMPO_*`, `SCALE_*`, `COMPLEXITY_*`, and `SAFETY_*` fixed. Read the eval's metadata again after any eval change.
+- **Piggyback joint linear refits onto structural table changes.** Run standalone pure refits only for a new dataset generation, measured offline drift, or pre-release polish.
+- **Run offline eval checks before any eval play race.** Run `tools/psqt/eval-screen.ts` for phase scale, 2-ply cliffs, and null-shrinkage control. Run `tools/psqt/search-probe.ts` over a `HEAD` probe set to check `rfp_veto` and `E_SUB_*` cancellation.
 - **A game tune plays a real clock scaled per host,** `MODE=scaled` of the testing platform's `tools/spsa.ts`. A node clock hides a value that makes a node slower.
-- **A search/eval game tune runs two-clock Empirical Bayes on `MODE=scaled`,** at 8+0.08 HASH 16 and 40+0.4 HASH 64. Its proof plays on the node clock at 60+0.6 HASH 128.
+- **A search tune runs single-clock `MODE=scaled` SPSA at LTC or VLTC** (`40+0.4 HASH 64` or `60+0.6 HASH 128`). Keep the map to 15 to 30 vetted knobs, calibrated first with a fixed-theta `spsa-forensics.ts` probe. Its proof plays on the node clock at `60+0.6 HASH 128`.
 - **Time-management (`TM_*`) tunes require scaled real-clock proofs,** never node-clock proofs. Keep them out of node-clock-proved search tunes.
 - **Evaluate long SPSA checkpoints on hours versus Elo before queuing.** Feature and table work takes priority whenever it delivers more Elo per cluster-hour. Re-evaluate checkpoints before major releases or during worker-idle phases.
 - **A tune keeps one set of values and grows it.** A value leaves the set when a test of that value fails.

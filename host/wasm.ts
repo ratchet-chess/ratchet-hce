@@ -538,6 +538,11 @@ export class Engine {
     return w.evaluateUnits && w.unitsPerCp ? w.evaluateUnits() / w.unitsPerCp() : w.evaluate();
   }
 
+  /** the engine's internal eval units per centipawn (1 for 1-cp engines, 4 for quarter-cp engines) */
+  unitsPerCp(): number {
+    return this.search.unitsPerCp?.() ?? 1;
+  }
+
   /** incremental-eval mismatches found walking the current position's tree to `depth`; the Ratchet engine only */
   evalWalk(depth: number): number {
     if (!this.search.evalWalk) throw new Error("this build keeps no incremental eval to walk");

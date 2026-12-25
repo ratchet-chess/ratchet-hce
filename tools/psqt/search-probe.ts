@@ -1,19 +1,20 @@
 /**
  * Post-fit live-eval sanity probe over quiet and search-consumed (RFP) strata using own-search labels
- * (`<artifacts>/scratch/hce62-quiet-filter/` or `--probe-dir`). Compares a base and candidate `ratchet-stats.wasm`
- * across game-result (`orig_res`) and own 8k-node search labels (`hce8k`, `net8k`), and isolates every changed
- * `E_SUB_*` subsystem (`base + dSub` vs `cand - dSub`) to expose quiet-vs-search divergence, `rfp_veto` blowups,
- * and joint-fit collinear cancellation.
+ * (`<artifacts>/runs/hce-reads/eval-probe-67c8bf4/` or `--probe-dir`). Compares a base and candidate
+ * `ratchet-stats.wasm` (auto-detecting each build's `unitsPerCp`, so cross-era 4-unit vs 1-unit diffs work
+ * directly) across game-result (`orig_res`) and own 8k-node search labels (`hce8k`, `net8k`), phase bands,
+ * target slices (`has_passer`, `high_ks`, `noq_rooks`, `end_1wing`), and per-subsystem `E_SUB_*` isolation
+ * (`base + dSub` vs `cand - dSub`) to expose quiet-vs-search divergence, `rfp_veto` blowups, and cancellation.
  *
  *   bun tools/psqt/search-probe.ts --base <base-stats.wasm> [--cand <cand-stats.wasm>]
- *       [--probe-dir <dir>] [--k <K>]
+ *       [--probe-dir <dir>] [--k <K>] [--base-units <N>] [--cand-units <N>]
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { optionalEnv } from "../../bench/local-env.ts";
 import * as slots from "../../engines/ratchet/stats-slots.ts";
 import { Engine } from "../../host/wasm.ts";
-import { PHASE_MAX, RECORD, UNITS_PER_CP, blankPieces, boardOf } from "./records.ts";
+import { PHASE_MAX, RECORD, blankPieces, boardOf } from "./records.ts";
 
 const root = join(import.meta.dirname, "../..");
 
@@ -71,15 +72,107 @@ function fitBestK(idx: number[], evals: Float64Array, targets: Float64Array): { 
 function defaultProbeDir(): string {
   const artifacts = optionalEnv("ARTIFACTS");
   if (!artifacts) throw new Error("pass --probe-dir <dir> or set ARTIFACTS in tools/local.env");
-  const promoted = join(artifacts, "runs/hce-reads/hce62-quiet-filter");
-  if (existsSync(join(promoted, "all.pos"))) return promoted;
-  const scratch = join(artifacts, "scratch/hce62-quiet-filter");
-  if (existsSync(join(scratch, "all.pos"))) return scratch;
-  throw new Error(`probe dataset not found in ${promoted} or ${scratch}`);
+  const candidates = [
+    join(artifacts, "runs/hce-reads/eval-probe-67c8bf4"),
+    join(artifacts, "runs/hce-reads/hce62-quiet-filter"),
+    join(artifacts, "scratch/hce62-quiet-filter"),
+  ];
+  for (const dir of candidates) if (existsSync(join(dir, "all.pos"))) return dir;
+  throw new Error(`probe dataset not found in ${candidates.join(", ")}`);
+}
+
+const FLAG_PASSER = 1;
+const FLAG_NOQ_ROOKS = 2;
+const FLAG_END_1WING = 4;
+
+/** computes board-level diagnostic tags (passers, queenless rook endgame, one-wing endgame) and piece count */
+function boardTags(board: Uint8Array): { count: number; flags: number } {
+  let count = 0;
+  let wQ = 0;
+  let bQ = 0;
+  let wR = 0;
+  let bR = 0;
+  let pawnFiles = 0;
+  const wMaxRank = new Int8Array(8).fill(-1);
+  const bMinRank = new Int8Array(8).fill(8);
+  const wPawns: number[] = [];
+  const bPawns: number[] = [];
+  for (let s = 0; s < 64; s++) {
+    const p = board[s];
+    if (!p) continue;
+    count++;
+    const t = p & 7;
+    const c = (p & 8) >>> 3;
+    if (t === 1) {
+      const f = s & 7;
+      const r = s >> 3;
+      pawnFiles |= 1 << f;
+      if (c === 0) {
+        wPawns.push(s);
+        if (r > wMaxRank[f]) wMaxRank[f] = r;
+      } else {
+        bPawns.push(s);
+        if (r < bMinRank[f]) bMinRank[f] = r;
+      }
+    } else if (t === 4) {
+      if (c === 0) wR++;
+      else bR++;
+    } else if (t === 5) {
+      if (c === 0) wQ++;
+      else bQ++;
+    }
+  }
+  let hasPasser = false;
+  for (let i = 0; i < wPawns.length && !hasPasser; i++) {
+    const f = wPawns[i] & 7;
+    const r = wPawns[i] >> 3;
+    let blocked = false;
+    for (let df = -1; df <= 1; df++) {
+      const nf = f + df;
+      if (nf >= 0 && nf < 8 && bMinRank[nf] < 8 && bMinRank[nf] > r) {
+        // check exact enemy pawns ahead on adjacent/same file
+        for (let j = 0; j < bPawns.length; j++) {
+          if ((bPawns[j] & 7) === nf && bPawns[j] >> 3 > r) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) break;
+    }
+    if (!blocked) hasPasser = true;
+  }
+  for (let i = 0; i < bPawns.length && !hasPasser; i++) {
+    const f = bPawns[i] & 7;
+    const r = bPawns[i] >> 3;
+    let blocked = false;
+    for (let df = -1; df <= 1; df++) {
+      const nf = f + df;
+      if (nf >= 0 && nf < 8 && wMaxRank[nf] >= 0 && wMaxRank[nf] < r) {
+        for (let j = 0; j < wPawns.length; j++) {
+          if ((wPawns[j] & 7) === nf && wPawns[j] >> 3 < r) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) break;
+    }
+    if (!blocked) hasPasser = true;
+  }
+  let flags = 0;
+  if (hasPasser) flags |= FLAG_PASSER;
+  if (wQ === 0 && bQ === 0 && wR + bR > 0) flags |= FLAG_NOQ_ROOKS;
+  const qsSide = (pawnFiles & 0x0f) !== 0;
+  const ksSide = (pawnFiles & 0xf0) !== 0;
+  if (count <= 14 && pawnFiles !== 0 && qsSide !== ksSide) flags |= FLAG_END_1WING;
+  return { count, flags };
 }
 
 interface ProbeMeta {
   rows: number;
+  commit?: string;
+  date?: string;
   coreCols: string[];
   stratumNames: string[];
 }
@@ -90,7 +183,10 @@ async function main(): Promise<void> {
   const basePath = opt("--base");
   const candPath = opt("--cand") ?? join(root, "build/ratchet-stats.wasm");
   if (!basePath) {
-    console.error("usage: bun tools/psqt/search-probe.ts --base <base-stats.wasm> [--cand <cand-stats.wasm>]");
+    console.error(
+      "usage: bun tools/psqt/search-probe.ts --base <base-stats.wasm> [--cand <cand-stats.wasm>] " +
+        "[--probe-dir <dir>] [--k <K>] [--base-units <N>] [--cand-units <N>]",
+    );
     process.exit(1);
   }
   const probeDir = opt("--probe-dir") ?? defaultProbeDir();
@@ -111,6 +207,8 @@ async function main(): Promise<void> {
 
   const base = await Engine.load(basePath);
   const cand = await Engine.load(candPath);
+  const bUnits = Number(opt("--base-units") ?? base.unitsPerCp());
+  const cUnits = Number(opt("--cand-units") ?? cand.unitsPerCp());
   const wB = (e: number) => base.stats.statScratch(slots.X_EVAL + e);
   const wC = (e: number) => cand.stats.statScratch(slots.X_EVAL + e);
 
@@ -118,17 +216,24 @@ async function main(): Promise<void> {
   const cEv = new Float64Array(N);
   const bSub = Array.from({ length: slots.E_SUB_COUNT }, () => new Float64Array(N));
   const cSub = Array.from({ length: slots.E_SUB_COUNT }, () => new Float64Array(N));
+  const pCount = new Uint8Array(N);
+  const bFlags = new Uint8Array(N);
+  const highKs = new Uint8Array(N);
   const board = new Uint8Array(64);
   const pieces = blankPieces();
 
   for (let i = 0; i < N; i++) {
     const side = boardOf(posBuf, i * RECORD, pieces, board);
+    const bt = boardTags(board);
+    pCount[i] = bt.count;
+    bFlags[i] = bt.flags;
+
     base.setBoard(board, side, 0, -1, 0, 1);
     cand.setBoard(board, side, 0, -1, 0, 1);
     const bU = base.evaluateUnits();
     const cU = cand.evaluateUnits();
-    bEv[i] = (side ? -bU : bU) / UNITS_PER_CP;
-    cEv[i] = (side ? -cU : cU) / UNITS_PER_CP;
+    bEv[i] = (side ? -bU : bU) / bUnits;
+    cEv[i] = (side ? -cU : cU) / cUnits;
 
     const bBranch = wB(slots.E_BRANCH);
     const cBranch = wC(slots.E_BRANCH);
@@ -147,8 +252,11 @@ async function main(): Promise<void> {
       const bEg = wB(off + 1) - wB(off + 3);
       const cMg = wC(off) - wC(off + 2);
       const cEg = wC(off + 1) - wC(off + 3);
-      bSub[s][i] = (bMg * bMgF + bEg * bEgF) / UNITS_PER_CP;
-      cSub[s][i] = (cMg * cMgF + cEg * cEgF) / UNITS_PER_CP;
+      bSub[s][i] = (bMg * bMgF + bEg * bEgF) / bUnits;
+      cSub[s][i] = (cMg * cMgF + cEg * cEgF) / cUnits;
+    }
+    if (Math.abs(bSub[slots.E_SUB_KING_SAFETY][i]) >= 50 || Math.abs(cSub[slots.E_SUB_KING_SAFETY][i]) >= 50) {
+      highKs[i] = 1;
     }
   }
 
@@ -181,9 +289,11 @@ async function main(): Promise<void> {
   const okHce = (i: number) => !rows[i * C + cHceMate] && Math.abs(rows[i * C + cHce8k]) <= 2000;
   const okNet = (i: number) => !rows[i * C + cNetMate] && Math.abs(rows[i * C + cNet8k]) <= 2000;
 
-  const idxResQuiet = sel((_, s) => !s.startsWith("rfp_"));
+  const idxResQuiet = sel((i, s) => !s.startsWith("rfp_") && rows[i * C + cOrigRes] >= 0);
   const idxHceQuiet = sel((i, s) => !s.startsWith("rfp_") && okHce(i));
+  const idxNetQuiet = sel((i, s) => !s.startsWith("rfp_") && okNet(i));
   const idxHceRfp = sel((i, s) => s.startsWith("rfp_") && okHce(i));
+  const idxNetRfp = sel((i, s) => s.startsWith("rfp_") && okNet(i));
   const idxHceRfpQuiet = sel((i, s) => s.startsWith("rfp_") && okHce(i) && !rows[i * C + cHceNoisy]);
   const idxHceRfpNoisy = sel((i, s) => s.startsWith("rfp_") && okHce(i) && Boolean(rows[i * C + cHceNoisy]));
   const idxHceVeto = sel((i, s) => s === "rfp_veto" && okHce(i));
@@ -192,6 +302,7 @@ async function main(): Promise<void> {
   const slices: Array<[string, number[], Float64Array]> = [
     ["res:quiet_all", idxResQuiet, tRes],
     ["res:gen3_valid", sel((_, s) => s === "gen3_valid"), tRes],
+    ["res:eg_valid", sel((_, s) => s === "eg_valid"), tRes],
     ["res:da2_valid", sel((_, s) => s === "da2_valid"), tRes],
     ["res:cw5_valid", sel((_, s) => s === "cw5_valid"), tRes],
     ["hce8k:quiet_all", idxHceQuiet, tHce],
@@ -203,16 +314,26 @@ async function main(): Promise<void> {
     ["hce8k:rfp_veto", idxHceVeto, tHce],
     ["hce8k:rfp_add", sel((i, s) => s === "rfp_add" && okHce(i)), tHce],
     ["hce8k:rfp_uncut", sel((i, s) => s === "rfp_uncut" && okHce(i)), tHce],
-    ["net8k:quiet_all", sel((i, s) => !s.startsWith("rfp_") && okNet(i)), tNet],
-    ["net8k:rfp_all", sel((i, s) => s.startsWith("rfp_") && okNet(i)), tNet],
+    ["net8k:quiet_all", idxNetQuiet, tNet],
+    ["net8k:rfp_all", idxNetRfp, tNet],
     ["net8k:rfp_veto", idxNetVeto, tNet],
+    ["net8k:Open>=26", sel((i) => okNet(i) && pCount[i] >= 26), tNet],
+    ["net8k:Mid19-25", sel((i) => okNet(i) && pCount[i] >= 19 && pCount[i] <= 25), tNet],
+    ["net8k:Late13-18", sel((i) => okNet(i) && pCount[i] >= 13 && pCount[i] <= 18), tNet],
+    ["net8k:End<=12", sel((i) => okNet(i) && pCount[i] <= 12), tNet],
+    ["net8k:has_passer", sel((i) => okNet(i) && (bFlags[i] & FLAG_PASSER) !== 0), tNet],
+    ["net8k:high_ks", sel((i) => okNet(i) && highKs[i] === 1), tNet],
+    ["net8k:noq_rooks", sel((i) => okNet(i) && (bFlags[i] & FLAG_NOQ_ROOKS) !== 0), tNet],
+    ["net8k:end_1wing", sel((i) => okNet(i) && (bFlags[i] & FLAG_END_1WING) !== 0), tNet],
   ];
 
   const warnings: string[] = [];
-  console.log(`search-probe: base=${basePath} cand=${candPath} K=${K} rows=${N}`);
-  console.log("\nQuiet vs search-consumed strata (WDL MSE x1e-5, negative = better):");
+  const tag = meta.commit ? ` probe=${meta.commit}(${meta.date ?? "?"})` : "";
+  console.log(`search-probe: base=${basePath}(u=${bUnits}) cand=${candPath}(u=${cUnits}) K=${K} rows=${N}${tag}`);
+  console.log("\nQuiet vs search-consumed strata (WDL MSE x1e-5, negative = cand better):");
   console.log("  slice               N     dPin     dCal      bestK (b->c)    |ev|cp (b->c)  mean|d|");
   for (const [label, idx, tgt] of slices) {
+    if (idx.length === 0) continue;
     let bM = 0;
     let cM = 0;
     let bAbs = 0;
@@ -248,9 +369,11 @@ async function main(): Promise<void> {
   const isoSlices: Array<[string, number[], Float64Array]> = [
     ["res:quiet_all", idxResQuiet, tRes],
     ["hce8k:quiet_all", idxHceQuiet, tHce],
+    ["net8k:quiet_all", idxNetQuiet, tNet],
     ["hce8k:rfp_all", idxHceRfp, tHce],
+    ["net8k:rfp_all", idxNetRfp, tNet],
     ["hce8k:rfp_veto", idxHceVeto, tHce],
-    ["hce8k:rfp:noisy", idxHceRfpNoisy, tHce],
+    ["net8k:rfp_veto", idxNetVeto, tNet],
   ];
   console.log("\nSubsystem isolation & cancellation audit (subsystems with mean |dSub| >= 0.5 cp):");
   console.log("  sub        slice              dTotal  dSubOnly  dRestOnly  |bSub|->|cSub|  mean|dSub|");
@@ -262,6 +385,7 @@ async function main(): Promise<void> {
     if (meanMove < 0.5) continue;
     shownSubs++;
     for (const [label, idx, tgt] of isoSlices) {
+      if (idx.length === 0) continue;
       let bM = 0;
       let cM = 0;
       let sM = 0;
@@ -284,10 +408,9 @@ async function main(): Promise<void> {
       const dTot = ((cM - bM) / idx.length) * 1e5;
       const dSubOnly = ((sM - bM) / idx.length) * 1e5;
       const dRestOnly = ((rM - bM) / idx.length) * 1e5;
-      // Exact quadratic cross-term: large positive cross with at least one regressing half means cancellation
       const cross = dSubOnly + dRestOnly - dTot;
       const cancel = cross >= 6 && Math.max(dSubOnly, dRestOnly) >= 2;
-      const vetoRegr = label === "hce8k:rfp_veto" && dSubOnly > 10;
+      const vetoRegr = (label === "hce8k:rfp_veto" || label === "net8k:rfp_veto") && dSubOnly > 10;
       const tags = `${cancel ? ` [CANCEL +${cross.toFixed(1)}]` : ""}${vetoRegr ? " [VETO-REGR]" : ""}`;
       if (cancel) {
         warnings.push(
