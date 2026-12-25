@@ -33,7 +33,7 @@ import { S } from "./score";
 
 /**
  * Unified 32 KB L1-resident SWAR table: [((pt << 3) | slot3) << 8 | ((dr << 4) | (df_signed + 7))].
- * Indexing by signed 0x88 difference `x(s2) - x(s1) + 119` (`x(s) = s + (s & 56)`) and `slot3 = (p & 3) | ((p >> 1) & 4)`
+ * Indexing by signed 0x88 delta `x(s2) - x(s1) + 119` (`x(s) = s + (s & 56)`) and `slot3 = (p & 3) | ((p >> 1) & 4)`
  * eliminates rank/file unpacking, `abs(df)`, and `p - 2` subtraction inside every pair loop.
  */
 const PP_TBL = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 32 * 256, 64));

@@ -523,9 +523,12 @@ async function main(): Promise<void> {
 
   log("## 1. 4-Layer & Subsystem RMS (cp) and Cross-Layer Cancellation");
   log("");
+  const totBRms = Math.sqrt(sumTotB2 / nPos).toFixed(1);
+  const totCRms = Math.sqrt(sumTotC2 / nPos).toFixed(1);
   log(
-    `- Total eval RMS: base \`${Math.sqrt(sumTotB2 / nPos).toFixed(1)} cp\` -> cand \`${Math.sqrt(sumTotC2 / nPos).toFixed(1)} cp\`` +
-      ` | Cross-layer cancellation (\`1 - sum(ev^2)/sum(L^2)\`): base \`${cancelB.toFixed(1)}%\` -> cand \`${cancelC.toFixed(1)}%\``,
+    `- Total eval RMS: base \`${totBRms} cp\` -> cand \`${totCRms} cp\`` +
+      ` | Cross-layer cancellation (\`1 - sum(ev^2)/sum(L^2)\`): ` +
+      `base \`${cancelB.toFixed(1)}%\` -> cand \`${cancelC.toFixed(1)}%\``,
   );
   log("");
   log("| Block | base RMS (cp) | cand RMS (cp) | Δ RMS | mean |Δ| | Δ RMS (cp) |");
@@ -533,17 +536,17 @@ async function main(): Promise<void> {
   for (let l = 0; l < 4; l++) {
     const bR = Math.sqrt(layB2[l] / nPos);
     const cR = Math.sqrt(layC2[l] / nPos);
-    log(
-      `| **${layNames[l]}** | ${bR.toFixed(1)} | ${cR.toFixed(1)} | ${(cR - bR >= 0 ? "+" : "") + (cR - bR).toFixed(1)} | - | - |`,
-    );
+    const dRms = (cR - bR >= 0 ? "+" : "") + (cR - bR).toFixed(1);
+    log(`| **${layNames[l]}** | ${bR.toFixed(1)} | ${cR.toFixed(1)} | ${dRms} | - | - |`);
   }
   for (let s = 0; s < 9; s++) {
     const bR = Math.sqrt(subB2[s] / nPos);
     const cR = Math.sqrt(subC2[s] / nPos);
     const dR = Math.sqrt(subD2[s] / nPos);
     const mD = subAbsD[s] / nPos;
+    const dRms = (cR - bR >= 0 ? "+" : "") + (cR - bR).toFixed(1);
     log(
-      `| sub:${SUB_NAMES[s]} | ${bR.toFixed(1)} | ${cR.toFixed(1)} | ${(cR - bR >= 0 ? "+" : "") + (cR - bR).toFixed(1)} ` +
+      `| sub:${SUB_NAMES[s]} | ${bR.toFixed(1)} | ${cR.toFixed(1)} | ${dRms} ` +
         `| ${mD.toFixed(1)} | ${dR.toFixed(1)} |`,
     );
   }
@@ -560,12 +563,17 @@ async function main(): Promise<void> {
   // 3. 2-Ply Quiet Equal-Material Smoothness
   log("## 3. 2-Ply Quiet Equal-Material Smoothness");
   log("");
+  const q2Den = Math.max(1, q2N);
+  const q2MeanB = (q2SumB / q2Den).toFixed(2);
+  const q2MeanC = (q2SumC / q2Den).toFixed(2);
+  const q2B100Rate = ((q2B100 / q2Den) * 1000).toFixed(2);
+  const q2C100Rate = ((q2C100 / q2Den) * 1000).toFixed(2);
+  const q2B150Rate = ((q2B150 / q2Den) * 1000).toFixed(2);
+  const q2C150Rate = ((q2C150 / q2Den) * 1000).toFixed(2);
+  log(`- Pairs: ${q2N} | mean |Δ2ply|: base \`${q2MeanB} cp\` -> cand \`${q2MeanC} cp\``);
   log(
-    `- Pairs: ${q2N} | mean |Δ2ply|: base \`${(q2SumB / Math.max(1, q2N)).toFixed(2)} cp\` -> cand \`${(q2SumC / Math.max(1, q2N)).toFixed(2)} cp\``,
-  );
-  log(
-    `- Cliffs \`>=100 cp / 1k\`: base \`${((q2B100 / Math.max(1, q2N)) * 1000).toFixed(2)}\` -> cand \`${((q2C100 / Math.max(1, q2N)) * 1000).toFixed(2)}\`` +
-      ` | \`>=150 cp / 1k\`: base \`${((q2B150 / Math.max(1, q2N)) * 1000).toFixed(2)}\` -> cand \`${((q2C150 / Math.max(1, q2N)) * 1000).toFixed(2)}\``,
+    `- Cliffs \`>=100 cp / 1k\`: base \`${q2B100Rate}\` -> cand \`${q2C100Rate}\`` +
+      ` | \`>=150 cp / 1k\`: base \`${q2B150Rate}\` -> cand \`${q2C150Rate}\``,
   );
   if (q2B150 + q2C150 > 0) {
     const drvLine = (arr: Int32Array, tot: number) =>
@@ -591,7 +599,8 @@ async function main(): Promise<void> {
       ["End<=12", srRows.filter((r) => r.phase >= 3)],
     ];
     log(
-      "| Band | N | α(stdC/stdB) | Base RMSE / >=150% | NULL-shrink RMSE / >=150% | Cand RMSE / >=150% | Cand vs NULL ΔRMSE |",
+      "| Band | N | α(stdC/stdB) | Base RMSE / >=150% " +
+        "| NULL-shrink RMSE / >=150% | Cand RMSE / >=150% | Cand vs NULL ΔRMSE |",
     );
     log("|---|---:|---:|---:|---:|---:|---:|");
     for (const [nm, grp] of groups) {
@@ -642,9 +651,8 @@ async function main(): Promise<void> {
       topSigned[s] += row.dSub[s] * sgn;
     }
   }
-  log(
-    `## 5. Top-1% Largest |cand - base| Decomposition (N=${top.length}, min |Δ|=${top[top.length - 1]?.absD.toFixed(1) ?? "0"} cp)`,
-  );
+  const minAbsD = top[top.length - 1]?.absD.toFixed(1) ?? "0";
+  log(`## 5. Top-1% Largest |cand - base| Decomposition (N=${top.length}, min |Δ|=${minAbsD} cp)`);
   log("");
   log(
     `- Phase split: Open=${topPhase[0]}, Mid=${topPhase[1]}, Late=${topPhase[2]}, ` +
