@@ -587,11 +587,11 @@ export const UPCOMING_REP = 2;
  * Features: Reverse_Futility_Pruning, Improving.
  */
 export const RFP_DEPTH = 7;
-export const RFP_MARGIN = 80;
+export const RFP_MARGIN = 82;
 export const RFP_QUAD = 4;
-export const RFP_IMPROVING = 57;
+export const RFP_IMPROVING = 52;
 export const RFP_TREND_D2 = 36;
-export const RFP_TREND_D1 = 24;
+export const RFP_TREND_D1 = 25;
 export const RFP_MARGIN_MIN = 16;
 
 /**
@@ -718,12 +718,12 @@ export const TT_DEPTH_SHIFT = 7;
  * Features: Depth#Fractional_Plies, Late_Move_Reductions, Futility_Pruning, Improving.
  */
 export const BUDGET_SELECTIVE = 1;
-export const BUDGET_BASE = 272;
-export const BUDGET_RANK_SCALE = 208;
+export const BUDGET_BASE = 287;
+export const BUDGET_RANK_SCALE = 216;
 export const BUDGET_KILLER = 256;
-export const BUDGET_NOISY_BASE = -384;
-export const BUDGET_NOISY_SCALE = 96;
-export const BUDGET_NON_PV = 256;
+export const BUDGET_NOISY_BASE = -386;
+export const BUDGET_NOISY_SCALE = 100;
+export const BUDGET_NON_PV = 254;
 /**
  * 1: the non-PV term skips a node whose TT entry has the PV bit, a node that is or was on a PV (Berserk f05f9dc
  * Negamax); qsearch then keeps the bit when it stores. 0 turns it off. Clockwork 04f2f0e Worker::search takes a ply
@@ -731,10 +731,10 @@ export const BUDGET_NON_PV = 256;
  * Feature: Late_Move_Reductions.
  */
 export const LMR_TT_PV = 1;
-export const BUDGET_NOT_IMP = 192;
-export const BUDGET_CUT = 224;
-export const BUDGET_TT_NOISY = 160;
-export const BUDGET_FAIL_HIGH = 192;
+export const BUDGET_NOT_IMP = 205;
+export const BUDGET_CUT = 249;
+export const BUDGET_TT_NOISY = 157;
+export const BUDGET_FAIL_HIGH = 205;
 export const BUDGET_FH_COUNT = 3;
 /**
  * Binary quiet LMR reduction step added at interior PV nodes once an earlier move has raised alpha
@@ -743,21 +743,21 @@ export const BUDGET_FH_COUNT = 3;
  * or searchRoot). Applied only to LMR reducedRaw so PV quiet tails and root moves stay unpruned. 0 turns it off.
  * Feature: Late_Move_Reductions.
  */
-export const BUDGET_ALPHA_RAISE = 128;
-export const BUDGET_HIST_STEP = 192;
+export const BUDGET_ALPHA_RAISE = 138;
+export const BUDGET_HIST_STEP = 207;
 export const BUDGET_NOISY_HIST_STEP = 128;
 /** clamp on the 1/256-ply history budget adjustment (`budgetHistTerm`) */
-export const BUDGET_HIST_MAX = 512;
+export const BUDGET_HIST_MAX = 513;
 /**
  * Continuous score-distance budget cost (Nalwald dbb8db6 search.nim futilityReduction, Nalwald 6d2023a search.nim;
  * rejected: depth-capped futility walls of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search bad-noisy
  * loop break). The baseline widens linearly with remaining budget (`BUDGET_SCORE_PER` cp per ply past 1 ply) so deep
  * sacrifices and counterattacks stay protected without a hard depth cliff. Feature: Futility_Pruning.
  */
-export const BUDGET_SCORE_BASE = 140;
-export const BUDGET_SCORE_PER = 100;
-export const BUDGET_SCORE_DIV = 120;
-export const BUDGET_SCORE_MAX = 1024;
+export const BUDGET_SCORE_BASE = 135;
+export const BUDGET_SCORE_PER = 95;
+export const BUDGET_SCORE_DIV = 127;
+export const BUDGET_SCORE_MAX = 1038;
 /**
  * Negative budget floor for unified move pruning (Phalanx XII, Nalwald 6d2023a search.nim): widened near root and
  * on extended tips by BUDGET_TIP_PROTECT, and linearly widened below 3 plies by BUDGET_FLOOR_HORIZON (Ratchet's own
@@ -765,9 +765,9 @@ export const BUDGET_SCORE_MAX = 1024;
  * of Ethereal 0e47e9b search and Clockwork 662c568 Worker::search, and aggressive deep floor cuts).
  * Features: Depth#Fractional_Plies, Futility_Pruning.
  */
-export const BUDGET_PRUNE_FLOOR = 512;
-export const BUDGET_TIP_PROTECT = 384;
-export const BUDGET_FLOOR_HORIZON = 256;
+export const BUDGET_PRUNE_FLOOR = 445;
+export const BUDGET_TIP_PROTECT = 366;
+export const BUDGET_FLOOR_HORIZON = 254;
 
 /**
  * SEE pruning, Ethereal 12.75 search: budget <= SEE_DEPTH plies, quiets below
@@ -775,8 +775,8 @@ export const BUDGET_FLOOR_HORIZON = 256;
  * `-((SEE_NOISY * b16 * b16) >> 8)` in SEE_VALUE's 100-cp unit. Feature: Static_Exchange_Evaluation#Pruning.
  */
 export const SEE_DEPTH = 9;
-export const SEE_QUIET = 41;
-export const SEE_NOISY = 21;
+export const SEE_QUIET = 42;
+export const SEE_NOISY = 20;
 /**
  * Quiet SEE margin shift in SEE_VALUE cp per 1x running mean |hist|, clamped so the threshold never exceeds 0
  * (Clockwork f236181 Worker::search's history-shifted quiet SEE bar over Ratchet's EMA-normalized history; raw
