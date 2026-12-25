@@ -809,7 +809,7 @@ export function evalCached(): i32 {
   const v = evalFast();
   const valid = pairBothValid();
   evalCache[slot] = (hash & ~<u64>0x1ffff) | (valid ? <u64>0x10000 : 0) | <u64><u16>v;
-  evalCache[slot + 1] = valid ? <u64><u32>pnpCurrentVal() | (<u64><u32>ppRelCurrentVal() << 32) : 0;
+  evalCache[slot + 1] = valid ? <u64>pnpCurrentVal() | (<u64>ppRelCurrentVal() << 32) : 0;
   return v;
 }
 

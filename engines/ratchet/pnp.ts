@@ -105,9 +105,13 @@ export function refreshPnp(): void {
   return (unchecked(pairValid[ply]) & 3) == 3;
 }
 
-/** returns current ply's cached pnp value (caller checks validity) */
-@inline export function pnpCurrentVal(): i32 {
-  return unchecked(pnpVal[ply]);
+/**
+ * Returns current ply's cached pnp value as raw u32 bits (caller checks validity).
+ * Uses `load<u32>` instead of `pnpVal[ply]` because AssemblyScript 0.28 / Binaryen 131 fuses
+ * `<u64><u32>i32_load` into sign-extending `i64.load32_s`, corrupting the upper 32 bits.
+ */
+@inline export function pnpCurrentVal(): u32 {
+  return load<u32>(changetype<usize>(pnpVal) + (<usize>ply << 2));
 }
 
 /** restores current ply's pnp accumulator on an evalCache hit */

@@ -108,9 +108,12 @@ export function refreshPpRel(): void {
   unchecked((pairValid[ply] |= 2));
 }
 
-/** returns current ply's cached pp-rel value (caller checks validity) */
-@inline export function ppRelCurrentVal(): i32 {
-  return unchecked(ppRelVal[ply]);
+/**
+ * Returns current ply's cached pp-rel value as raw u32 bits (caller checks validity).
+ * Uses `load<u32>` for the same Binaryen 131 `i64.load32_s` fusion bug noted on `pnpCurrentVal`.
+ */
+@inline export function ppRelCurrentVal(): u32 {
+  return load<u32>(changetype<usize>(ppRelVal) + (<usize>ply << 2));
 }
 
 /** restores current ply's pp-rel accumulator on an evalCache hit (caller sets bit 1 in pairValid) */
