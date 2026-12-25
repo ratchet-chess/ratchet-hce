@@ -76,6 +76,7 @@ import {
   J_KING_STATE_OFF,
   J_LEAF_OFF,
   J_PNP_LEAF_OFF,
+  J_PPREL_LEAF_OFF,
   J_PP_LEAF_OFF,
   J_PP_PAR_OFF,
   J_STATE_OFF,
@@ -105,6 +106,7 @@ const LONG_DIAG_CLEAR = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() *
 const KING_FLANK = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 16));
 const DIST = changetype<StaticArray<u8>>(memory.data(64 * 64));
 const BITREV8 = changetype<StaticArray<u8>>(memory.data(256));
+const DIFF_PAIR_IDX = changetype<StaticArray<i8>>(memory.data(16));
 
 // ---------------------------------------------------------------- per-position scratch
 
@@ -116,6 +118,10 @@ const wPawns = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 const bPawns = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 const ppOwn = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 const ppEne = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+const wPt = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+const wSq = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+const bPt = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
+const bSq = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 16));
 
 const passedOf = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 2));
 const spanOf = changetype<StaticArray<u64>>(memory.data(sizeof<u64>() * 2));
@@ -237,6 +243,12 @@ export function init(): void {
     const files = (FILE_A | (FILE_A << 1) | (FILE_A << 2) | (FILE_A << 3)) << <u64>first;
     KING_FLANK[f] = files & 0x000000ffffffffff;
     KING_FLANK[8 + f] = files & 0xffffffffff000000;
+  }
+  let kPair = 0;
+  for (let a = 0; a < 4; a++) {
+    for (let b = 0; b < 4; b++) {
+      DIFF_PAIR_IDX[a * 4 + b] = <i8>(a < b ? kPair++ : -1);
+    }
   }
 }
 
@@ -850,10 +862,114 @@ function emitKpFmEg(hasEg: bool, curFmEgPtr: usize, parOff: i32, leafOff: i32, c
   store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
 }
 
-/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + kp-filemask-full EG features and adds present sums */
+/** appends compact PP_REL v2 (1,632 entries: OO_SAME, OO_DIFF, net antisymmetric OE_DIFF) features and cur sum */
+function emitPpRel(
+  hasMg: bool,
+  hasEg: bool,
+  ooOnly: bool,
+  curPpRelMgPtr: usize,
+  curPpRelEgPtr: usize,
+  curOut: usize,
+): void {
+  let nW = 0;
+  let nB = 0;
+  for (let j = 0; j < pCount; j++) {
+    const type = unchecked(pType[j]);
+    if (type < 1 || type > 4) continue;
+    if (unchecked(pColor[j]) == 0) {
+      unchecked((wPt[nW] = type - 1));
+      unchecked((wSq[nW++] = unchecked(pSq[j])));
+    } else {
+      unchecked((bPt[nB] = type - 1));
+      unchecked((bSq[nB++] = unchecked(pSq[j])));
+    }
+  }
+  if (nW + nB < 2) return;
+  let sumMg: i32 = 0;
+  let sumEg: i32 = 0;
+
+  for (let us = 0; us < 2; us++) {
+    const nO = us == 0 ? nW : nB;
+    if (nO < 2) continue;
+    const sgI = us == 0 ? 1 : -1;
+    const sgF: f32 = us == 0 ? 1.0 : -1.0;
+    const vflip = us == 0 ? 0 : 56;
+    for (let i = 0; i < nO; i++) {
+      const ti = us == 0 ? unchecked(wPt[i]) : unchecked(bPt[i]);
+      const si = (us == 0 ? unchecked(wSq[i]) : unchecked(bSq[i])) ^ vflip;
+      const ri = si >> 3;
+      const fi = si & 7;
+      for (let j = i + 1; j < nO; j++) {
+        const tj = us == 0 ? unchecked(wPt[j]) : unchecked(bPt[j]);
+        if (ti == tj && ti == 3) continue;
+        const sj = (us == 0 ? unchecked(wSq[j]) : unchecked(bSq[j])) ^ vflip;
+        let slot: i32;
+        if (ti == tj) {
+          slot = ti * 64 + abs((sj >> 3) - ri) * 8 + abs((sj & 7) - fi);
+        } else {
+          const a = ti < tj ? ti : tj;
+          const b = ti < tj ? tj : ti;
+          const sa = ti < tj ? si : sj;
+          const sb = ti < tj ? sj : si;
+          slot =
+            192 +
+            (<i32>unchecked(DIFF_PAIR_IDX[a * 4 + b])) * 120 +
+            ((sb >> 3) - (sa >> 3) + 7) * 8 +
+            abs((sb & 7) - (sa & 7));
+        }
+        const lBase = J_PPREL_LEAF_OFF + slot * 2;
+        if (hasMg) {
+          sumMg += sgI * <i32>load<i16>(curPpRelMgPtr + (<usize>slot << 1));
+          pushMg(lBase, sgF);
+        }
+        if (hasEg) {
+          sumEg += sgI * <i32>load<i16>(curPpRelEgPtr + (<usize>slot << 1));
+          pushEg(lBase + 1, sgF);
+        }
+      }
+    }
+  }
+
+  if (!ooOnly && nW > 0 && nB > 0) {
+    for (let i = 0; i < nW; i++) {
+      const tW = unchecked(wPt[i]);
+      const sW = unchecked(wSq[i]);
+      const rW = sW >> 3;
+      const fW = sW & 7;
+      for (let j = 0; j < nB; j++) {
+        const tB = unchecked(bPt[j]);
+        if (tW == tB) continue;
+        const sB = unchecked(bSq[j]);
+        const dr = (sB >> 3) - rW + 7;
+        const df = abs((sB & 7) - fW);
+        const a = tW < tB ? tW : tB;
+        const b = tW < tB ? tB : tW;
+        const slot = 912 + (<i32>unchecked(DIFF_PAIR_IDX[a * 4 + b])) * 120 + dr * 8 + df;
+        const sgI = tW < tB ? 1 : -1;
+        const sgF: f32 = tW < tB ? 1.0 : -1.0;
+        const lBase = J_PPREL_LEAF_OFF + slot * 2;
+        if (hasMg) {
+          sumMg += sgI * <i32>load<i16>(curPpRelMgPtr + (<usize>slot << 1));
+          pushMg(lBase, sgF);
+        }
+        if (hasEg) {
+          sumEg += sgI * <i32>load<i16>(curPpRelEgPtr + (<usize>slot << 1));
+          pushEg(lBase + 1, sgF);
+        }
+      }
+    }
+  }
+
+  store<f32>(curOut, load<f32>(curOut) + <f32>sumMg);
+  store<f32>(curOut + 4, load<f32>(curOut + 4) + <f32>sumEg);
+}
+
+/** appends kb32-oppq PSQT + pawnpair-kmir + pnp-pmir + kp-filemask-full EG + optional PP_REL v2 features */
 function emitJointTables(
   hasMg: bool,
   hasEg: bool,
+  jointPpRel: bool,
+  ppRelOoOnly: bool,
   curKbLayoutId: i32,
   fitKbLayoutId: i32,
   curPsqMgPtr: usize,
@@ -867,6 +983,8 @@ function emitJointTables(
   curPnpMgPtr: usize,
   curPnpEgPtr: usize,
   curFmEgPtr: usize,
+  curPpRelMgPtr: usize,
+  curPpRelEgPtr: usize,
   curOut: usize,
 ): void {
   const wQ = unchecked(bb[QUEEN]) != 0 ? 1 : 0;
@@ -1065,6 +1183,7 @@ function emitJointTables(
   store<f32>(curOut, load<f32>(curOut) + sumMg);
   store<f32>(curOut + 4, load<f32>(curOut + 4) + sumEg);
   emitKpFmEg(hasEg, curFmEgPtr, J_FM_PAR_OFF, J_FM_LEAF_OFF, curOut);
+  if (jointPpRel) emitPpRel(hasMg, hasEg, ppRelOoOnly, curPpRelMgPtr, curPpRelEgPtr, curOut);
 }
 
 const curSumBuf = memory.data(8);
@@ -1094,6 +1213,8 @@ export function stepBatch(
   compEndgame: i32,
   compOffset: i32,
   jointTables: bool,
+  jointPpRel: bool,
+  ppRelOoOnly: bool,
   fmOnly: bool,
   curKbLayoutId: i32,
   fitKbLayoutId: i32,
@@ -1111,6 +1232,8 @@ export function stepBatch(
   curPnpMgPtr: usize,
   curPnpEgPtr: usize,
   curFmEgPtr: usize,
+  curPpRelMgPtr: usize,
+  curPpRelEgPtr: usize,
   touchPtr: usize,
   evalOutPtr: usize,
 ): f64 {
@@ -1183,6 +1306,8 @@ export function stepBatch(
         emitJointTables(
           hasMg,
           hasEg,
+          jointPpRel,
+          ppRelOoOnly,
           curKbLayoutId,
           fitKbLayoutId,
           curPsqMgPtr,
@@ -1196,6 +1321,8 @@ export function stepBatch(
           curPnpMgPtr,
           curPnpEgPtr,
           curFmEgPtr,
+          curPpRelMgPtr,
+          curPpRelEgPtr,
           curSumBuf,
         );
       }

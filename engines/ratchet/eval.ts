@@ -41,7 +41,8 @@ import { DARK, FILE_H, distance, initGeometry, pawnAttacks, relRank } from "./ge
 import { initKpk, kpkWins } from "./kpk";
 import { FORWARD, initPawns, kingPawn, kingPawnScratch, passedAt } from "./pawns";
 import { initPieces, kingSafetyEg, kingSafetyMg, pieceTerms, pieceTermsScratch } from "./pieces";
-import { initPnp, pnpCurrentVal, pnpEval, pnpIsValid, pnpRestoreVal, pnpScratch } from "./pnp";
+import { initPnp, pairBothValid, pnpCurrentVal, pnpEval, pnpRestoreJoint, pnpScratch } from "./pnp";
+import { initPpRel, ppRelCurrentVal, ppRelEval, ppRelRestoreVal, ppRelScratch } from "./pprel";
 import { initPsq, recordPsqParts, scratchMatEg, scratchMatMg, scratchPsq } from "./psq";
 import { matEg, matMg, resolvePsq } from "./state";
 import { S, egOf, mgOf } from "./score";
@@ -94,6 +95,7 @@ export function initEval(): void {
   initPieces();
   initPsq();
   initPnp();
+  initPpRel();
 }
 
 /** the center Manhattan distance of a square, 0 to 6 */
@@ -719,8 +721,9 @@ function evalScratch(): i32 {
   const psq = cached ? resolvePsq(wKing, bKing) : scratchPsq();
   const kp = cached ? kingPawn(wKing, bKing) : kingPawnScratch(wKing, bKing);
   const pnp = cached ? pnpEval(pawns) : pnpScratch(pawns);
+  const ppRel = cached ? ppRelEval(minors | rooks | queens) : ppRelScratch();
   const pt = cached ? pieceTerms(wKing, bKing, pawns) : pieceTermsScratch(wKing, bKing, pawns);
-  const s = psq + kp + pnp + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
+  const s = psq + kp + pnp + ppRel + pt + (side == 0 ? S(TEMPO_MG, TEMPO_EG) : -S(TEMPO_MG, TEMPO_EG));
   let v = (cached ? matMg : scratchMatMg()) + mgOf(s) + kingSafetyMg;
   if (isDefined(STATS)) {
     statSet(X_EVAL + E_MG, v);
@@ -796,13 +799,17 @@ export function evalCached(): i32 {
   const slot = (<i32>hash & (EVAL_CACHE_SIZE - 1)) << 1;
   const entry = evalCache[slot];
   if ((entry ^ hash) >> 17 == 0 && entry != 0) {
-    if (entry & 0x10000) pnpRestoreVal(<i32>evalCache[slot + 1]);
+    if (entry & 0x10000) {
+      const packed = evalCache[slot + 1];
+      pnpRestoreJoint(<i32>packed);
+      ppRelRestoreVal(<i32>(packed >> 32));
+    }
     return <i32><i16>entry;
   }
   const v = evalFast();
-  const valid = pnpIsValid();
+  const valid = pairBothValid();
   evalCache[slot] = (hash & ~<u64>0x1ffff) | (valid ? <u64>0x10000 : 0) | <u64><u16>v;
-  evalCache[slot + 1] = valid ? <u64><u32>pnpCurrentVal() : 0;
+  evalCache[slot + 1] = valid ? <u64><u32>pnpCurrentVal() | (<u64><u32>ppRelCurrentVal() << 32) : 0;
   return v;
 }
 

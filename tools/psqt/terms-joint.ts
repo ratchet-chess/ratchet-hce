@@ -4,6 +4,7 @@
  */
 import { PP_OE_LEN, PP_OO_LEN, type PawnPairTables, expandPawnPairs, pawnPairSum } from "./kp-tables.ts";
 import { PNP_LEN, type PnpTables, pnpSum } from "./pnp-tables.ts";
+import { PP_OO_DIFF_OFF, PP_OE_DIFF_OFF, PP_REL_LEN, type PpRelTables, ppRelSum } from "./pprel-tables.ts";
 import { KP_FM_LEN, KP_FM_PAR_LEN, type T3aTables, kpFmSum } from "./t3a-tables.ts";
 import { fitK } from "./loss.ts";
 import {
@@ -44,12 +45,68 @@ export const MOB_BLOCKS: ReadonlyArray<readonly [pair: number, len: number, piec
   [ts.F_MOB_QUEEN, 28, 4],
 ];
 
+/** [slotOffset, length] for each of the 15 PP_REL v2 pair-type blocks (0..8 = OO, 9..14 = OE) */
+export const PPREL_BLOCKS: ReadonlyArray<readonly [off: number, len: number]> = [
+  [0, 64],
+  [64, 64],
+  [128, 64],
+  ...Array.from({ length: 6 }, (_, i) => [PP_OO_DIFF_OFF + i * 120, 120] as const),
+  ...Array.from({ length: 6 }, (_, i) => [PP_OE_DIFF_OFF + i * 120, 120] as const),
+];
+
+/**
+ * Projects each active PP_REL v2 pair-type block to exact zero mean over legal offsets so no material imbalance
+ * or bishop-pair scalar leaks into PP_REL. Impossible same-square slots stay 0, and BB (block 1) zero-means
+ * opposite-color (odd |dr|+|df|, 32 cells) and same-color (even |dr|+|df|, 31 cells) separately so BISHOP_PAIR
+ * retains full ownership of the bishop-pair bonus.
+ */
+export function zeroMeanPpRel(w: Float32Array, phaseMask: number, ooOnly: boolean): void {
+  const nBlocks = ooOnly ? 9 : 15;
+  for (let ph = 0; ph < 2; ph++) {
+    if ((phaseMask === 2 && ph === 0) || (phaseMask === 1 && ph === 1)) continue;
+    for (let b = 0; b < nBlocks; b++) {
+      const [off, len] = PPREL_BLOCKS[b];
+      if (b === 1) {
+        w[ts.J_PPREL_LEAF_OFF + off * 2 + ph] = 0;
+        for (let parity = 0; parity < 2; parity++) {
+          let sum = 0;
+          let cnt = 0;
+          for (let j = 1; j < 64; j++) {
+            if ((((j >> 3) + (j & 7)) & 1) !== parity) continue;
+            sum += w[ts.J_PPREL_LEAF_OFF + (off + j) * 2 + ph];
+            cnt++;
+          }
+          const mean = sum / cnt;
+          for (let j = 1; j < 64; j++) {
+            if ((((j >> 3) + (j & 7)) & 1) !== parity) continue;
+            w[ts.J_PPREL_LEAF_OFF + (off + j) * 2 + ph] -= mean;
+          }
+        }
+        continue;
+      }
+      const skip = len === 64 ? 0 : 56;
+      w[ts.J_PPREL_LEAF_OFF + (off + skip) * 2 + ph] = 0;
+      let sum = 0;
+      for (let j = 0; j < len; j++) {
+        if (j === skip) continue;
+        sum += w[ts.J_PPREL_LEAF_OFF + (off + j) * 2 + ph];
+      }
+      const mean = sum / (len - 1);
+      for (let j = 0; j < len; j++) {
+        if (j === skip) continue;
+        w[ts.J_PPREL_LEAF_OFF + (off + j) * 2 + ph] -= mean;
+      }
+    }
+  }
+}
+
 export interface CurrentTables {
   terms: Float32Array;
   psq: EnginePsqTables;
   pp: PawnPairTables;
   pnp: PnpTables;
   t3a: T3aTables;
+  ppRel: PpRelTables;
 }
 
 export interface TermsKernel {
@@ -80,6 +137,8 @@ export interface TermsKernel {
     zeroGrad: boolean,
     recordTouch: boolean,
     writeEval: boolean,
+    jointPpRel?: boolean,
+    ppRelOoOnly?: boolean,
   ): number;
 }
 
@@ -123,6 +182,8 @@ export function loadTermsKernel(
       compEndgame: number,
       compOffset: number,
       jointTables: boolean,
+      jointPpRel: boolean,
+      ppRelOoOnly: boolean,
       fmOnly: boolean,
       curKbLayoutId: number,
       fitKbLayoutId: number,
@@ -140,6 +201,8 @@ export function loadTermsKernel(
       curPnpMg: number,
       curPnpEg: number,
       curFmEg: number,
+      curPpRelMg: number,
+      curPpRelEg: number,
       touchPtr: number,
       evalOutPtr: number,
     ): number;
@@ -176,6 +239,8 @@ export function loadTermsKernel(
   const curPnpMgPtr = alloc(2 * cur.pnp.mg.length);
   const curPnpEgPtr = alloc(2 * cur.pnp.eg.length);
   const curFmEgPtr = alloc(2 * cur.t3a.fmEg.length);
+  const curPpRelMgPtr = alloc(2 * cur.ppRel.mg.length);
+  const curPpRelEgPtr = alloc(2 * cur.ppRel.eg.length);
 
   const pages = Math.ceil((off - wasm.memory.buffer.byteLength) / 65536) + 1;
   if (pages > 0) wasm.memory.grow(pages);
@@ -193,6 +258,8 @@ export function loadTermsKernel(
   new Int16Array(buf, curPnpMgPtr, cur.pnp.mg.length).set(cur.pnp.mg);
   new Int16Array(buf, curPnpEgPtr, cur.pnp.eg.length).set(cur.pnp.eg);
   new Int16Array(buf, curFmEgPtr, cur.t3a.fmEg.length).set(cur.t3a.fmEg);
+  new Int16Array(buf, curPpRelMgPtr, cur.ppRel.mg.length).set(cur.ppRel.mg);
+  new Int16Array(buf, curPpRelEgPtr, cur.ppRel.eg.length).set(cur.ppRel.eg);
 
   const scoreKView = new Float32Array(buf, scoreKPtr, PHASE_MAX + 1);
   return {
@@ -224,6 +291,8 @@ export function loadTermsKernel(
       zeroGrad,
       recordTouch,
       writeEval,
+      jointPpRel = false,
+      ppRelOoOnly = false,
     ) => {
       if (typeof scorePerCp === "number") scoreKView.fill(scorePerCp);
       else scoreKView.set(scorePerCp);
@@ -244,6 +313,8 @@ export function loadTermsKernel(
         comp.endgame,
         comp.offset,
         jointTables,
+        jointPpRel,
+        ppRelOoOnly,
         fmOnly,
         cur.psq.kbLayout.id,
         fitLayout.id,
@@ -261,6 +332,8 @@ export function loadTermsKernel(
         curPnpMgPtr,
         curPnpEgPtr,
         curFmEgPtr,
+        curPpRelMgPtr,
+        curPpRelEgPtr,
         recordTouch ? touchPtr : 0,
         writeEval ? evalOutPtr : 0,
       );
@@ -356,6 +429,8 @@ export function buildPriorWeights(
   pnpZeroMean: boolean,
   phaseMask: number,
   targetLayout: KbLayoutSpec = psq.kbLayout,
+  ppRel?: PpRelTables,
+  jointPpRel = false,
 ): Float32Array {
   const w = new Float32Array(weightsCount);
   const inv = 1 / unitsPerLogit;
@@ -413,6 +488,12 @@ export function buildPriorWeights(
     w[ts.J_PNP_LEAF_OFF + i * 2 + 1] = pnp.eg[i] * inv;
   }
   for (let i = 0; i < KP_FM_LEN; i++) w[ts.J_FM_LEAF_OFF + i] = t3a.fmEg[i] * inv;
+  if (jointPpRel && ppRel) {
+    for (let i = 0; i < PP_REL_LEN; i++) {
+      w[ts.J_PPREL_LEAF_OFF + i * 2] = ppRel.mg[i] * inv;
+      w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = ppRel.eg[i] * inv;
+    }
+  }
 
   if (mobZeroMean) {
     for (let ph = 0; ph < 2; ph++) {
@@ -477,6 +558,8 @@ export function buildFrozenMask(
   phaseMask: number,
   mobZeroMean: boolean,
   fmOnly = false,
+  jointPpRel = false,
+  ppRelOoOnly = false,
 ): Uint8Array {
   const frozen = new Uint8Array(weightsCount);
   if (fmOnly) {
@@ -497,14 +580,19 @@ export function buildFrozenMask(
         ph = ((i - ts.J_KING_STATE_OFF) & 127) >= 64 ? 1 : 0;
       } else if (i < ts.J_FM_PAR_OFF) {
         ph = (i - ts.J_PP_PAR_OFF) & 1;
-      } else {
+      } else if (i < ts.J_PPREL_LEAF_OFF) {
         ph = 1; // KP_FM_EG is endgame-only
+      } else {
+        ph = (i - ts.J_PPREL_LEAF_OFF) & 1;
       }
       if (ph === targetPhase) frozen[i] = 1;
     }
   }
   if (mobZeroMean) {
     for (let i = ts.T_MOB_PAR_OFF; i < ts.TERM_WEIGHTS; i++) frozen[i] = 1;
+  }
+  if (jointPpRel && ppRelOoOnly) {
+    for (let i = ts.J_PPREL_LEAF_OFF + PP_OE_DIFF_OFF * 2; i < weightsCount; i++) frozen[i] = 1;
   }
   return frozen;
 }
@@ -520,8 +608,9 @@ export function foldJointTables(
   unitsPerLogit: number,
   phaseMask = 0,
   targetLayout: KbLayoutSpec = KB_LAYOUTS.full64,
+  jointPpRel = false,
 ): Float32Array {
-  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout, jointPpRel);
   const compact = compactLayout(2, targetLayout);
   const out = new Float32Array(fmt.totalFloats);
   const frozenPh = phaseMask === 1 ? 1 : phaseMask === 2 ? 0 : -1;
@@ -648,6 +737,14 @@ export function foldJointTables(
       }
     }
   }
+  if (jointPpRel) {
+    const o0 = fmt.ppRelOff;
+    const o1 = o0 + PP_REL_LEN;
+    for (let i = 0; i < PP_REL_LEN; i++) {
+      out[o0 + i] = w[ts.J_PPREL_LEAF_OFF + i * 2] * unitsPerLogit;
+      out[o1 + i] = w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] * unitsPerLogit;
+    }
+  }
   return out;
 }
 
@@ -677,6 +774,8 @@ export function evaluateDataset(
   comp: ComplexityParams,
   jointTables: boolean,
   fmOnly = false,
+  jointPpRel = false,
+  ppRelOoOnly = false,
 ): Float64Array {
   const count = records.byteLength / RECORD;
   const out = new Float64Array(count);
@@ -688,7 +787,23 @@ export function evaluateDataset(
     kernel.rec.set(records.subarray(at * RECORD, (at + n) * RECORD), 0);
     kernel.meta.set(meta.subarray(at * META, (at + n) * META), 0);
     if (useEgRaw) kernel.egRaw.set(egRaw.subarray(at, at + n), 0);
-    kernel.stepBatch(n, unitsPerLogit, 0, 1.0, 0, useEgRaw, comp, jointTables, fmOnly, false, false, false, true);
+    kernel.stepBatch(
+      n,
+      unitsPerLogit,
+      0,
+      1.0,
+      0,
+      useEgRaw,
+      comp,
+      jointTables,
+      fmOnly,
+      false,
+      false,
+      false,
+      true,
+      jointPpRel,
+      ppRelOoOnly,
+    );
     for (let i = 0; i < n; i++) out[at + i] = kernel.evalOut[i];
   }
   return out;
@@ -760,8 +875,9 @@ export function measureTableBounds(
   foldedTbl: Float32Array,
   records: Uint8Array,
   targetLayout: KbLayoutSpec = KB_LAYOUTS.full64,
+  jointPpRel = false,
 ) {
-  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout, jointPpRel);
   const compact = compactLayout(2, targetLayout);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   const mg = Int16Array.from(foldedTbl.subarray(0, fmt.psqEntries), clamp);
@@ -788,6 +904,12 @@ export function measureTableBounds(
   const t3aTables: T3aTables = {
     fmEg: Int16Array.from(foldedTbl.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), clamp),
   };
+  const ppRelTables: PpRelTables | null = jointPpRel
+    ? {
+        mg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff, fmt.ppRelOff + PP_REL_LEN), clamp),
+        eg: Int16Array.from(foldedTbl.subarray(fmt.ppRelOff + PP_REL_LEN, fmt.ppRelOff + 2 * PP_REL_LEN), clamp),
+      }
+    : null;
   let maxEntry = 0;
   for (let i = 0; i < mg.length; i++) maxEntry = Math.max(maxEntry, Math.abs(mg[i]), Math.abs(eg[i]));
   let maxPnpEntry = 0;
@@ -796,6 +918,12 @@ export function measureTableBounds(
   }
   let maxFmEntry = 0;
   for (let i = 0; i < KP_FM_LEN; i++) maxFmEntry = Math.max(maxFmEntry, Math.abs(t3aTables.fmEg[i]));
+  let maxPpRelEntry = 0;
+  if (ppRelTables) {
+    for (let i = 0; i < PP_REL_LEN; i++) {
+      maxPpRelEntry = Math.max(maxPpRelEntry, Math.abs(ppRelTables.mg[i]), Math.abs(ppRelTables.eg[i]));
+    }
+  }
   let maxKingState = 0;
   for (let i = 0; i < kingMg.length; i++) {
     maxKingState = Math.max(maxKingState, Math.abs(kingMg[i]), Math.abs(kingEg[i]));
@@ -804,10 +932,12 @@ export function measureTableBounds(
   let maxKp = 0;
   let maxPnp = 0;
   let maxFm = 0;
+  let maxPpRel = 0;
   const pieces = blankPieces();
   const ppOut = new Float64Array(2);
   const pnpOut = new Float64Array(2);
   const fmOut = new Float64Array(2);
+  const ppRelOut = new Float64Array(2);
   const count = records.byteLength / RECORD;
   for (let p = 0; p < count; p++) {
     readPieces(records, p * RECORD, pieces);
@@ -839,6 +969,10 @@ export function measureTableBounds(
     maxPnp = Math.max(maxPnp, Math.abs(pnpOut[0]), Math.abs(pnpOut[1]));
     kpFmSum(pieces, t3aTables, fmOut);
     maxFm = Math.max(maxFm, Math.abs(fmOut[1]));
+    if (ppRelTables) {
+      ppRelSum(pieces, ppRelTables, ppRelOut);
+      maxPpRel = Math.max(maxPpRel, Math.abs(ppRelOut[0]), Math.abs(ppRelOut[1]));
+    }
   }
   const matMgDelta = Array.from({ length: 5 }, (_, t) => Math.round(foldedTbl[fmt.matOff + t]));
   const matEgDelta = Array.from({ length: 5 }, (_, t) => Math.round(foldedTbl[fmt.matOff + 5 + t]));
@@ -851,6 +985,8 @@ export function measureTableBounds(
     maxPnp,
     maxFmEntry,
     maxFm,
+    maxPpRelEntry,
+    maxPpRel,
     matMgDelta,
     matEgDelta,
   };
@@ -863,12 +999,13 @@ export function packFoldedFlat(
   unitsPerLogit: number,
   weights: number,
   targetLayout: KbLayoutSpec = KB_LAYOUTS.full64,
+  jointPpRel = false,
 ): Float32Array {
   const w = new Float32Array(weights);
   const inv = 1 / unitsPerLogit;
   for (let i = 0; i < ts.TERM_PAIRS * 2; i++) w[i] = Math.round(foldedTerms[i]) * inv;
   if (!foldedTbl) return w;
-  const fmt = fitFormatOf(2, true, true, true, true, targetLayout);
+  const fmt = fitFormatOf(2, true, true, true, true, targetLayout, jointPpRel);
   const compact = compactLayout(2, targetLayout);
   const clamp = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
   for (let qs = 0; qs < 2; qs++) {
@@ -929,5 +1066,11 @@ export function packFoldedFlat(
     w[ts.J_PNP_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.pnpOff + PNP_LEN + i]) * inv;
   }
   for (let i = 0; i < KP_FM_LEN; i++) w[ts.J_FM_LEAF_OFF + i] = clamp(foldedTbl[fmt.t3aOff + i]) * inv;
+  if (jointPpRel) {
+    for (let i = 0; i < PP_REL_LEN; i++) {
+      w[ts.J_PPREL_LEAF_OFF + i * 2] = clamp(foldedTbl[fmt.ppRelOff + i]) * inv;
+      w[ts.J_PPREL_LEAF_OFF + i * 2 + 1] = clamp(foldedTbl[fmt.ppRelOff + PP_REL_LEN + i]) * inv;
+    }
+  }
   return w;
 }

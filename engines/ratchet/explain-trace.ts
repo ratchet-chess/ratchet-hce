@@ -95,6 +95,7 @@ import {
 import { KP_FM_EG } from "./kp-tables";
 import { BITREV8, PP_OE, PP_OO } from "./pawns";
 import { pnpPieceScratch } from "./pnp";
+import { ppRelPieceScratch } from "./pprel";
 import { KB_KING_EG, KB_KING_MG } from "./psq-tables";
 import { KB_B, KB_W, STATE_B, STATE_W, bQState, wQState } from "./psq";
 import { egOf, mgOf } from "./score";
@@ -525,7 +526,7 @@ export function analyzePsq(wKing: i32, bKing: i32): void {
       const psq =
         KB_W[wBase + (type << 6) + s] +
         KB_B[bBase + (type << 6) + s] +
-        (type >= KNIGHT ? pnpPieceScratch(0, type - KNIGHT, s) : 0);
+        (type >= KNIGHT ? pnpPieceScratch(0, type - KNIGHT, s) + ppRelPieceScratch(0, type - KNIGHT, s) : 0);
       const pMg = mgOf(psq);
       const pEg = egOf(psq);
       sqMatMg[s] = matMg;
@@ -541,7 +542,7 @@ export function analyzePsq(wKing: i32, bKing: i32): void {
       m &= m - 1;
       const psq =
         -(KB_W[wBase + ((8 | type) << 6) + s] + KB_B[bBase + ((8 | type) << 6) + s]) +
-        (type >= KNIGHT ? pnpPieceScratch(1, type - KNIGHT, s) : 0);
+        (type >= KNIGHT ? pnpPieceScratch(1, type - KNIGHT, s) + ppRelPieceScratch(1, type - KNIGHT, s) : 0);
       const pMg = mgOf(psq);
       const pEg = egOf(psq);
       sqMatMg[s] = matMg;

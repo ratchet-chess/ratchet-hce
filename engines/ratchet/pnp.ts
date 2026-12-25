@@ -32,9 +32,9 @@ const PNP_SWAR = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 4 * 32
  */
 const PNP_BY_PAWN = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * 2 * 48 * 4 * 64, 64));
 
-/** per-ply lazy accumulator stack, L1-resident (1.2 KB total) */
+/** per-ply lazy accumulator stack, L1-resident (1.2 KB total); pairValid bit 0 = pnp, bit 1 = ppRel */
 const pnpVal = changetype<StaticArray<i32>>(memory.data(sizeof<i32>() * (MAX_PLY + 1), 64));
-const pnpValid = changetype<StaticArray<u8>>(memory.data(MAX_PLY + 1, 64));
+export const pairValid = changetype<StaticArray<u8>>(memory.data(MAX_PLY + 1, 64));
 /** packed move transition from ply k -> k+1: piece(0..3) | from(4..9) | to(10..15) | captured(16..19) | kind(20..22) */
 export const pnpMove = changetype<StaticArray<u32>>(memory.data(sizeof<u32>() * (MAX_PLY + 1), 64));
 
@@ -75,16 +75,16 @@ export function initPnp(): void {
   }
 }
 
-/** records a move transition at `atPly` before make() increments ply; O(1), two L1 stores */
+/** records a move transition at `atPly` before make() increments ply; O(1), two L1 stores (clears pnp + ppRel) */
 @inline export function pnpOnMove(atPly: i32, info: u32): void {
   unchecked((pnpMove[atPly] = info));
-  unchecked((pnpValid[atPly + 1] = 0));
+  unchecked((pairValid[atPly + 1] = 0));
 }
 
 /** carries validity across a null move before makeNull() increments ply */
 @inline export function pnpOnNull(atPly: i32): void {
   unchecked((pnpVal[atPly + 1] = unchecked(pnpVal[atPly])));
-  unchecked((pnpValid[atPly + 1] = unchecked(pnpValid[atPly])));
+  unchecked((pairValid[atPly + 1] = unchecked(pairValid[atPly])));
   unchecked((pnpMove[atPly] = PNP_KIND_NULL << 20));
 }
 
@@ -92,12 +92,17 @@ export function initPnp(): void {
 export function refreshPnp(): void {
   const pawns = bb[PAWN] | bb[8 | PAWN];
   unchecked((pnpVal[ply] = pawns ? evalPnpFull() : 0));
-  unchecked((pnpValid[ply] = 1));
+  unchecked((pairValid[ply] |= 1));
 }
 
 /** returns true when current ply's pnp accumulator is valid */
 @inline export function pnpIsValid(): bool {
-  return unchecked(pnpValid[ply]) != 0;
+  return (unchecked(pairValid[ply]) & 1) != 0;
+}
+
+/** returns true when both pnp and ppRel accumulators are valid at current ply */
+@inline export function pairBothValid(): bool {
+  return (unchecked(pairValid[ply]) & 3) == 3;
 }
 
 /** returns current ply's cached pnp value (caller checks validity) */
@@ -109,13 +114,20 @@ export function refreshPnp(): void {
 @inline export function pnpRestoreVal(val: i32): void {
   const cur = ply;
   unchecked((pnpVal[cur] = val));
-  unchecked((pnpValid[cur] = 1));
+  unchecked((pairValid[cur] |= 1));
+}
+
+/** restores pnp value and sets both pnp + ppRel validity bits in one store on a joint evalCache hit */
+@inline export function pnpRestoreJoint(val: i32): void {
+  const cur = ply;
+  unchecked((pnpVal[cur] = val));
+  unchecked((pairValid[cur] = 3));
 }
 
 /** loads a precomputed packed piece x pawn sum at ply 0, for the eval bench */
 export function setBenchPnp(packed: i32): void {
   unchecked((pnpVal[0] = packed));
-  unchecked((pnpValid[0] = 1));
+  unchecked((pairValid[0] |= 1));
 }
 
 /** single (piece, pawn) table entry in White's view */
@@ -409,21 +421,21 @@ function evalPnpFull(): i32 {
   const cur = ply;
   if (!pawns) {
     unchecked((pnpVal[cur] = 0));
-    unchecked((pnpValid[cur] = 1));
+    unchecked((pairValid[cur] |= 1));
     return 0;
   }
-  if (unchecked(pnpValid[cur]) != 0) return unchecked(pnpVal[cur]);
+  if ((unchecked(pairValid[cur]) & 1) != 0) return unchecked(pnpVal[cur]);
   return resolvePnpSlow(cur);
 }
 
 function resolvePnpSlow(cur: i32): i32 {
   if (cur > 0) {
-    if (unchecked(pnpValid[cur - 1]) != 0) {
+    if ((unchecked(pairValid[cur - 1]) & 1) != 0) {
       const info = unchecked(pnpMove[cur - 1]);
       if ((info >> 20) != PNP_KIND_PROMO) {
         const v = unchecked(pnpVal[cur - 1]) + applyOneMoveDelta(info);
         unchecked((pnpVal[cur] = v));
-        unchecked((pnpValid[cur] = 1));
+        unchecked((pairValid[cur] |= 1));
         return v;
       }
     } else if (cur >= 2) {
@@ -444,15 +456,15 @@ function resolvePnpSlow(cur: i32): i32 {
             break;
           }
         }
-        if (unchecked(pnpValid[anc]) != 0) break;
+        if ((unchecked(pairValid[anc]) & 1) != 0) break;
         anc--;
       }
-      if (ok && anc >= minAnc && unchecked(pnpValid[anc]) != 0) {
+      if (ok && anc >= minAnc && (unchecked(pairValid[anc]) & 1) != 0) {
         let v = unchecked(pnpVal[anc]);
         for (let k = anc; k < cur; k++) {
           v += applyNonPawnDelta(unchecked(pnpMove[k]));
           unchecked((pnpVal[k + 1] = v));
-          unchecked((pnpValid[k + 1] = 1));
+          unchecked((pairValid[k + 1] |= 1));
         }
         return v;
       }
@@ -460,13 +472,13 @@ function resolvePnpSlow(cur: i32): i32 {
   }
   const v = evalPnpFull();
   unchecked((pnpVal[cur] = v));
-  unchecked((pnpValid[cur] = 1));
+  unchecked((pairValid[cur] |= 1));
   // Back-propagate to parent ply so remaining siblings at `cur` hit the 1-ply delta path instead of evalPnpFull
-  if (cur > 0 && unchecked(pnpValid[cur - 1]) == 0) {
+  if (cur > 0 && (unchecked(pairValid[cur - 1]) & 1) == 0) {
     const info = unchecked(pnpMove[cur - 1]);
     if ((info >> 20) != PNP_KIND_PROMO) {
       unchecked((pnpVal[cur - 1] = v - applyOneMoveDelta(info)));
-      unchecked((pnpValid[cur - 1] = 1));
+      unchecked((pairValid[cur - 1] |= 1));
     }
   }
   return v;

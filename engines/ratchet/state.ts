@@ -32,6 +32,7 @@ import {
   pnpOnNull,
   refreshPnp,
 } from "./pnp";
+import { ppRelOnNull, refreshPpRel } from "./pprel";
 import {
   KB_B,
   KB_W,
@@ -121,6 +122,7 @@ export function refresh(): void {
   minorKey = scratchTypesKey(MINOR_TYPES);
   majorKey = scratchTypesKey(MAJOR_TYPES);
   refreshPnp();
+  refreshPpRel();
 }
 
 /** sets the pawn key to one saved from this position, for the eval bench */
@@ -380,6 +382,7 @@ export function undoMove(m: i32): void {
 /** a null move changes no piece, so the accumulators and the keys stand */
 export function doNull(): void {
   pnpOnNull(ply);
+  ppRelOnNull(ply);
   makeNull();
 }
 

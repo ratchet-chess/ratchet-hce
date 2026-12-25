@@ -27,6 +27,7 @@ import {
   KB_QSTATES,
 } from "./psq-tables";
 import { pnpSideScratch } from "./pnp";
+import { ppRelSideScratch } from "./pprel";
 import { S, egOf, mgOf } from "./score";
 import { E_SUB_BASE, E_SUB_PSQ, X_EVAL } from "./stats-slots";
 
@@ -348,10 +349,12 @@ export function recordPsqParts(wKing: i32, bKing: i32): void {
   }
   const wPnp = pnpSideScratch(0);
   const bPnp = pnpSideScratch(1);
-  wMg += mgOf(wPnp);
-  wEg += egOf(wPnp);
-  bMg += mgOf(bPnp);
-  bEg += egOf(bPnp);
+  const wPpr = ppRelSideScratch(0);
+  const bPpr = ppRelSideScratch(1);
+  wMg += mgOf(wPnp) + mgOf(wPpr);
+  wEg += egOf(wPnp) + egOf(wPpr);
+  bMg += mgOf(bPnp) + mgOf(bPpr);
+  bEg += egOf(bPnp) + egOf(bPpr);
   const base = X_EVAL + E_SUB_BASE + E_SUB_PSQ * 4;
   statSet(base, wMg);
   statSet(base + 1, wEg);

@@ -93,3 +93,6 @@ export const J_FM_PAR_OFF = J_PNP_LEAF_OFF + 12288 * 2;
 export const J_FM_LEAF_OFF = J_FM_PAR_OFF + 1024;
 /** total weights in joint terms + kb32-oppq + pawnpair-kmir + pnp-pmir + kp-filemask-full EG mode */
 export const JOINT_WEIGHTS = J_FM_LEAF_OFF + 4096;
+/** optional compact PP_REL v2 (1,632 dual-phase entries = 3,264 floats) appended after KP_FM_EG */
+export const J_PPREL_LEAF_OFF = JOINT_WEIGHTS;
+export const JOINT_PPREL_WEIGHTS = J_PPREL_LEAF_OFF + 1632 * 2;

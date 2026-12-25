@@ -902,7 +902,7 @@ Used in: `kp-tables.ts` header; `params.ts` (file); `pawns.ts` header, kpFileMas
 
 ## Piece-Square_Tables
 <!-- used-in -->
-Used in: `pnp-tables.ts` header; `pnp.ts` header; `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
+Used in: `pnp-tables.ts` header; `pnp.ts` header; `pprel-tables.ts` PP_OO_SAME_OFF; `pprel.ts` header; `psq-tables.ts` header; `psq.ts` header; `state.ts` header.
 <!-- /used-in -->
 - 1978, Sargon 1978 POINTS: piece-square bonuses by piece type and square, including center control and king placement.
 - 2019-10-06, Fizbo 814cfb9 eval.cpp O_KP: piece-square offsets for each non-pawn piece by each pawn's horizontally

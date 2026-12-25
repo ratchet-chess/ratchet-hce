@@ -17,6 +17,7 @@ import { loadMap } from "../texel/map.ts";
 import { writeInPlace } from "../texel/write.ts";
 import { PP_OE_LEN, PP_OO_LEN, writePawnPairTables } from "./kp-tables.ts";
 import { PNP_LEN, writePnpTables } from "./pnp-tables.ts";
+import { PP_REL_LEN, writePpRelTables } from "./pprel-tables.ts";
 import { KP_FM_LEN, writeT3aTables } from "./t3a-tables.ts";
 import { detectFitFormat, readKbLayout, readQStates, writeTables } from "./tables.ts";
 
@@ -108,6 +109,15 @@ if (fmt.jointPnp) {
 if (fmt.jointT3a) {
   writeT3aTables(Int16Array.from(fit.subarray(fmt.t3aOff, fmt.t3aOff + KP_FM_LEN), stored));
   extras.push("kp-tables.ts(fmEg)");
+}
+if (fmt.jointPpRel) {
+  const o0 = fmt.ppRelOff;
+  const o1 = o0 + PP_REL_LEN;
+  writePpRelTables(
+    Int16Array.from(fit.subarray(o0, o1), stored),
+    Int16Array.from(fit.subarray(o1, o1 + PP_REL_LEN), stored),
+  );
+  extras.push("pprel-tables.ts");
 }
 console.log(
   `wrote engines/ratchet/psq-tables.ts (qstates=${fmt.qstates}, ` +
